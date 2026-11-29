@@ -37,7 +37,8 @@ function icon(s) {
 document
   .querySelectorAll("[data-icon]")
   .forEach((n) => (n.innerHTML = icon(n.dataset.icon)));
-let sim = new Battle(new URLSearchParams(location.search).get("operation")),
+const query = new URLSearchParams(location.search);
+let sim = new Battle(query.get("operation"), query.get("pressure")),
   field = new Field($("field"), sim),
   selected = [sim.hq],
   mode = null,
@@ -468,11 +469,7 @@ function updateGroups() {
     button.setAttribute(
       "aria-label",
       members.length
-        ? "Recall group " +
-            (slot + 1) +
-            ", " +
-            members.length +
-            " members"
+        ? "Recall group " + (slot + 1) + ", " + members.length + " members"
         : "Assign selection to group " + (slot + 1),
     );
     button.title = members.length
@@ -512,6 +509,8 @@ function ui() {
     .map((n) => String(n).padStart(2, "0"))
     .join(":");
   $("objective").textContent = sim.objective();
+  $("threat").hidden = !sim.alert;
+  $("threatLabel").textContent = sim.alert?.label || "";
   $("zoom").textContent = Math.round(field.zoom * 100) + "%";
   $("status").textContent = paused ? "PAUSED" : "LIVE";
   $("selected-count").textContent =
@@ -706,6 +705,14 @@ function minimap() {
           : "#c4ddb1";
     c.fillRect(x - r, y - r, 2 * r, 2 * r);
   }
+  if (sim.alert) {
+    const [x, y] = p.screen(sim.alert.x, sim.alert.y);
+    c.beginPath();
+    c.arc(x, y, 4 + (sim.time % 1.2) * 4, 0, Math.PI * 2);
+    c.strokeStyle = "#ffc294";
+    c.lineWidth = 1.5;
+    c.stroke();
+  }
   const corners = [
     [0, 0],
     [field.w, 0],
@@ -724,6 +731,9 @@ $("mini").onpointerdown = (e) => {
   const q = p.groundPoint(e.clientX - r.left, e.clientY - r.top);
   if (Math.abs(q.x) > 20 || Math.abs(q.y) > 20) return;
   field.center({ x: bound(q.x, -19, 19), y: bound(q.y, -19, 19) });
+};
+$("threat").onclick = () => {
+  if (sim.alert) field.center(sim.alert);
 };
 function coords(e) {
   const r = canvas.getBoundingClientRect();
@@ -1010,6 +1020,7 @@ $("home").onclick = () => {
 };
 function dialog(title, body, actions) {
   const d = $("dialog");
+  $("dismiss").hidden = false;
   $("dialogtitle").textContent = title;
   $("dialogbody").innerHTML = body;
   const ac = $("dialogactions");
@@ -1062,6 +1073,47 @@ function confirmRestart() {
     ],
   );
 }
+function resultMenu() {
+  const rows = [
+    ["Metal delivered", "metalDelivered"],
+    ["Oil delivered", "oilDelivered"],
+    ["Units produced", "produced"],
+    ["Units lost", "lost"],
+  ];
+  const summary =
+    '<table class="results"><thead><tr><th>After action</th><th>Your base</th><th>Enemy</th></tr></thead><tbody>' +
+    rows
+      .map(
+        ([label, key]) =>
+          "<tr><th>" +
+          label +
+          "</th><td>" +
+          sim.stats.ally[key] +
+          "</td><td>" +
+          sim.stats.enemy[key] +
+          "</td></tr>",
+      )
+      .join("") +
+    "</tbody></table>";
+  dialog(
+    sim.end,
+    "<p>" +
+      sim.operation.name +
+      " · " +
+      PRESSURES[sim.pressure].name +
+      " pressure · " +
+      Math.floor(sim.time / 60) +
+      "m " +
+      Math.floor(sim.time % 60) +
+      "s</p>" +
+      summary,
+    [
+      ["Play again", restart],
+      ["Choose operation", operationMenu],
+    ],
+  );
+  $("dismiss").hidden = true;
+}
 function operationMenu() {
   stop();
   dialog(
@@ -1069,6 +1121,26 @@ function operationMenu() {
     "<p>Deploying starts a fresh operation with one working mine, one refinery, and one hauler per side.</p>",
     [],
   );
+  const pressure = document.createElement("div");
+  pressure.className = "pressure-setting";
+  pressure.innerHTML =
+    '<label for="pressureMode">Enemy pressure</label><select id="pressureMode"></select><small></small>';
+  const select = pressure.querySelector("select");
+  for (const [id, difficulty] of Object.entries(PRESSURES))
+    select.add(new Option(difficulty.name, id));
+  select.value = sim.pressure;
+  const describe = () => {
+    const d = PRESSURES[select.value];
+    pressure.querySelector("small").textContent =
+      "First wave after " +
+      d.firstRaid +
+      "s · at least " +
+      d.regroup +
+      "s between waves";
+  };
+  select.onchange = describe;
+  describe();
+  $("dialogbody").append(pressure);
   const cards = document.createElement("div");
   cards.className = "operation-list";
   for (const [id, op] of Object.entries(OPERATIONS)) {
@@ -1096,7 +1168,7 @@ function operationMenu() {
       context.fillStyle = color;
       context.fillRect(x - 3, y - 3, 6, 6);
     }
-    button.onclick = () => startOperation(id);
+    button.onclick = () => startOperation(id, select.value);
     cards.append(button);
   }
   $("dialogbody").append(cards);
@@ -1104,14 +1176,16 @@ function operationMenu() {
 function restart() {
   startOperation(sim.operationId);
 }
-function startOperation(id) {
-  sim = new Battle(id);
+function startOperation(id, pressure = sim.pressure) {
+  sim = new Battle(id, pressure);
   field.sim = sim;
   field.map = generateTerrain(sim);
   sim.nav = new Navigation(sim, field.map.things);
   const url = new URL(location.href);
   if (id === "foothold") url.searchParams.delete("operation");
   else url.searchParams.set("operation", id);
+  if (sim.pressure === "standard") url.searchParams.delete("pressure");
+  else url.searchParams.set("pressure", sim.pressure);
   history.replaceState(null, "", url);
   updateMission();
   field.cx = -0.18;
@@ -1132,6 +1206,8 @@ function updateMission() {
   $("operationNumber").textContent = "OPERATION " + sim.operation.number;
   $("operationName").textContent = sim.operation.name;
   $("mapName").textContent = sim.operation.name;
+  $("operations").title =
+    "Choose operation · " + PRESSURES[sim.pressure].name + " pressure";
 }
 $("operations").onclick = operationMenu;
 function manual() {
@@ -1139,17 +1215,21 @@ function manual() {
   stop();
   dialog(
     "Field manual",
-    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Open <b>Queue</b> to cancel an individual order. Waiting units refund their full price. An active order refunds the unbuilt portion. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter. On <b>Tidewater</b>, construct a shipyard on your marked berth to launch patrol boats for coastal combat and air defense. Choose a map from the operation name at the top left.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Save a selection with Ctrl+1–4 or an empty group button. Click the group or press its number on the field to recall it. Alt+number recalls from production menus. Double recall centers the camera. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Shift-right-click adds waypoints. <b>Patrol (T)</b> repeats a route from the current position to the point you choose. <b>Stop (X)</b> clears orders and holds position. Right-click an enemy to focus fire. Select a damaged vehicle and use <b>Repair (V)</b> or right-click its factory, helipad, or shipyard. One bay at each building restores up to 8 HP per metal every half second. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses.</li></ul>",
+    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Open <b>Queue</b> to cancel an individual order. Waiting units refund their full price. An active order refunds the unbuilt portion. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter. On <b>Tidewater</b>, construct a shipyard on your marked berth to launch patrol boats for coastal combat and air defense. Choose a map and enemy pressure from the operation selector at the top left. Click an attack alert to center the camera on the threatened site.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Save a selection with Ctrl+1–4 or an empty group button. Click the group or press its number on the field to recall it. Alt+number recalls from production menus. Double recall centers the camera. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Shift-right-click adds waypoints. <b>Patrol (T)</b> repeats a route from the current position to the point you choose. <b>Stop (X)</b> clears orders and holds position. Right-click an enemy to focus fire. Select a damaged vehicle and use <b>Repair (V)</b> or right-click its factory, helipad, or shipyard. One bay at each building restores up to 8 HP per metal every half second. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses.</li></ul>",
     [["Return to field", resume]],
   );
 }
 $("pause").onclick = () => (paused ? resume() : pauseMenu());
 $("help").onclick = manual;
 $("manual").onclick = manual;
-$("dismiss").onclick = () => (sim.end ? restart() : resume());
+function closeDialog() {
+  if (sim.end) resultMenu();
+  else resume();
+}
+$("dismiss").onclick = closeDialog;
 $("dialog").oncancel = (e) => {
   e.preventDefault();
-  if (!sim.end) resume();
+  closeDialog();
 };
 addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
@@ -1235,18 +1315,7 @@ function frame(now) {
     if (sim.end && !ended) {
       ended = true;
       stop();
-      dialog(
-        sim.end,
-        "<p>" +
-          (sim.enemy.hp <= 0
-            ? "The northern outpost has fallen. Iron Basin is under your control."
-            : "Your command depot has fallen.") +
-          "</p>",
-        [
-          ["Play again", restart],
-          ["Choose operation", operationMenu],
-        ],
-      );
+      resultMenu();
     }
   }
   let x = (keys.has("arrowright") ? 1 : 0) - (keys.has("arrowleft") ? 1 : 0),

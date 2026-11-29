@@ -39,6 +39,11 @@ function river(y) {
 function shore(y) {
   return 3.6 + Math.sin(y * 0.25) * 0.83 + Math.sin(y * 0.58) * 0.36;
 }
+const PRESSURES = {
+  relaxed: { name: "Build-up", firstRaid: 180, regroup: 95 },
+  standard: { name: "Standard", firstRaid: 100, regroup: 65 },
+  veteran: { name: "Veteran", firstRaid: 75, regroup: 45 },
+};
 const OPERATIONS = {
   foothold: {
     name: "Foothold",

@@ -206,7 +206,7 @@ function bound(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 class Battle {
-  constructor(operationId = "foothold") {
+  constructor(operationId = "foothold", pressure = "standard") {
     this.operationId = Object.hasOwn(OPERATIONS, operationId)
       ? operationId
       : "foothold";
@@ -219,7 +219,16 @@ class Battle {
     this.oil = 0;
     this.enemyStock = { metal: 420, oil: 0 };
     this.nextDecision = 3;
-    this.nextRaid = 100;
+    this.pressure = Object.hasOwn(PRESSURES, pressure) ? pressure : "standard";
+    this.nextRaid = PRESSURES[this.pressure].firstRaid;
+    const counters = () => ({
+      metalDelivered: 0,
+      oilDelivered: 0,
+      produced: 0,
+      lost: 0,
+    });
+    this.stats = { ally: counters(), enemy: counters() };
+    this.alert = null;
     this.recruitIndex = 0;
     this.events = [];
     this.shots = [];
@@ -302,6 +311,21 @@ class Battle {
   }
   notice(s) {
     this.events.push(s);
+  }
+  warn(label, point, priority, duration) {
+    if (
+      this.alert &&
+      this.alert.until > this.time &&
+      this.alert.priority > priority
+    )
+      return;
+    this.alert = {
+      label,
+      x: point.x,
+      y: point.y,
+      priority,
+      until: this.time + duration,
+    };
   }
   stock(team) {
     return team === "enemy" ? this.enemyStock : this;
@@ -685,6 +709,7 @@ class Battle {
       job.left -= dt;
       if (job.left <= 0) {
         this.deploy(b, job.type);
+        this.stats[b.team].produced++;
         b.queue.shift();
         if (b.team === "ally") this.notice(TYPES[job.type].name + " ready");
       }
@@ -745,6 +770,7 @@ class Battle {
       const dock = this.exitPoint(u.depot);
       if (this.move(u, dock, dt, 1.25) && distance(u, dock) < 0.35) {
         this.stock(u.team)[u.cargoType] += u.cargo;
+        this.stats[u.team][u.cargoType + "Delivered"] += u.cargo;
         if (u.team === "ally" && u.cargoType === "oil")
           this.oilDelivered = true;
         u.cargo = 0;
@@ -926,7 +952,8 @@ class Battle {
     if (this.time >= this.nextRaid && reinforcements.length >= 3) {
       for (const u of reinforcements) u.raiding = true;
       this.command(reinforcements, this.hq, null, "attackMove");
-      this.nextRaid = this.time + 65;
+      this.nextRaid = this.time + PRESSURES[this.pressure].regroup;
+      this.warn("Enemy wave approaching", reinforcements[0], 1, 15);
       this.notice("Enemy force advancing on HQ");
     }
     const missing = ["metal", "refinery", "barracks", "factory", "oil"].find(
@@ -1015,6 +1042,7 @@ class Battle {
   tick(dt) {
     if (this.end) return;
     this.time += dt;
+    if (this.alert && this.alert.until <= this.time) this.alert = null;
     for (const s of this.sites)
       if (s.built)
         s.reserve = Math.min(
@@ -1107,6 +1135,16 @@ class Battle {
                 ? stats.versusInfantry
                 : null;
           t.hp -= bonus ?? stats.damage;
+          if (
+            t.team === "ally" &&
+            (t.angle === undefined || t.type === "truck")
+          )
+            this.warn(
+              TYPES[t.type].name + " under attack",
+              t,
+              t === this.hq ? 3 : 2,
+              7,
+            );
           u.cool = stats.reload;
           this.shots.push({
             x: u.x,
@@ -1125,6 +1163,7 @@ class Battle {
     this.units = this.units.filter((u) => {
       if (u.hp > 0) return true;
       this.leaveService(u);
+      this.stats[u.team].lost++;
       if (u.job?.loader === u.id) u.job.loader = null;
       return false;
     });
@@ -1145,6 +1184,16 @@ class Battle {
     )
       return "Build an oil well";
     if (!this.oilDelivered) return "Deliver oil to a refinery";
+    if (
+      !this.facilities.some(
+        (b) =>
+          b.team === "ally" &&
+          TYPES[b.type].produces &&
+          (b.built || b.remaining),
+      )
+    )
+      return "Build a military producer";
+    if (!this.stats.ally.produced) return "Train reinforcements";
     return "Destroy the northern outpost";
   }
 }

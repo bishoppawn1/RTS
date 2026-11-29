@@ -767,3 +767,81 @@ test("saved groups retain living friendly units or matching completed producers"
   assert.equal(b.groupMembers(1).length, 0);
   assert.equal(new Battle().groupMembers(0).length, 0);
 });
+
+test("pressure changes attack timing while both opening economies stay equal", () => {
+  for (const [pressure, first, regroup] of [
+    ["relaxed", 180, 95],
+    ["standard", 100, 65],
+    ["veteran", 75, 45],
+  ]) {
+    const b = new Battle("foothold", pressure);
+    assert.equal(b.metal, b.enemyStock.metal);
+    assert.equal(b.oil, b.enemyStock.oil);
+    b.spawn("infantry", b.enemy, "enemy");
+    b.spawn("rocketeer", b.enemy, "enemy");
+    b.time = first - 0.01;
+    b.enemyTurn();
+    assert(!b.units.some((u) => u.raiding));
+    b.time = first;
+    b.enemyTurn();
+    assert(b.units.some((u) => u.raiding));
+    assert.equal(b.nextRaid, first + regroup);
+    assert.equal(b.alert.label, "Enemy wave approaching");
+  }
+});
+test("combat alerts prioritize HQ and after-action figures count actual deliveries, production and losses", () => {
+  const b = game();
+  b.nextDecision = Infinity;
+  advance(b, 20);
+  assert(b.stats.ally.metalDelivered > 0 && b.stats.enemy.metalDelivered > 0);
+  assert.equal(b.metal, 420 + b.stats.ally.metalDelivered);
+  assert.equal(b.stats.ally.produced, 0);
+  const f = b.build(plot(b, "factory"), "factory");
+  b.updateBuildings(14);
+  b.train(f, "truck");
+  b.updateBuildings(4);
+  assert.equal(b.stats.ally.produced, 1);
+  const attacker = b.spawn(
+    "heavyTank",
+    { x: b.hq.x + 0.5, y: b.hq.y },
+    "enemy",
+  );
+  b.command([attacker], b.hq, b.hq);
+  b.tick(0.05);
+  assert.equal(b.alert.label, "Command HQ under attack");
+  b.warn("Hauler under attack", b.sites[0], 2, 7);
+  assert.equal(b.alert.label, "Command HQ under attack");
+  attacker.hp = 0;
+  b.tick(0.05);
+  assert.equal(b.stats.enemy.lost, 1);
+  advance(b, 7.1);
+  assert.equal(b.alert, null);
+  assert.equal(b.stats.enemy.lost, 1);
+});
+test("a barracks opening can win either operation on standard pressure with earned resources", () => {
+  for (const map of ["foothold", "tidewater"]) {
+    const b = game(map);
+    const barracks = b.build(plot(b, "barracks"), "barracks");
+    const sent = new Set(),
+      lineup = ["rocketeer", "infantry", "gunner", "medic"];
+    let produced = 0,
+      nextPush = 0;
+    for (let i = 0; i < 9000 && !b.end; i++) {
+      if (i % 30 === 0) {
+        if (b.train(barracks, lineup[produced % 4])) produced++;
+        const army = b.units.filter(
+          (u) => u.team === "ally" && u.type !== "truck" && !sent.has(u.id),
+        );
+        if (army.length >= 5 && b.time >= nextPush) {
+          army.forEach((u) => sent.add(u.id));
+          b.command(army, b.enemy, null, "attackMove");
+          nextPush = b.time + 55;
+        }
+      }
+      b.tick(0.05);
+    }
+    assert.equal(b.end, "Sector secured", map);
+    assert(b.stats.ally.produced >= 4);
+    assert(b.stats.ally.metalDelivered > 0);
+  }
+});

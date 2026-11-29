@@ -1,6 +1,6 @@
 # Iron Basin
 
-Iron Basin is a single-player, modern-setting real-time strategy game played on an isometric battlefield. In **Foothold**, each side starts with a headquarters, one working metal mine, one refinery, one assigned hauler, one battle tank, 420 metal, and no oil. Build an oil well, deliver oil, and destroy the northern outpost. Losing HQ ends the mission.
+Iron Basin is a single-player, modern-setting real-time strategy game played on an isometric battlefield. In **Foothold**, each side starts with a headquarters, one working metal mine, one refinery, one assigned hauler, one battle tank, 420 metal, and no oil. Build an oil well, deliver oil, and destroy the northern outpost. Losing HQ ends the mission. The after-action report compares actual refinery deliveries, completed production, and unit losses for both sides.
 
 ## Operations
 
@@ -49,7 +49,7 @@ Patrol boats have 210 HP, move at 1.65 tiles per second, and deal 20 damage ever
 
 ## Northern base
 
-The computer uses its own stockpile, mines, oil wells, refineries, trucks, construction timers, and production queues. It expands into the northern clearing, adds a second hauler, and assigns trucks to metal and oil. Its barracks and factory recruit waves containing infantry and tanks. Its first attack can launch after 100 seconds once at least three combat units have assembled. Subsequent waves regroup for at least 65 seconds. An alert announces each departure.
+The computer uses its own stockpile, mines, oil wells, refineries, trucks, construction timers, and production queues. It expands into the northern clearing, adds a second hauler, and assigns trucks to metal and oil. Its barracks and factory recruit waves containing infantry and tanks. Its first attack can launch after 100 seconds once at least three combat units have assembled. Subsequent waves regroup for at least 65 seconds. The **Standard** pressure setting uses those timings. **Build-up** gives 180 seconds before the first wave and 95 seconds between waves. **Veteran** uses 75 and 45 seconds respectively. Prices and starting supplies are identical. An alert announces each departure. Attacks on friendly haulers or buildings flag the location on the tactical map. Clicking the alert centers the camera, and HQ warnings take priority.
 
 Attacking trucks, extractors, refineries, or producers interrupts the enemy’s supply chain. It can replace losses when its remaining stockpile permits. Destroying the enemy HQ wins the mission.
 

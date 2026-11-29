@@ -1188,3 +1188,59 @@ dialog ul {
     margin: 1px 0;
   }
 }
+
+#threat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+  color: #ffe0b4;
+  background: #5c4134;
+  border: 1px solid #91745a;
+  padding: 4px 6px;
+  border-radius: 3px;
+  margin-top: 6px;
+  font: 10px var(--mono);
+}
+.pressure-setting {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 12px;
+  align-items: center;
+}
+.pressure-setting label {
+  font-weight: 600;
+}
+.pressure-setting select {
+  font: 13px var(--mono);
+  background: #364334;
+  color: #dfecd3;
+  border: 1px solid #70846a;
+  padding: 4px 6px;
+  border-radius: 3px;
+}
+.pressure-setting small {
+  grid-column: 1/-1;
+  font: 11px var(--mono);
+  line-height: 1.45;
+  color: #bacab2;
+}
+.results {
+  width: 100%;
+  border-collapse: collapse;
+  font: 13px var(--mono);
+  margin: 16px 0;
+}
+.results th,
+.results td {
+  padding: 7px 3px;
+  text-align: right;
+  border-bottom: 1px solid #495446;
+}
+.results th:first-child {
+  text-align: left;
+  font-weight: 500;
+}
+.results thead {
+  color: #c7dfb7;
+}
