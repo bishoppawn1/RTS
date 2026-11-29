@@ -59,6 +59,10 @@ Each extractor holds up to 160 units. One truck loads at a time. A hauler takes 
 
 Haulers automatically choose an operating extractor. To dedicate a truck to metal or oil, select it and right-click the mine or well, or use **Assign route**. A loaded truck delivers its existing cargo before starting a newly assigned route.
 
+## Repairs
+
+Choose **Repair (V)** on damaged vehicles to send each to its nearest compatible producer, or right-click the desired producer. Factories repair haulers and tanks, helipads repair helicopters, and shipyards repair patrol boats. One bay works in request order independently of the production queue. Service starts on physical arrival and costs one metal per increment of up to 8 HP every half second. Empty stockpiles pause work. A new movement order releases the bay. Haulers retain their cargo and assigned collection route. The northern army can service damaged reserves through its own economy.
+
 ## Orders and camera
 
 - Click a unit to select it, Shift-click to add units, or drag a box around a group. Double-click a friendly unit or building to select friendly mobile units within five world tiles.

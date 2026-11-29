@@ -494,6 +494,105 @@ class Battle {
     const remaining = bound(job.left / stats.trainTime, 0, 1);
     return stats.cost.map((amount) => Math.floor(amount * remaining));
   }
+  canService(unit, building) {
+    const stats = TYPES[unit.type];
+    return (
+      !!stats.trainTime &&
+      !stats.infantry &&
+      unit.hp > 0 &&
+      building.team === unit.team &&
+      building.built &&
+      building.hp > 0 &&
+      TYPES[building.type].produces?.includes(unit.type)
+    );
+  }
+  repairStation(unit) {
+    let best = null,
+      shortest = Infinity;
+    for (const b of this.facilities) {
+      if (!this.canService(unit, b)) continue;
+      const d = distance(unit, b);
+      if (d < shortest) {
+        best = b;
+        shortest = d;
+      }
+    }
+    return best;
+  }
+  leaveService(unit) {
+    const station = unit.service;
+    if (!station) return;
+    station.repairLine = station.repairLine.filter((u) => u !== unit);
+    unit.service = null;
+    unit.serviceClock = 0;
+    unit.serviceStatus = "";
+  }
+  requestRepair(unit, station = this.repairStation(unit)) {
+    if (
+      this.end ||
+      !station ||
+      !this.facilities.includes(station) ||
+      !this.canService(unit, station) ||
+      unit.hp >= unit.maxHp
+    )
+      return false;
+    if (unit.service === station) return true;
+    this.leaveService(unit);
+    if (unit.job?.loader === unit.id) unit.job.loader = null;
+    unit.goal = unit.order = null;
+    unit.progress = 0;
+    unit.service = station;
+    unit.serviceClock = 0;
+    unit.serviceStatus = "Returning for repair";
+    (station.repairLine ||= []).push(unit);
+    return true;
+  }
+  updateService(unit, dt) {
+    const station = unit.service;
+    const slot = station.repairLine.indexOf(unit);
+    const point = TYPES[unit.type].altitude
+      ? { x: station.x, y: station.y }
+      : this.exitPoint(station);
+    if (slot > 0) {
+      point.x += TYPES[unit.type].naval ? 1 : 0.65;
+      point.y += 0.85 + Math.min(slot, 4) * 0.5;
+      unit.serviceStatus = "Waiting for repair bay";
+    }
+    const arrived = this.move(unit, point, dt, TYPES[unit.type].speed || 1.25);
+    if (slot > 0 || !arrived || distance(unit, point) >= 0.35) return;
+    const stock = this.stock(unit.team);
+    if (stock.metal < 1) {
+      unit.serviceStatus = "Waiting for repair metal";
+      return;
+    }
+    unit.serviceStatus = "Repairing";
+    unit.serviceClock += dt;
+    while (
+      unit.serviceClock >= 0.5 &&
+      stock.metal >= 1 &&
+      unit.hp < unit.maxHp
+    ) {
+      unit.serviceClock -= 0.5;
+      stock.metal -= 1;
+      unit.hp = Math.min(unit.maxHp, unit.hp + 8);
+      this.shots.push({
+        x: station.x,
+        y: station.y,
+        z: 0.66,
+        tx: unit.x,
+        ty: unit.y,
+        tz: (TYPES[unit.type].altitude || 0) + 0.34,
+        life: 0.18,
+        heal: true,
+      });
+    }
+    if (unit.hp >= unit.maxHp) {
+      this.leaveService(unit);
+      if (unit.type !== "truck") unit.goal = station.rally || null;
+      if (unit.team === "ally")
+        this.notice(TYPES[unit.type].name + " repaired");
+    }
+  }
   cancelProduction(building, job, team = "ally") {
     if (
       this.end ||
@@ -573,6 +672,7 @@ class Battle {
     if (!this.sites.includes(site) || !site.built || truck.team !== site.team)
       return;
     if (truck.job?.loader === truck.id) truck.job.loader = null;
+    this.leaveService(truck);
     truck.hold = false;
     truck.job = site;
     truck.manual = true;
@@ -636,6 +736,7 @@ class Battle {
   }
   command(units, p, target, kind = "context") {
     units.forEach((u, i) => {
+      this.leaveService(u);
       if (
         kind === "context" &&
         u.type === "truck" &&
@@ -699,8 +800,16 @@ class Battle {
       (b) => b.team === "enemy" && (b.built || b.remaining) && b.hp > 0,
     );
     const troops = this.units.filter((u) => u.team === "enemy" && u.hp > 0);
+    for (const unit of troops)
+      if (
+        !unit.raiding &&
+        !unit.service &&
+        unit.hp < unit.maxHp * 0.55 &&
+        !TYPES[unit.type].infantry
+      )
+        this.requestRepair(unit);
     const reinforcements = troops.filter(
-      (u) => u.type !== "truck" && !u.raiding,
+      (u) => u.type !== "truck" && !u.raiding && !u.service,
     );
     if (this.time >= this.nextRaid && reinforcements.length >= 3) {
       for (const u of reinforcements) u.raiding = true;
@@ -717,6 +826,7 @@ class Battle {
     const mine = buildings.find((b) => b.type === "metal" && b.built);
     const well = buildings.find((b) => b.type === "oil" && b.built);
     trucks.forEach((truck, i) => {
+      if (truck.service) return;
       const site = i === 1 && well ? well : mine;
       if (site && (truck.job !== site || !truck.manual))
         this.assign(truck, site);
@@ -766,6 +876,11 @@ class Battle {
     for (const b of lost) {
       for (const u of this.units) {
         if (u.order === b) u.order = null;
+        if (u.service === b) {
+          this.leaveService(u);
+          if (!this.requestRepair(u) && u.team === "ally")
+            this.notice("Repair station lost");
+        }
         if (u.job === b) {
           u.job = null;
           u.progress = 0;
@@ -807,6 +922,10 @@ class Battle {
     for (const u of this.units) {
       if (u.hp <= 0) continue;
       u.cool = Math.max(0, u.cool - dt);
+      if (u.service) {
+        if (u.service.hp > 0) this.updateService(u, dt);
+        continue;
+      }
       if (u.type === "truck") {
         if (u.goal) {
           if (this.move(u, u.goal, dt, 1.25)) u.goal = null;
@@ -890,6 +1009,7 @@ class Battle {
     }
     this.units = this.units.filter((u) => {
       if (u.hp > 0) return true;
+      this.leaveService(u);
       if (u.job?.loader === u.id) u.job.loader = null;
       return false;
     });

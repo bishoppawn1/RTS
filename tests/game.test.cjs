@@ -614,3 +614,77 @@ test("canceling a queued or active order refunds only the chosen producer and jo
   assert.equal(b.cancelProduction(c, completed), null);
   assert.equal(c.queue[0].type, "heavyTank");
 });
+
+test("a factory repairs one arrived vehicle at a time using its owner's metal", () => {
+  const b = game();
+  b.nextDecision = Infinity;
+  b.metal = 1500;
+  const f = b.build(plot(b, "factory"), "factory");
+  b.updateBuildings(14);
+  b.units = [];
+  const point = b.exitPoint(f);
+  const heavy = b.spawn("heavyTank", point),
+    light = b.spawn("lightTank", point);
+  heavy.hp -= 19;
+  light.hp -= 16;
+  assert(b.requestRepair(heavy, f));
+  assert(b.requestRepair(heavy, f));
+  assert(b.requestRepair(light, f));
+  assert.equal(f.repairLine.length, 2);
+  assert(!b.requestRepair(b.spawn("infantry", point), f));
+  const stock = b.metal;
+  b.tick(0.5);
+  assert.equal(heavy.hp, heavy.maxHp - 11);
+  assert.equal(light.hp, light.maxHp - 16);
+  assert.equal(b.metal, stock - 1);
+  b.metal = 0;
+  advance(b, 1);
+  assert.equal(heavy.hp, heavy.maxHp - 11);
+  assert.equal(b.metal, 0);
+  b.metal = 8;
+  advance(b, 5);
+  assert.equal(b.metal, 4);
+  assert.equal(heavy.hp, heavy.maxHp);
+  assert.equal(light.hp, light.maxHp);
+  assert.equal(f.repairLine.length, 0);
+});
+test("air, sea, and cargo repairs use compatible stations, preserve loads and release interrupted bays", () => {
+  const b = game("tidewater");
+  b.nextDecision = Infinity;
+  b.metal = 2000;
+  b.oil = 500;
+  const pad = b.build(plot(b, "helipad"), "helipad"),
+    port = b.build(b.berths[0], "shipyard");
+  const f = b.build(plot(b, "factory"), "factory");
+  b.updateBuildings(14);
+  const air = b.spawn("helicopter", pad),
+    boat = b.spawn("patrolBoat", b.exitPoint(port)),
+    truck = b.units.find((u) => u.type === "truck" && u.team === "ally");
+  const enemy = b.spawn("helicopter", { x: -18, y: 16 }, "enemy");
+  for (const u of [air, boat, truck, enemy]) u.hp -= 12;
+  assert(!b.requestRepair(air, f));
+  assert(!b.requestRepair(boat, pad));
+  assert(!b.requestRepair(enemy, pad));
+  assert(b.requestRepair(air));
+  assert(b.requestRepair(boat));
+  assert.equal(air.service, pad);
+  assert.equal(boat.service, port);
+  truck.cargo = 12;
+  truck.cargoType = "oil";
+  const route = truck.job;
+  assert(b.requestRepair(truck));
+  assert.equal(truck.service, f);
+  b.tick(0.05);
+  assert.equal(truck.cargo, 12);
+  assert.equal(truck.job, route);
+  assert.equal(truck.hp, truck.maxHp - 12);
+  b.command([truck], b.hq, null, "move");
+  assert.equal(truck.service, null);
+  assert(!f.repairLine.includes(truck));
+  pad.hp = 0;
+  b.removeDestroyedStructures();
+  assert.equal(air.service, null);
+  assert.equal(air.hp, air.maxHp - 12);
+  advance(b, 3);
+  assert.equal(boat.hp, boat.maxHp);
+});
