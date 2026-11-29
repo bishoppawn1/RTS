@@ -335,7 +335,8 @@ function truckModel(p, cargo = 0, enemy = false) {
   p.box(0.66, -0.22, 0.31, 0.02, 0.09, 0.064, "#e2d3a0");
   p.box(0.66, 0.13, 0.31, 0.02, 0.09, 0.064, "#e2d3a0");
 }
-function tankModel(p, type, enemy = false) {
+function tankModel(p, type, enemy, aim = p.rot) {
+  const hull = p.rot;
   const col = enemy ? "#a47a5c" : "#838d71";
   if (type === "lightTank") {
     p.shadow(1.05, 0.65);
@@ -345,10 +346,12 @@ function tankModel(p, type, enemy = false) {
         p.box(-0.45 + i * 0.25, y - 0.012, 0.11, 0.14, 0.17, 0.1, "#737d6b");
     }
     p.box(-0.46, -0.27, 0.25, 0.98, 0.54, 0.14, col);
+    p.box(-0.43, -0.21, 0.4, 0.25, 0.42, 0.045, "#525e52");
+    p.rot = aim;
     p.cyl(0.02, 0, 0.39, 0.23, 0.13, col, 7, 0.18);
     p.box(0.15, -0.037, 0.46, 0.58, 0.074, 0.059, "#66725f");
-    p.box(-0.43, -0.21, 0.4, 0.25, 0.42, 0.045, "#525e52");
     p.line([-0.11, 0.13, 0.51], [-0.21, 0.15, 0.91], "#505b50", 0.018);
+    p.rot = hull;
     return;
   }
   if (type === "heavyTank") {
@@ -362,11 +365,13 @@ function tankModel(p, type, enemy = false) {
     for (const y of [-0.49, 0.3])
       for (let i = 0; i < 4; i++)
         p.box(-0.74 + i * 0.38, y, 0.31, 0.345, 0.2, 0.18, col);
+    p.rot = aim;
     p.cyl(-0.06, 0, 0.57, 0.42, 0.24, col, 8, 0.34);
     p.box(-0.46, -0.27, 0.6, 0.17, 0.54, 0.18, "#687261");
     p.cyl(-0.15, 0.03, 0.81, 0.14, 0.047, "#64705e", 8);
     p.box(0.23, -0.085, 0.64, 0.94, 0.17, 0.14, "#606b58");
     p.box(1.09, -0.105, 0.62, 0.24, 0.21, 0.17, col);
+    p.rot = hull;
     return;
   }
   p.shadow(1.2, 0.72);
@@ -378,11 +383,13 @@ function tankModel(p, type, enemy = false) {
   p.box(-0.57, -0.335, 0.28, 1.2, 0.67, 0.18, col);
   p.box(-0.63, -0.42, 0.3, 1.24, 0.16, 0.055, col);
   p.box(-0.63, 0.26, 0.3, 1.24, 0.16, 0.055, col);
+  p.rot = aim;
   p.cyl(-0.04, 0, 0.46, 0.32, 0.19, col, 8, 0.29);
   p.cyl(-0.13, -0.04, 0.65, 0.14, 0.05, "#657260", 8);
   p.box(0.16, -0.06, 0.54, 0.76, 0.12, 0.09, "#697560");
   p.box(0.81, -0.074, 0.53, 0.21, 0.15, 0.115, col);
   p.line([-0.24, 0.17, 0.59], [-0.3, 0.18, 1.08], "#49544a", 0.019);
+  p.rot = hull;
 }
 function shipyardModel(p, built, enemy) {
   const deck = "#998b6e",
@@ -745,7 +752,7 @@ function model(p, type, opts = {}) {
     case "lightTank":
     case "heavyTank":
     case "tank":
-      tankModel(p, type, opts.team === "enemy");
+      tankModel(p, type, opts.team === "enemy", opts.aimAngle);
       break;
     case "infantry":
     case "medic":

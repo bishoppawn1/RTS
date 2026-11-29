@@ -152,6 +152,82 @@ function generateTerrain(b) {
     things.push({ type: "fence", x: -1.15 + i * 0.66, y: -6.62 });
   return { things, ground, tufts, tiles, water, marks };
 }
+// Project moving tracers in screen space, including their height above the water or ground.
+const armorMuzzles = {
+  lightTank: [0.73, 0.49],
+  tank: [1.02, 0.59],
+  heavyTank: [1.33, 0.71],
+};
+function paintShot(p, shot) {
+  if (shot.heal || !shot.source) {
+    p.line(
+      [shot.x, shot.y, shot.z ?? 0.48],
+      [shot.tx, shot.ty, shot.tz ?? 0.37],
+      shot.heal ? "#b3f3bf" : "#ffe0a0",
+      0.055,
+    );
+    return;
+  }
+  const c = p.c,
+    muzzle = armorMuzzles[shot.source];
+  const rocket = shot.source === "rocketeer",
+    cannon = !!muzzle || shot.source === "patrolBoat";
+  const dx = shot.tx - shot.x,
+    dy = shot.ty - shot.y,
+    distance = Math.hypot(dx, dy);
+  const offset =
+    Math.min(muzzle?.[0] ?? 0.25, distance * 0.65) / (distance || 1);
+  const [sx, sy] = p.screen(
+    shot.x + dx * offset,
+    shot.y + dy * offset,
+    muzzle?.[1] ?? shot.z,
+  );
+  const [tx, ty] = p.screen(shot.tx, shot.ty, shot.tz);
+  const elapsed = 1 - shot.life / shot.duration;
+  const head = Math.min(1, elapsed / 0.72),
+    tail = Math.max(0, head - (rocket ? 0.25 : cannon ? 0.12 : 0.27));
+  const line = (from, to, color, width) => {
+    c.beginPath();
+    c.moveTo(sx + (tx - sx) * from, sy + (ty - sy) * from);
+    c.lineTo(sx + (tx - sx) * to, sy + (ty - sy) * to);
+    c.strokeStyle = color;
+    c.lineWidth = width;
+    c.stroke();
+  };
+  if (head < 1) {
+    if (rocket)
+      line(
+        Math.max(0, tail - 0.19),
+        head,
+        "#dbd7c1a8",
+        Math.max(2, p.scale * 0.08),
+      );
+    line(
+      tail,
+      head,
+      cannon ? "#ffe5aa" : rocket ? "#ffd08b" : "#fff4bc",
+      Math.max(1.2, p.scale * (cannon ? 0.064 : 0.039)),
+    );
+  }
+  if (elapsed < 0.28 || (head === 1 && (cannon || rocket))) {
+    const start = elapsed < 0.28;
+    const radius =
+      p.scale *
+      (cannon ? 0.18 : rocket ? 0.14 : 0.08) *
+      (start ? 1 - elapsed / 0.35 : (1 - elapsed) / 0.28);
+    c.beginPath();
+    c.arc(
+      start ? sx : tx,
+      start ? sy : ty,
+      Math.max(0.5, radius),
+      0,
+      Math.PI * 2,
+    );
+    c.fillStyle = start ? "#fff0bb" : "#efb574b0";
+    c.fill();
+  }
+}
+
 class Field {
   constructor(canvas, sim) {
     this.canvas = canvas;
@@ -657,13 +733,7 @@ class Field {
         "#e9cd83",
       );
     }
-    for (let b of this.sim.shots)
-      p.line(
-        [b.x, b.y, b.z ?? 0.48],
-        [b.tx, b.ty, b.tz ?? 0.37],
-        b.heal ? "#b3f3bf" : "#ffe0a0",
-        0.055,
-      );
+    for (const shot of this.sim.shots) paintShot(p, shot);
     if (point && point.until > performance.now()) {
       let [x, y] = p.screen(point.x, point.y);
       c.strokeStyle = "#e4ffe5";

@@ -947,3 +947,21 @@ test("wheel zoom holds the same map point under the cursor across zoom levels", 
   assert.equal(field.cx, cx);
   assert.equal(field.cy, cy);
 });
+
+test("a tank's turret engages a side target without turning its tracks", () => {
+  for (const type of ["lightTank", "tank", "heavyTank"]) {
+    const b = new Battle();
+    const u = b.spawn(type, { x: 8, y: 8 });
+    u.angle = 0;
+    const foe = b.spawn("infantry", { x: 8, y: 12 }, "enemy");
+    b.tick(0.05);
+    assert.equal(u.angle, 0);
+    assert.equal(u.aimAngle, Math.PI / 2);
+    assert(foe.hp < foe.maxHp);
+    const shot = b.shots.find((s) => s.source === type);
+    assert(shot && shot.duration > shot.life && shot.ty === foe.y);
+    b.command([u], { x: 10, y: 8 }, null, "move");
+    b.tick(0.05);
+    assert(u.x > 8 && u.aimAngle === u.angle);
+  }
+});

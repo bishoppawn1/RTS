@@ -746,6 +746,7 @@ class Battle {
     u.x += (dx * step) / d;
     u.y += (dy * step) / d;
     u.angle = Math.atan2(dy, dx);
+    if (TYPES[u.type].armor) u.aimAngle = u.angle;
     return step === d && (!routed || u.path.length === 1);
   }
   assign(truck, site) {
@@ -1125,7 +1126,9 @@ class Battle {
         }
       }
       if (t && distance(u, t) <= range) {
-        u.angle = Math.atan2(t.y - u.y, t.x - u.x);
+        const heading = Math.atan2(t.y - u.y, t.x - u.x);
+        if (stats.armor) u.aimAngle = heading;
+        else u.angle = heading;
         if (!u.cool) {
           const bonus = TYPES[t.type].altitude
             ? stats.versusAir
@@ -1146,14 +1149,18 @@ class Battle {
               7,
             );
           u.cool = stats.reload;
+          const duration =
+            stats.armor || u.type === "rocketeer" || stats.naval ? 0.32 : 0.18;
           this.shots.push({
+            source: u.type,
             x: u.x,
             y: u.y,
             z: (stats.altitude || 0) + 0.48,
             tx: t.x,
             ty: t.y,
             tz: (TYPES[t.type].altitude || 0) + 0.37,
-            life: 0.18,
+            life: duration,
+            duration,
           });
         }
       } else if (t || u.goal) {
