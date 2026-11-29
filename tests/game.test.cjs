@@ -1263,17 +1263,17 @@ test("airlift cancellation, obstructed landings and transport losses preserve pa
   assert.equal(b.stats.ally.lost, before + 2);
 });
 
-test("new producers train their own paid roster and launch in the correct movement domain", () => {
+test("existing producers train their expanded paid roster and launch in the correct movement domain", () => {
   for (const [building, roster] of Object.entries({
-    motorPool: [
+    factory: [
       ["scoutCar", 70, 0, 5],
       ["flakCarrier", 145, 35, 9],
     ],
-    airfield: [
+    helipad: [
+      ["transport", 155, 50, 10],
       ["interceptor", 160, 65, 10],
       ["strikeJet", 220, 85, 13],
     ],
-    helipad: [["transport", 155, 50, 10]],
     shipyard: [
       ["torpedoBoat", 140, 40, 8],
       ["tender", 135, 25, 9],
@@ -1299,9 +1299,8 @@ test("new producers train their own paid roster and launch in the correct moveme
       const unit = b.units.find((u) => u.type === type);
       assert(unit && b.canService(unit, site));
       if (building === "shipyard") assert(b.nav.waterCost[b.nav.cell(unit)]);
-      if (building === "motorPool") assert(b.landingGround(unit));
-      if (building === "airfield" || building === "helipad")
-        assert.equal(unit.x, site.x);
+      if (building === "factory") assert(b.landingGround(unit));
+      if (building === "helipad") assert.equal(unit.x, site.x);
     }
   }
 });
@@ -1342,4 +1341,148 @@ test("new specialists acquire their counters and fleet tenders spend metal only 
   assert.equal(tender.hp, 10);
   assert.equal(tank.hp, 10);
   assert.equal(b.metal, 0);
+});
+
+test("research is paid, timed and shared by friendly producers; a saved project resumes and its unlock survives lab loss", () => {
+  let b = game("tidewater");
+  b.nextDecision = 1e8;
+  b.metal = 6000;
+  b.oil = 2000;
+  const one = b.build(plot(b, "lab"), "lab"),
+    two = b.build(plot(b, "lab"), "lab"),
+    port = b.build(b.berths[0], "shipyard");
+  assert(!b.startResearch(one, "heavyHulls"));
+  b.updateBuildings(14);
+  assert(
+    !b.train(port, "destroyer") &&
+      !b.train(port, "battleship") &&
+      b.train(port, "frigate"),
+  );
+  const stock = [b.metal, b.oil];
+  assert(b.startResearch(one, "heavyHulls"));
+  assert(!b.startResearch(two, "heavyHulls"));
+  assert(!b.startResearch(one, "fieldSystems"));
+  assert(!b.startResearch(two, "fieldSystems", "enemy"));
+  assert.deepEqual([b.metal, b.oil], [stock[0] - 175, stock[1] - 55]);
+  assert(b.startResearch(two, "fieldSystems"));
+  b.updateBuildings(8);
+  b = unpackCheckpoint(
+    packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [one] }),
+  ).battle;
+  const lab = b.facilities.find((x) => x.id === one.id),
+    other = b.facilities.find((x) => x.id === two.id),
+    yard = b.berths[0];
+  assert.equal(lab.project.left, 16);
+  other.hp = 0;
+  b.removeDestroyedStructures();
+  b.updateBuildings(15);
+  assert(!b.train(yard, "destroyer"));
+  b.updateBuildings(1);
+  assert(b.hasResearch("ally", "heavyHulls"));
+  assert(!b.hasResearch("enemy", "heavyHulls"));
+  assert(!b.hasResearch("ally", "fieldSystems"));
+  assert(!b.startResearch(lab, "heavyHulls"));
+  assert(b.startResearch(lab, "fieldSystems"));
+  b.updateBuildings(18);
+  lab.hp = 0;
+  b.removeDestroyedStructures();
+  assert(b.train(yard, "destroyer") && b.train(yard, "battleship"));
+  for (const [producer, type] of [
+    ["barracks", "marksman"],
+    ["factory", "siegeGun"],
+    ["helipad", "gunship"],
+  ]) {
+    const station = b.build(plot(b, producer), producer);
+    b.updateBuildings(15);
+    assert(b.train(station, type));
+  }
+});
+test("unfinished or destroyed turrets cannot fire; operational turrets engage only hostile ground units", () => {
+  const b = game();
+  b.nextDecision = 1e8;
+  b.units = [];
+  const turret = b.build(plot(b, "turret"), "turret"),
+    at = { x: turret.x + 3, y: turret.y };
+  const tank = b.spawn("tank", at, "enemy"),
+    boat = b.spawn("tender", at, "enemy"),
+    air = b.spawn("transport", at, "enemy"),
+    friend = b.spawn("medic", at);
+  tank.cool = 100;
+  b.tick(0.05);
+  assert.equal(tank.hp, tank.maxHp);
+  b.updateBuildings(9);
+  assert(!b.canRally(turret));
+  b.tick(0.05);
+  assert.equal(tank.hp, tank.maxHp - 32);
+  assert.equal(turret.angle, undefined);
+  b.tick(0.05);
+  assert.equal(tank.hp, tank.maxHp - 32);
+  tank.x = turret.x + 8;
+  advance(b, 3);
+  assert.equal(tank.hp, tank.maxHp - 32);
+  assert.equal(boat.hp, boat.maxHp);
+  assert.equal(air.hp, air.maxHp);
+  assert.equal(friend.hp, friend.maxHp);
+  turret.hp = 0;
+  tank.x = at.x;
+  b.tick(0.05);
+  assert.equal(tank.hp, tank.maxHp - 32);
+});
+test("large ships leave the berth, follow deep-water orders and reach the shipyard for repair", () => {
+  const b = game("tidewater");
+  b.metal = 5000;
+  b.oil = 1500;
+  b.nextDecision = 1e8;
+  const port = b.build(b.berths[0], "shipyard");
+  b.updateBuildings(12);
+  b.hq.designs = ["heavyHulls"];
+  for (const type of ["frigate", "destroyer", "battleship"]) {
+    assert(b.train(port, type));
+    b.updateBuildings(27);
+    const ship = b.units.find((u) => u.type === type),
+      grid = b.nav.gridFor(ship);
+    assert.equal(grid, b.nav.deepWaterCost);
+    assert(grid[b.nav.cell(ship)]);
+    b.command([ship], { x: port.x - 2, y: port.y - 4 }, null, "move");
+    for (let i = 0; i < 400 && ship.goal; i++) {
+      b.tick(0.05);
+      assert(grid[b.nav.cell(ship)]);
+    }
+    assert(!ship.goal);
+    ship.hp -= 8;
+    assert(b.requestRepair(ship, port));
+    advance(b, 20);
+    assert.equal(ship.hp, ship.maxHp);
+  }
+});
+test("legacy producers keep occupied footprints, queue progress and group references when converted", () => {
+  const b = game();
+  b.metal = 2000;
+  b.oil = 1000;
+  const ground = b.build(plot(b, "factory"), "factory"),
+    pad = b.build(plot(b, "helipad"), "helipad");
+  b.updateBuildings(15);
+  assert(b.train(ground, "flakCarrier") && b.train(pad, "interceptor"));
+  b.updateBuildings(2);
+  b.saveGroup(0, [ground]);
+  b.setRally(pad, { x: 2, y: 2 });
+  const raw = JSON.parse(
+    packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [ground] }),
+  );
+  raw.records.find((o) => o.id === ground.id).type = "motorPool";
+  raw.records.find((o) => o.id === pad.id).type = "airfield";
+  const restored = unpackCheckpoint(JSON.stringify(raw)),
+    factory = restored.selection[0],
+    helipad = restored.battle.facilities.find((o) => o.id === pad.id);
+  assert.equal(factory.type, "factory");
+  assert.equal(helipad.type, "helipad");
+  assert.equal(factory.savedTiles.join(","), "3,2");
+  assert.equal(helipad.savedTiles.join(","), "4,3");
+  assert.equal(restored.battle.groupMembers(0)[0], factory);
+  assert.equal(factory.queue[0].left, 7);
+  assert.equal(helipad.queue[0].left, 8);
+  assert.deepEqual(helipad.rally, pad.rally);
+  restored.battle.updateBuildings(8);
+  for (const type of ["flakCarrier", "interceptor"])
+    assert(restored.battle.units.some((u) => u.type === type));
 });

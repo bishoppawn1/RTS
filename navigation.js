@@ -6,6 +6,7 @@ class Navigation {
     this.scenery = scenery;
     this.size = MAP.size * 2 + 1;
     this.waterCost = new Uint8Array(this.size ** 2);
+    this.deepWaterCost = new Uint8Array(this.size ** 2);
     this.terrainCost = this.makeTerrainCost();
     this.cost = new Float32Array(this.terrainCost.length);
     this.version = 0;
@@ -31,8 +32,16 @@ class Navigation {
     for (let i = 0; i < cost.length; i++) {
       const { x, y } = this.position(i);
       const operation = this.sim.operation;
-      if (operation.coastal && inWater(x, y, operation, 0.65))
+      if (operation.coastal && inWater(x, y, operation, 0.65)) {
         this.waterCost[i] = 1;
+        if (
+          inWater(x, y, operation, 3.2) &&
+          x <= MAP.right - 3 &&
+          y >= MAP.top + 3 &&
+          y <= MAP.bottom - 3
+        )
+          this.deepWaterCost[i] = 1;
+      }
       if (
         inWater(x, y, operation, -0.13) &&
         (operation.coastal || Math.abs(y - 2.65) > 0.42)
@@ -56,7 +65,10 @@ class Navigation {
     for (const s of this.sim.structures) {
       const base = s === this.sim.hq || s === this.sim.enemy;
       if (!s.built && !s.remaining && !base) continue;
-      const [w, d] = TYPES[s.type].tiles || (base ? [3.4, 2.84] : [2.76, 2.06]);
+      const [w, d] =
+        s.savedTiles ||
+        TYPES[s.type].tiles ||
+        (base ? [3.4, 2.84] : [2.76, 2.06]);
       // Cells precisely on the footprint boundary remain traversable.
       const left = Math.max(0, Math.floor((s.x - w / 2 - MAP.left) * 2) + 1);
       const right = Math.min(
@@ -94,6 +106,7 @@ class Navigation {
     return best;
   }
   gridFor(unit) {
+    if (TYPES[unit.type].hullLength) return this.deepWaterCost;
     return TYPES[unit.type].naval ? this.waterCost : this.cost;
   }
   snap(point, cost = this.cost) {

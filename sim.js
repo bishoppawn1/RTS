@@ -17,7 +17,14 @@ const TYPES = {
     tiles: [3, 2],
     plural: "barracks",
     panel: "Barracks",
-    produces: ["infantry", "rocketeer", "gunner", "medic", "mechanic"],
+    produces: [
+      "infantry",
+      "rocketeer",
+      "gunner",
+      "medic",
+      "mechanic",
+      "marksman",
+    ],
   },
   factory: {
     name: "Vehicle factory",
@@ -27,7 +34,15 @@ const TYPES = {
     tiles: [3, 3],
     plural: "factories",
     panel: "Factory",
-    produces: ["truck", "lightTank", "tank", "heavyTank"],
+    produces: [
+      "truck",
+      "lightTank",
+      "tank",
+      "heavyTank",
+      "scoutCar",
+      "flakCarrier",
+      "siegeGun",
+    ],
   },
   shipyard: {
     name: "Shipyard",
@@ -37,7 +52,15 @@ const TYPES = {
     buildTime: 12,
     plural: "shipyards",
     panel: "Shipyard",
-    produces: ["patrolBoat", "monitor", "torpedoBoat", "tender"],
+    produces: [
+      "patrolBoat",
+      "monitor",
+      "torpedoBoat",
+      "tender",
+      "frigate",
+      "destroyer",
+      "battleship",
+    ],
   },
   patrolBoat: {
     name: "Patrol boat",
@@ -73,27 +96,122 @@ const TYPES = {
     tiles: [3, 2],
     plural: "helipads",
     panel: "Helipad",
-    produces: ["helicopter", "transport"],
+    produces: [
+      "helicopter",
+      "transport",
+      "interceptor",
+      "strikeJet",
+      "gunship",
+    ],
   },
-  motorPool: {
-    name: "Motor pool",
-    panel: "Motor pool",
-    plural: "motor pools",
+  turret: {
+    name: "Defense turret",
+    role: "Automatically guards against ground units",
     cost: [135, 0],
-    hp: 510,
-    buildTime: 10,
-    tiles: [3, 2],
-    produces: ["scoutCar", "flakCarrier"],
+    hp: 390,
+    buildTime: 9,
+    tiles: [2, 2],
+    groundDefense: true,
+    range: 7.4,
+    damage: 22,
+    versusTank: 32,
+    reload: 1.65,
   },
-  airfield: {
-    name: "Flight hangar",
-    panel: "Hangar",
-    plural: "hangars",
-    cost: [230, 50],
-    hp: 650,
-    buildTime: 15,
-    tiles: [4, 3],
-    produces: ["interceptor", "strikeJet"],
+  lab: {
+    name: "Research facility",
+    role: "Develops advanced unit designs",
+    cost: [185, 30],
+    hp: 480,
+    buildTime: 12,
+    tiles: [3, 2],
+  },
+  marksman: {
+    name: "Marksman",
+    role: "Long-range infantry specialist",
+    cost: [90, 5],
+    hp: 55,
+    trainTime: 7,
+    infantry: true,
+    speed: 1.05,
+    range: 8.4,
+    damage: 9,
+    versusInfantry: 28,
+    reload: 2.1,
+    requires: "fieldSystems",
+  },
+  siegeGun: {
+    name: "Siege gun",
+    role: "Long-range fire against buildings",
+    cost: [235, 65],
+    hp: 165,
+    trainTime: 13,
+    armor: true,
+    speed: 0.76,
+    range: 9.4,
+    damage: 19,
+    versusStructure: 60,
+    reload: 3.1,
+    requires: "fieldSystems",
+  },
+  gunship: {
+    name: "Assault gunship",
+    role: "Armored helicopter for close air support",
+    cost: [245, 95],
+    hp: 280,
+    trainTime: 15,
+    altitude: 1.45,
+    speed: 1.58,
+    range: 6.5,
+    damage: 18,
+    versusInfantry: 29,
+    reload: 1.05,
+    requires: "fieldSystems",
+  },
+  frigate: {
+    name: "Escort frigate",
+    role: "Fleet air defense",
+    cost: [255, 75],
+    hp: 365,
+    trainTime: 15,
+    naval: true,
+    hullLength: 3.5,
+    antiAir: true,
+    speed: 1.38,
+    range: 8.1,
+    damage: 19,
+    versusAir: 39,
+    reload: 1.65,
+  },
+  destroyer: {
+    name: "Destroyer",
+    role: "Hunts ships and escorts the battle line",
+    cost: [345, 105],
+    hp: 510,
+    trainTime: 19,
+    naval: true,
+    hullLength: 4.3,
+    antiAir: true,
+    speed: 1.23,
+    range: 8.9,
+    damage: 28,
+    versusNaval: 62,
+    reload: 2.45,
+    requires: "heavyHulls",
+  },
+  battleship: {
+    name: "Battleship",
+    role: "Heavy shore bombardment",
+    cost: [490, 165],
+    hp: 790,
+    trainTime: 27,
+    naval: true,
+    hullLength: 5.4,
+    speed: 0.65,
+    range: 10.4,
+    damage: 54,
+    versusStructure: 98,
+    reload: 3.85,
+    requires: "heavyHulls",
   },
   scoutCar: {
     name: "Scout car",
@@ -344,6 +462,23 @@ function inBuildZone(col, row, team) {
       col >= left && col < right && row >= top && row < bottom,
   );
 }
+const PROJECTS = {
+  fieldSystems: {
+    name: "Field systems",
+    cost: [135, 35],
+    seconds: 18,
+    preview: "siegeGun",
+    role: "Unlocks the marksman, siege gun and assault gunship",
+  },
+  heavyHulls: {
+    name: "Heavy hulls",
+    cost: [175, 55],
+    seconds: 24,
+    preview: "battleship",
+    role: "Unlocks the destroyer and battleship",
+    coastal: true,
+  },
+};
 const BASE = { x: -1.6, y: 1.2 };
 function distance(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -353,6 +488,8 @@ function canEngage(unit, target) {
   return !target.aboard && weaponCanTarget(weapon, TYPES[target.type]);
 }
 function weaponCanTarget(weapon, target) {
+  if (weapon.groundDefense)
+    return target.trainTime && !target.altitude && !target.naval;
   return (
     !!weapon.damage && (target.altitude ? !!weapon.antiAir : !weapon.airOnly)
   );
@@ -521,7 +658,7 @@ class Battle {
     return team === "enemy" ? this.enemyStock : this;
   }
   canBuy(type, team = "ally", count = 1) {
-    const [metal, oil] = TYPES[type].cost,
+    const [metal, oil] = (TYPES[type] || PROJECTS[type]).cost,
       account = this.stock(team);
     return account.metal >= metal * count && account.oil >= oil * count;
   }
@@ -529,14 +666,16 @@ class Battle {
     const stock = this.stock(team);
     const missing = ["metal", "oil"]
       .map((resource, i) => {
-        const amount = Math.ceil(TYPES[type].cost[i] * count - stock[resource]);
+        const amount = Math.ceil(
+          (TYPES[type] || PROJECTS[type]).cost[i] * count - stock[resource],
+        );
         return amount > 0 ? amount + " more " + resource : "";
       })
       .filter(Boolean);
     return missing.length ? "Need " + missing.join(" and ") : "";
   }
   pay(type, team, count = 1) {
-    const [metal, oil] = TYPES[type].cost,
+    const [metal, oil] = (TYPES[type] || PROJECTS[type]).cost,
       account = this.stock(team);
     account.metal -= metal * count;
     account.oil -= oil * count;
@@ -568,12 +707,15 @@ class Battle {
       return false;
     for (const b of this.structures) {
       const [w, d] =
+        b.savedTiles ||
         TYPES[b.type].tiles ||
         (b === this.hq || b === this.enemy ? [3.4, 2.8] : [2.8, 2.2]);
       if (Math.abs(b.x - x) < w / 2 + 0.49 && Math.abs(b.y - y) < d / 2 + 0.49)
         return false;
       // Keep an approach to each building exit and extractor loading bay.
       if (
+        b.type !== "turret" &&
+        b.type !== "lab" &&
         b !== this.hq &&
         b !== this.enemy &&
         Math.abs(x - (b.x + w / 2 + 0.6)) < 1 &&
@@ -604,7 +746,12 @@ class Battle {
       valid = false;
     // The exit belongs to this building's truck or production queue.
     const exit = this.exitPoint({ x, y });
-    if (this.nav && !this.nav.cost[this.nav.cell(exit)]) valid = false;
+    if (
+      (TYPES[type].produces || type === "refinery") &&
+      this.nav &&
+      !this.nav.cost[this.nav.cell(exit)]
+    )
+      valid = false;
     return { x, y, col, row, w, d, valid };
   }
   canPlace(site, type, team = "ally") {
@@ -641,9 +788,12 @@ class Battle {
     this.nav?.rebuild();
     return site;
   }
-  exitPoint(building) {
+  exitPoint(building, type) {
     if (building.type === "shipyard")
-      return { x: building.x + 2.1, y: building.y };
+      return {
+        x: building.x + (TYPES[type]?.hullLength ? 4.5 : 2.1),
+        y: building.y,
+      };
     return { x: building.x + 2, y: building.y + 0.5 };
   }
   nearbyUnits(o) {
@@ -678,7 +828,11 @@ class Battle {
   }
   canRally(o) {
     return (
-      !!o && o.team === "ally" && (o === this.hq || o.built || o.remaining > 0)
+      !!o &&
+      o.team === "ally" &&
+      o.type !== "turret" &&
+      o.type !== "lab" &&
+      (o === this.hq || o.built || o.remaining > 0)
     );
   }
   setRally(building, p) {
@@ -700,7 +854,7 @@ class Battle {
   deploy(building, type) {
     const unit = this.spawn(
       type,
-      TYPES[type].altitude ? building : this.exitPoint(building),
+      TYPES[type].altitude ? building : this.exitPoint(building, type),
       building.team,
     );
     unit.goal =
@@ -719,6 +873,8 @@ class Battle {
             ? this.nav.snap(muster, this.nav.gridFor(unit))
             : muster;
       }
+      if (unit.goal && TYPES[type].hullLength && this.nav)
+        unit.goal = this.nav.snap(unit.goal, this.nav.gridFor(unit));
       unit.goal = this.rallySlot(unit, unit.goal);
     }
     if (type === "truck" && building.type === "refinery") unit.depot = building;
@@ -726,7 +882,8 @@ class Battle {
   }
   rallySlot(unit, rally) {
     const center = rally || unit;
-    const spacing = TYPES[unit.type].infantry ? 0.65 : 1.22;
+    const spacing =
+      TYPES[unit.type].hullLength || (TYPES[unit.type].infantry ? 0.65 : 1.22);
     const peers = this.units.filter(
       (u) => u !== unit && u.sourceId === unit.sourceId && u.hp > 0,
     );
@@ -759,6 +916,41 @@ class Battle {
     }
     return rally;
   }
+  hasResearch(team, key) {
+    return (
+      (team === "ally" ? this.hq : this.enemy).designs?.includes(key) || false
+    );
+  }
+  researchBlock(lab, key, team = "ally") {
+    const project = PROJECTS[key];
+    if (
+      this.end ||
+      !project ||
+      lab?.type !== "lab" ||
+      lab.team !== team ||
+      !this.facilities.includes(lab) ||
+      lab.hp <= 0
+    )
+      return "Select a friendly research facility";
+    if (!lab.built) return "Construction in progress";
+    if (project.coastal && !this.operation.coastal)
+      return "Requires a coastal operation";
+    if (this.hasResearch(team, key)) return "Research complete";
+    if (
+      this.facilities.some(
+        (b) => b.team === team && b.hp > 0 && b.project?.key === key,
+      )
+    )
+      return "Research in progress";
+    if (lab.project) return "Research facility busy";
+    return this.shortfall(key, team);
+  }
+  startResearch(lab, key, team = "ally") {
+    if (this.researchBlock(lab, key, team)) return false;
+    this.pay(key, team);
+    lab.project = { key, left: PROJECTS[key].seconds };
+    return true;
+  }
   productionBlock(buildings, type, team = "ally") {
     if (this.end || !buildings.length) return "No available producer";
     for (const b of buildings) {
@@ -772,6 +964,9 @@ class Battle {
       if (!b.built) return "Construction in progress";
       if (b.queue.length >= 5) return "A selected production queue is full";
     }
+    const required = TYPES[type].requires;
+    if (required && !this.hasResearch(team, required))
+      return "Research " + PROJECTS[required].name + " at a research facility";
     return this.canBuy(type, team, buildings.length)
       ? ""
       : this.shortfall(type, team, buildings.length);
@@ -849,7 +1044,7 @@ class Battle {
     const slot = station.repairLine.indexOf(unit);
     const point = TYPES[unit.type].altitude
       ? { x: station.x, y: station.y }
-      : this.exitPoint(station);
+      : this.exitPoint(station, unit.type);
     if (slot > 0) {
       point.x += TYPES[unit.type].naval ? 1 : 0.65;
       point.y += 0.85 + Math.min(slot, 4) * 0.5;
@@ -921,6 +1116,19 @@ class Battle {
             this.notice(TYPES[b.type].name + " operational");
         }
         continue;
+      }
+      if (b.built && b.hp > 0 && b.project) {
+        b.project.left -= dt;
+        if (b.project.left <= 0) {
+          const key = b.project.key,
+            hq = b.team === "ally" ? this.hq : this.enemy;
+          (hq.designs ||= []).push(key);
+          b.project = null;
+          if (b.team === "ally")
+            this.notice(
+              PROJECTS[key].name + " complete · " + PROJECTS[key].role,
+            );
+        }
       }
       if (!b.built || !b.queue?.length) continue;
       const job = b.queue[0];
@@ -1190,7 +1398,14 @@ class Battle {
   command(units, p, target, kind = "context", append = false) {
     const columns = Math.ceil(Math.sqrt(units.length));
     const rows = Math.ceil(units.length / columns);
-    const spacing = units.some((u) => !TYPES[u.type].infantry) ? 1.28 : 0.62;
+    const spacing = units.reduce(
+      (widest, u) =>
+        Math.max(
+          widest,
+          TYPES[u.type].hullLength || (TYPES[u.type].infantry ? 0.62 : 1.28),
+        ),
+      0,
+    );
     units.forEach((u, i) => {
       if (
         kind === "context" &&
@@ -1428,6 +1643,67 @@ class Battle {
     }
     this.nav?.rebuild();
   }
+  fight(u, targets, dt) {
+    const stats = TYPES[u.type],
+      range = stats.range;
+    let t = u.order?.hp > 0 ? u.order : null;
+    if (!t && (!u.goal || u.movement === "attackMove")) {
+      const reach = range * range;
+      const acquisition =
+        (range + (u.goal && u.movement === "attackMove" ? 1.6 : 0)) ** 2;
+      const ranks = targetRanks[u.type];
+      let bestRank = -1,
+        nearest = Infinity;
+      for (const foe of targets[u.team === "ally" ? "enemy" : "ally"]) {
+        if (foe.hp <= 0) continue;
+        const d = (u.x - foe.x) ** 2 + (u.y - foe.y) ** 2;
+        if (d > acquisition) continue;
+        const priority = ranks[foe.type];
+        if (
+          priority < 0 ||
+          (stats.naval && d > reach && !TYPES[foe.type].naval)
+        )
+          continue;
+        const rank = priority + (d <= reach ? 4 : 0);
+        if (rank > bestRank || (rank === bestRank && d < nearest)) {
+          bestRank = rank;
+          nearest = d;
+          t = foe;
+        }
+      }
+    }
+    if (t && distance(u, t) <= range) {
+      const heading = Math.atan2(t.y - u.y, t.x - u.x);
+      if (stats.armor || stats.groundDefense) u.aimAngle = heading;
+      else u.angle = heading;
+      if (!u.cool) {
+        t.hp -= matchupDamage(stats, TYPES[t.type]);
+        if (t.team === "ally" && (t.angle === undefined || t.type === "truck"))
+          this.warn(
+            TYPES[t.type].name + " under attack",
+            t,
+            t === this.hq ? 3 : 2,
+            7,
+          );
+        u.cool = stats.reload;
+        const duration =
+          stats.armor || u.type === "rocketeer" || stats.naval ? 0.32 : 0.18;
+        this.shots.push({
+          source: u.type,
+          x: u.x,
+          y: u.y,
+          z: (stats.altitude || 0) + 0.48,
+          tx: t.x,
+          ty: t.y,
+          tz: (TYPES[t.type].altitude || 0) + 0.37,
+          life: duration,
+          duration,
+        });
+      }
+    } else if (!stats.groundDefense && (t || u.goal)) {
+      if (this.move(u, t || u.goal, dt, stats.speed) && !t) u.goal = null;
+    }
+  }
   tick(dt) {
     if (this.end) return;
     this.time += dt;
@@ -1451,6 +1727,11 @@ class Battle {
     for (const b of this.structures)
       if (b.built || b.remaining || b === this.hq || b === this.enemy)
         targets[b.team].push(b);
+    for (const b of this.facilities) {
+      if (!TYPES[b.type].groundDefense || !b.built || b.hp <= 0) continue;
+      b.cool = Math.max(0, (b.cool || 0) - dt);
+      this.fight(b, targets, dt);
+    }
     for (const u of this.units) {
       if (u.hp <= 0) continue;
       u.cool = Math.max(0, u.cool - dt);
@@ -1519,66 +1800,7 @@ class Battle {
         if (u.goal && this.move(u, u.goal, dt, stats.speed)) u.goal = null;
         continue;
       }
-      let t = u.order?.hp > 0 ? u.order : null;
-      if (!t && (!u.goal || u.movement === "attackMove")) {
-        const reach = range * range;
-        const acquisition =
-          (range + (u.goal && u.movement === "attackMove" ? 1.6 : 0)) ** 2;
-        const ranks = targetRanks[u.type];
-        let bestRank = -1,
-          nearest = Infinity;
-        for (const foe of targets[u.team === "ally" ? "enemy" : "ally"]) {
-          if (foe.hp <= 0) continue;
-          const d = (u.x - foe.x) ** 2 + (u.y - foe.y) ** 2;
-          if (d > acquisition) continue;
-          const priority = ranks[foe.type];
-          if (
-            priority < 0 ||
-            (stats.naval && d > reach && !TYPES[foe.type].naval)
-          )
-            continue;
-          const rank = priority + (d <= reach ? 4 : 0);
-          if (rank > bestRank || (rank === bestRank && d < nearest)) {
-            bestRank = rank;
-            nearest = d;
-            t = foe;
-          }
-        }
-      }
-      if (t && distance(u, t) <= range) {
-        const heading = Math.atan2(t.y - u.y, t.x - u.x);
-        if (stats.armor) u.aimAngle = heading;
-        else u.angle = heading;
-        if (!u.cool) {
-          t.hp -= matchupDamage(stats, TYPES[t.type]);
-          if (
-            t.team === "ally" &&
-            (t.angle === undefined || t.type === "truck")
-          )
-            this.warn(
-              TYPES[t.type].name + " under attack",
-              t,
-              t === this.hq ? 3 : 2,
-              7,
-            );
-          u.cool = stats.reload;
-          const duration =
-            stats.armor || u.type === "rocketeer" || stats.naval ? 0.32 : 0.18;
-          this.shots.push({
-            source: u.type,
-            x: u.x,
-            y: u.y,
-            z: (stats.altitude || 0) + 0.48,
-            tx: t.x,
-            ty: t.y,
-            tz: (TYPES[t.type].altitude || 0) + 0.37,
-            life: duration,
-            duration,
-          });
-        }
-      } else if (t || u.goal) {
-        if (this.move(u, t || u.goal, dt, stats.speed) && !t) u.goal = null;
-      }
+      this.fight(u, targets, dt);
     }
     this.units = this.units.filter((u) => {
       if (u.hp > 0) return true;

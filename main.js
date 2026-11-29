@@ -66,7 +66,7 @@ function notify(s) {
 function buildTypes() {
   const types = ["refinery", "barracks", "factory", "metal", "oil", "helipad"];
   if (sim.operation.coastal) types.push("shipyard");
-  types.push("motorPool", "airfield");
+  types.push("turret", "lab");
   return types;
 }
 const orders = {
@@ -118,6 +118,10 @@ const orders = {
 };
 function contextTypes() {
   const o = selected[0];
+  if (o?.team === "ally" && o.type === "lab")
+    return Object.keys(PROJECTS).filter(
+      (k) => !PROJECTS[k].coastal || sim.operation.coastal,
+    );
   if (sim.canRally(o) && o.type === "refinery") return ["dispatch", "rally"];
   if (sim.canRally(o)) return [...(TYPES[o.type].produces || []), "rally"];
   const units = selected.filter(
@@ -136,6 +140,7 @@ function contextTypes() {
   ];
 }
 function locked(type) {
+  if (PROJECTS[type]) return sim.researchBlock(selected[0], type);
   if (
     type === "pickup" &&
     !selected.some(
@@ -183,6 +188,7 @@ function thumbnail(cv, type, opts = {}) {
   if (TYPES[type].altitude || TYPES[type].naval || type === "heavyTank")
     p.scale *= 0.78;
   if (type === "monitor") p.scale *= 0.78;
+  if (TYPES[type].hullLength) p.scale *= 2.4 / TYPES[type].hullLength;
   model(p, type, opts);
 }
 function drawCards(host, types) {
@@ -210,13 +216,14 @@ function drawCards(host, types) {
             ? "Repair (V) · 1 metal per 8 HP at a compatible producer"
             : order.name + " (" + order.key + "), then click the battlefield";
     } else {
-      const count = TYPES[type].trainTime ? selected.length : 1;
-      const [m, o] = TYPES[type].cost.map((cost) => cost * count);
+      const item = TYPES[type] || PROJECTS[type];
+      const count = item.trainTime ? selected.length : 1;
+      const [m, o] = item.cost.map((cost) => cost * count);
       b.innerHTML =
         '<div class="cardart"><canvas></canvas><span>' +
         (i + 1) +
         '</span></div><div class="cardname">' +
-        TYPES[type].name +
+        item.name +
         (count > 1 ? " ×" + count : "") +
         '</div><div class="cardcost"><span>' +
         icon("metal") +
@@ -224,15 +231,15 @@ function drawCards(host, types) {
         "</span>" +
         (o ? '<span class="oilcost">' + icon("oil") + o + "</span>" : "") +
         "<small>" +
-        (TYPES[type].buildTime || TYPES[type].trainTime) +
+        (item.buildTime || item.trainTime || item.seconds) +
         "s</small></div>";
       b.title =
-        TYPES[type].name +
+        item.name +
         " · " +
         m +
         " metal" +
         (o ? ", " + o + " oil" : "") +
-        (TYPES[type].role ? " · " + TYPES[type].role : "");
+        (item.role ? " · " + item.role : "");
     }
     if (TYPES[type]?.trainTime) {
       const u = TYPES[type];
@@ -246,12 +253,16 @@ function drawCards(host, types) {
     }
     if (type === "dispatch")
       b.title = "Manage this refinery’s hauler routes (L)";
+    if (TYPES[type]?.requires)
+      b.title += " · Requires " + PROJECTS[TYPES[type].requires].name;
     b.dataset.hint = b.title;
     b.onclick = () => action(type);
     host.append(b);
   }
-  for (const cv of host.querySelectorAll("canvas"))
-    thumbnail(cv, cv.closest("button").dataset.type);
+  for (const cv of host.querySelectorAll("canvas")) {
+    const type = cv.closest("button").dataset.type;
+    thumbnail(cv, PROJECTS[type]?.preview || type);
+  }
 }
 let routeSignature = "";
 function showRoutes(open) {
@@ -443,7 +454,9 @@ function cards() {
     sim.canRally(selected[0]) && TYPES[selected[0].type].produces;
   $("commandTitle").textContent = producer
     ? TYPES[selected[0].type].panel.toUpperCase() + " PRODUCTION"
-    : "ORDERS";
+    : selected[0]?.type === "lab"
+      ? "RESEARCH"
+      : "ORDERS";
   $("selectProducers").hidden = !producer;
   $("openQueue").hidden = !producer;
   $("selectProducers").textContent = producer
@@ -451,7 +464,10 @@ function cards() {
     : "";
   drawCards($("cards"), commands);
   if (!commands.length)
-    $("cards").textContent = "Select a friendly unit or building.";
+    $("cards").textContent =
+      selected[0]?.type === "turret"
+        ? "Automatically engages enemy ground units within range."
+        : "Select a friendly unit or building.";
   if (!$("buildMenu").hidden) drawCards($("buildCards"), buildTypes());
 }
 $("selectProducers").onclick = () => {
@@ -498,6 +514,12 @@ function action(type) {
   const reason = locked(type);
   if (reason) {
     notify(reason);
+    return;
+  }
+  if (PROJECTS[type]) {
+    if (sim.startResearch(selected[0], type))
+      notify(PROJECTS[type].name + " research started");
+    ui();
     return;
   }
   if (type === "dispatch") {
@@ -710,6 +732,14 @@ function ui() {
   else if (o?.remaining) detail = "Under construction";
   else if (o === sim.hq) detail = "Sets the default rally point";
   else if (o?.type === "refinery") detail = "Receives metal and oil shipments";
+  else if (o?.type === "lab")
+    detail = o.project
+      ? PROJECTS[o.project.key].name +
+        " · " +
+        Math.ceil(o.project.left) +
+        "s remaining"
+      : "Select a project to unlock new units";
+  else if (o?.type === "turret") detail = "Automatic ground defense";
   else if (o?.built && TYPES[o.type].produces)
     detail = o.queue.length
       ? "Queue " +
@@ -801,6 +831,22 @@ function ui() {
     b.classList.toggle("disabled", Boolean(reason));
     b.setAttribute("aria-disabled", String(Boolean(reason)));
     b.title = b.dataset.hint + (reason ? " · " + reason : "");
+    const required = TYPES[b.dataset.type]?.requires;
+    if (required)
+      b.querySelector("small").textContent = sim.hasResearch("ally", required)
+        ? TYPES[b.dataset.type].trainTime + "s"
+        : "Locked";
+    if (PROJECTS[b.dataset.type]) {
+      const project = selected[0]?.project;
+      b.querySelector("small").textContent = sim.hasResearch(
+        "ally",
+        b.dataset.type,
+      )
+        ? "Done"
+        : project?.key === b.dataset.type
+          ? Math.ceil(project.left) + "s left"
+          : PROJECTS[b.dataset.type].seconds + "s";
+    }
   });
   while (sim.events.length) notify(sim.events.shift());
   if (performance.now() > messageUntil) $("message").textContent = "";
@@ -977,6 +1023,24 @@ function pick(p) {
     );
     let w = unit ? (TYPES[o.type].infantry ? 0.28 : 0.8) : base ? 2.3 : 1.4;
     let h = unit ? 0.46 : base ? 1.38 : 1.05;
+    if (TYPES[o.type].hullLength) {
+      // Test the projected hull segment so a click near the bow selects the ship.
+      const reach = TYPES[o.type].hullLength * 0.45;
+      const [bx, by] = field.p.screen(
+        o.x + reach * Math.cos(o.angle),
+        o.y + reach * Math.sin(o.angle),
+        0.24,
+      );
+      const dx = bx - x,
+        dy = by - y;
+      const along = bound(
+        ((p.x - x) * dx + (p.y - y) * dy) / (dx * dx + dy * dy || 1),
+        -1,
+        1,
+      );
+      x += along * dx;
+      y += along * dy;
+    }
     let v =
       ((x - p.x) / Math.max(8, w * field.scale)) ** 2 +
       ((y - p.y) / Math.max(9, h * field.scale)) ** 2;
@@ -1140,7 +1204,7 @@ function click(p, e) {
   if (
     e.button === 0 &&
     o?.team === "ally" &&
-    (o.angle !== undefined || sim.canRally(o))
+    (o.angle !== undefined || o.built || o.remaining || sim.canRally(o))
   ) {
     const now = performance.now();
     if (lastPick?.id === o.id && now - lastPick.at < 450) {
@@ -1536,14 +1600,7 @@ function manual() {
   dialog("Field manual", "", [["Return to field", resume]]);
   $("dialogbody").append($("manualContent").content.cloneNode(true));
   const producer = $("rosterProducer");
-  for (const type of [
-    "factory",
-    "barracks",
-    "motorPool",
-    "helipad",
-    "airfield",
-    "shipyard",
-  ]) {
+  for (const type of ["factory", "barracks", "helipad", "shipyard"]) {
     producer.add(
       new Option(
         TYPES[type].name + (type === "shipyard" ? " · Tidewater" : ""),
@@ -1580,6 +1637,8 @@ function manual() {
         label = document.createElement("b");
       label.textContent = u.name + " · ";
       let description = u.role + ". " + u.speed + " tiles/s.";
+      if (u.requires)
+        description += " Requires " + PROJECTS[u.requires].name + " research.";
       if (u.damage)
         description += " " + u.damage + " damage every " + u.reload + "s.";
       if (u.versusTank) description += " " + u.versusTank + " vs armor.";

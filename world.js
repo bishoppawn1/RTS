@@ -166,6 +166,11 @@ const gunMuzzles = {
   tank: [1.02, 0.59],
   heavyTank: [1.33, 0.71],
   monitor: [1.61, 0.43],
+  turret: [1, 0.67],
+  siegeGun: [1.26, 1.02],
+  frigate: [1.45, 0.49],
+  destroyer: [1.78, 0.49],
+  battleship: [2.42, 0.49],
 };
 function paintShot(p, shot) {
   if (shot.heal || !shot.source) {
@@ -479,9 +484,27 @@ class Field {
     ].join("/");
     let sprite = this.unitSprites.get(key);
     const small = stats.infantry,
-      width = small ? 1.5 : stats.naval ? 5 : 3.7,
-      height = small ? 1.18 : stats.naval ? 3.55 : 2.7;
-    const top = small ? 0.85 : stats.naval ? 1.9 : 1.6;
+      width = stats.hullLength
+        ? stats.hullLength * 1.35 + 1
+        : small
+          ? 1.5
+          : stats.naval
+            ? 5
+            : 3.7,
+      height = stats.hullLength
+        ? stats.hullLength * 0.72 + 2
+        : small
+          ? 1.18
+          : stats.naval
+            ? 3.55
+            : 2.7;
+    const top = stats.hullLength
+      ? height * 0.56
+      : small
+        ? 0.85
+        : stats.naval
+          ? 1.9
+          : 1.6;
     if (!sprite) {
       if (!this.bakesLeft) {
         model(p, unit.type, unit);
@@ -544,15 +567,18 @@ class Field {
     p.c.drawImage(s, x - 72 * f, y - 115 * f, 144 * f, 144 * f);
   }
   ring(p, o, col, fill) {
-    const w =
-      o.type === "hq" || o.type === "enemyHQ"
+    const w = TYPES[o.type].hullLength
+      ? TYPES[o.type].hullLength / 2
+      : o.type === "hq" || o.type === "enemyHQ"
         ? 1.72
         : o.built !== undefined
           ? 1.39
           : TYPES[o.type].infantry
             ? 0.27
             : 0.69;
-    const d = w * 0.81;
+    const d = w * (TYPES[o.type].hullLength ? 0.32 : 0.81);
+    const heading = p.rot;
+    if (TYPES[o.type].hullLength) p.rot = o.angle;
     p.poly(
       [
         [-w, -d],
@@ -571,6 +597,7 @@ class Field {
       p.line([a * (w - 0.22), b * d, 0.02], [a * w, b * d, 0.02], col, 0.055);
       p.line([a * w, b * d, 0.02], [a * w, b * (d - 0.22), 0.02], col, 0.055);
     }
+    p.rot = heading;
   }
   drawRoute(p, unit) {
     if (
@@ -748,6 +775,7 @@ class Field {
       if (
         o.angle === undefined &&
         !o.remaining &&
+        o.type !== "turret" &&
         !(o.type === "oil" && o.built)
       )
         this.paintBuilding(p, o);
@@ -773,6 +801,8 @@ class Field {
       if (o.angle === undefined) this.labels.push(o);
     }
     if (footprint) {
+      if (TYPES[mode].groundDefense)
+        this.rangeRing(p, { ...footprint, type: mode });
       p.x = footprint.x;
       p.y = footprint.y;
       p.rot = 0;

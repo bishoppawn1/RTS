@@ -82,6 +82,39 @@ function unpackCheckpoint(text) {
     invalid();
   const byId = new Map();
   for (const obj of raw.records) {
+    // Preserve older facilities in place, including paid orders, repairs and occupied cells.
+    if (obj?.type === "motorPool" || obj?.type === "airfield") {
+      const pool = obj.type === "motorPool";
+      obj.type = pool ? "factory" : "helipad";
+      obj.savedTiles = pool ? [3, 2] : [4, 3];
+      if (obj.remaining > 0)
+        obj.remaining =
+          (obj.remaining / (pool ? 10 : 15)) * TYPES[obj.type].buildTime;
+    }
+    if (
+      obj?.savedTiles &&
+      !(
+        Array.isArray(obj.savedTiles) &&
+        obj.savedTiles.length === 2 &&
+        obj.savedTiles.every((n) => Number.isInteger(n) && n >= 1 && n <= 4)
+      )
+    )
+      invalid();
+    if (
+      obj?.project &&
+      (obj.type !== "lab" ||
+        !Object.hasOwn(PROJECTS, obj.project.key) ||
+        !Number.isFinite(obj.project.left) ||
+        obj.project.left <= 0)
+    )
+      invalid();
+    if (
+      obj?.designs &&
+      (!["hq", "enemyHQ"].includes(obj.type) ||
+        !Array.isArray(obj.designs) ||
+        !obj.designs.every((k) => Object.hasOwn(PROJECTS, k)))
+    )
+      invalid();
     if (
       !obj ||
       !Number.isSafeInteger(obj.id) ||

@@ -18,13 +18,13 @@ Construction spends the cost and reserves the site immediately. Scaffolding and 
 | --- | ---: | ---: | ---: | --- |
 | Refinery | 150 | 0 | 10 s | 3 × 2 tiles. Receives both resources. Each completed refinery supplies one hauler. |
 | Barracks | 110 | 0 | 8 s | 3 × 2 tiles. Trains infantry. |
-| Vehicle factory | 190 | 0 | 14 s | 3 × 3 tiles. Builds haulers and three tank classes. |
-| Motor pool | 135 | 0 | 10 s | 3 × 2 tiles. Builds scout cars and flak carriers. |
-| Flight hangar | 230 | 50 | 15 s | 4 × 3 tiles. Launches interceptors and strike aircraft. |
+| Vehicle factory | 190 | 0 | 14 s | 3 × 3 tiles. Builds haulers, tanks, scout cars, flak carriers, and researched siege guns. |
+| Defense turret | 135 | 0 | 9 s | 2 × 2 tiles. Automatically guards against hostile ground units within 7.4 tiles. |
+| Research facility | 185 | 30 | 12 s | 3 × 2 tiles. Develops one project at a time for the whole side. |
 | Metal mine | 140 | 0 | 7 s | Metal deposit. Extracts 4.2 metal per second. |
 | Oil well | 160 | 0 | 8 s | Oil field. Extracts 3.2 oil per second. |
-| Helipad | 200 | 25 | 12 s | 3 × 2 tiles. Produces scout and transport helicopters. |
-| Shipyard | 175 | 20 | 12 s | Marked friendly berth on Tidewater. Launches patrol boats, coastal monitors, torpedo boats, and fleet tenders. |
+| Helipad | 200 | 25 | 12 s | 3 × 2 tiles. Produces helicopters, interceptors, and strike aircraft. |
+| Shipyard | 175 | 20 | 12 s | Marked friendly berth on Tidewater. Launches patrol boats, coastal monitors, torpedo boats, fleet tenders, and larger warships. |
 
 The in-game field manual compares cost, production time, HP, reach, speed, and damage by producer. Select a factory or barracks to open its production panel. Shift-click matching buildings for a group, or use **Select factories** or **Select barracks** to select every completed producer of that type. Each click orders one unit at every selected building. Two Tank clicks with two factories queue four tanks for 720 metal and 220 oil. If any selected queue is full or the combined cost exceeds the stockpile, the entire order waits for a new click. Each barracks or factory processes one unit at a time and can hold five orders, including the active order. Separate buildings can produce concurrently. **Queue** shows the orders for each selected producer. Canceling a waiting unit refunds its full metal and oil. Canceling an active unit refunds the fraction of each resource corresponding to remaining build time, rounded down. Other producers continue independently.
 
@@ -39,16 +39,28 @@ The in-game field manual compares cost, production time, HP, reach, speed, and d
 | Light tank | Vehicle factory | 105 | 25 | 6 s |
 | Battle tank | Vehicle factory | 180 | 55 | 8 s |
 | Heavy tank | Vehicle factory | 295 | 95 | 13 s |
-| Scout car | Motor pool | 70 | 0 | 5 s |
-| Flak carrier | Motor pool | 145 | 35 | 9 s |
+| Scout car | Vehicle factory | 70 | 0 | 5 s |
+| Flak carrier | Vehicle factory | 145 | 35 | 9 s |
 | Transport helicopter | Helipad | 155 | 50 | 10 s |
-| Interceptor | Flight hangar | 160 | 65 | 10 s |
-| Strike aircraft | Flight hangar | 220 | 85 | 13 s |
+| Interceptor | Helipad | 160 | 65 | 10 s |
+| Strike aircraft | Helipad | 220 | 85 | 13 s |
 | Torpedo boat | Shipyard | 140 | 40 | 8 s |
 | Fleet tender | Shipyard | 135 | 25 | 9 s |
 | Scout helicopter | Helipad | 165 | 65 | 10 s |
 | Patrol boat | Shipyard | 130 | 45 | 8 s |
 | Coastal monitor | Shipyard | 230 | 85 | 14 s |
+| Escort frigate | Shipyard | 255 | 75 | 15 s |
+| Destroyer | Shipyard · Heavy hulls | 345 | 105 | 19 s |
+| Battleship | Shipyard · Heavy hulls | 490 | 165 | 27 s |
+| Marksman | Barracks · Field systems | 90 | 5 | 7 s |
+| Siege gun | Vehicle factory · Field systems | 235 | 65 | 13 s |
+| Assault gunship | Helipad · Field systems | 245 | 95 | 15 s |
+
+Select a completed research facility and buy **Field systems** (135 metal, 35 oil, 18 seconds) to unlock the marksman, siege gun and assault gunship. On Tidewater, **Heavy hulls** (175 metal, 55 oil, 24 seconds) unlocks the destroyer and battleship. Each side pays once per project. Losing the facility interrupts its active project and loses the investment. Completed designs remain available at all matching producers, including ones built later.
+
+The escort frigate is available at any completed Tidewater shipyard and provides air defense. The destroyer specializes against other ships. The battleship has 790 HP and can bombard buildings from 10.4 tiles away, but needs an escort against aircraft. All three use deeper water, deploy offshore, and spread out in formation. The three Field systems units specialize against infantry at long range, buildings at long range, and infantry from the air, respectively.
+
+A finished ground turret automatically engages enemy infantry and vehicles. Each hit deals 22 damage, or 32 against armor. It reloads in 1.65 seconds. Aircraft, ships and buildings are outside its target set.
 
 Light tanks have 155 HP, travel 1.50 tiles per second, and hit for 17. Battle tanks have 280 HP, travel 0.95 tiles per second, and hit for 32. Heavy tanks have 470 HP, travel 0.66 tiles per second, and hit for 55. Both armies pay the same costs and use the same queues. The northern base fields light, battle, and heavy tanks as its metal and oil deliveries allow.
 
@@ -84,7 +96,7 @@ Select a completed refinery and open **Hauler routes (L)** to see reserves, each
 
 Field mechanics are unarmed infantry who can accompany armor across the larger maps. While idle or attack-moving, each mechanic spends one metal to restore up to five HP to a nearby friendly armored vehicle or hauler every 1.5 seconds within 2.2 tiles. Move orders take priority.
 
-Choose **Repair (V)** on damaged vehicles to send each to its nearest compatible producer, or right-click the desired producer. Factories repair haulers and tanks, helipads repair helicopters, and shipyards repair patrol boats. One bay works in request order independently of the production queue. Service starts on physical arrival and costs one metal per increment of up to 8 HP every half second. Empty stockpiles pause work. A new movement order releases the bay. Haulers retain their cargo and assigned collection route. The northern army can service damaged reserves through its own economy.
+Choose **Repair (V)** on damaged vehicles to send each to its nearest compatible producer, or right-click the desired producer. Factories repair ground vehicles, helipads repair aircraft, and shipyards repair vessels. One bay works in request order independently of the production queue. Service starts on physical arrival and costs one metal per increment of up to 8 HP every half second. Empty stockpiles pause work. A new movement order releases the bay. Haulers retain their cargo and assigned collection route. The northern army can service damaged reserves through its own economy.
 
 ## Orders and camera
 
@@ -92,7 +104,7 @@ Choose **Repair (V)** on damaged vehicles to send each to its nearest compatible
 - Save up to four groups of friendly units or completed matching producers. Ctrl+1–4 or clicking an empty group button saves the current selection. A group button or its number recalls it on the field. Double recall centers the camera. Shift-click a button to replace its members. Alt+number recalls groups while construction and production keep their numeric shortcuts.
 - **Move (M)** followed by a ground click sends units to their destination. **Attack Move (A)** engages enemies encountered on the way and resumes the route after combat. Right-click an enemy for a focused attack.
 - Shift-right-click to append a destination. Shift-click the destination of a Move or Attack Move order to append that order. A selected unit shows its queued route on the field. **Patrol (T)** sends combat units back and forth between the current position and the chosen endpoint, engaging along the route. **Stop (X)** clears queued and patrol orders. Armed units hold their position and engage enemies within range. Stopped haulers retain their cargo until reassigned. Groups spread around the clicked destination.
-- Right-click terrain with a building selected to set its rally. A flag shows the point. New units leave their producer and head to its rally point. HQ supplies a default for facilities without their own. Haulers resume collection after rallying. Extractor rallies can act as waypoints for loaded trucks.
+- Right-click terrain with a producer, extractor, refinery or HQ selected to set its rally. A flag shows the point. New units leave their producer and head to its rally point. HQ supplies a default for facilities without their own. Haulers resume collection after rallying. Extractor rallies can act as waypoints for loaded trucks.
 - Pan with arrow keys, middle-drag, Alt-drag, touch drag, or the tactical map. Scroll to zoom around the ground under the pointer. The zoom buttons use the viewport center. H centers HQ and Space pauses.
 - The tactical map uses the battlefield’s isometric projection for terrain, units, structures, the viewport outline, and camera movement. Click or drag it to pan. Right-click the map to move selected units or set a building rally. Move, Attack Move, Patrol, and Set rally also accept a left-click or tap on the map. Hold Shift to append unit waypoints. A line marks the destination of a single selected unit or building.
 - On touchscreens, tap a destination to give an order. For grid construction, tap once to preview a footprint and tap it again to build.
