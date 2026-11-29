@@ -202,6 +202,12 @@ function canEngage(unit, target) {
   const weapon = TYPES[unit.type];
   return !!weapon.damage && (!TYPES[target.type].altitude || !!weapon.antiAir);
 }
+function matchupDamage(weapon, target) {
+  if (target.altitude && weapon.versusAir) return weapon.versusAir;
+  if (target.armor && weapon.versusTank) return weapon.versusTank;
+  if (target.infantry && weapon.versusInfantry) return weapon.versusInfantry;
+  return weapon.damage;
+}
 function bound(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
@@ -950,11 +956,41 @@ class Battle {
     const reinforcements = troops.filter(
       (u) => u.type !== "truck" && !u.raiding && !u.service,
     );
-    if (this.time >= this.nextRaid && reinforcements.length >= 3) {
-      for (const u of reinforcements) u.raiding = true;
-      this.command(reinforcements, this.hq, null, "attackMove");
+    const intruders = this.units.filter(
+      (u) =>
+        u.team === "ally" &&
+        u.hp > 0 &&
+        TYPES[u.type].damage &&
+        distance(u, this.enemy) <= 10,
+    );
+    const armor = intruders.filter(
+      (u) => TYPES[u.type].armor || TYPES[u.type].altitude,
+    );
+    const infantry = intruders.filter((u) => TYPES[u.type].infantry);
+    let counter = null,
+      contact = null;
+    if (armor.length >= 2 || armor.some((u) => TYPES[u.type].altitude)) {
+      counter = "rocketeer";
+      contact = armor[0];
+    } else if (infantry.length >= 3) {
+      counter = "gunner";
+      contact = infantry[0];
+    }
+    const guard = counter && reinforcements.find((u) => u.type === counter);
+    if (
+      guard &&
+      distance(guard, contact) > TYPES[guard.type].range &&
+      (!guard.goal || distance(guard.goal, contact) > 2)
+    )
+      this.command([guard], contact, null, "attackMove");
+    const wave = guard
+      ? reinforcements.filter((u) => u !== guard)
+      : reinforcements;
+    if (this.time >= this.nextRaid && wave.length >= 3) {
+      for (const u of wave) u.raiding = true;
+      this.command(wave, this.hq, null, "attackMove");
       this.nextRaid = this.time + PRESSURES[this.pressure].regroup;
-      this.warn("Enemy wave approaching", reinforcements[0], 1, 15);
+      this.warn("Enemy wave approaching", wave[0], 1, 15);
       this.notice("Enemy force advancing on HQ");
     }
     const missing = ["metal", "refinery", "barracks", "factory", "oil"].find(
@@ -979,6 +1015,20 @@ class Battle {
       this.train(factory, "truck", "enemy")
     )
       return;
+    // Fund one local specialist when a matching force enters the outpost perimeter.
+    if (
+      counter &&
+      !guard &&
+      barracks &&
+      mine &&
+      trucks.length &&
+      !barracks.queue.length &&
+      this.time >= (barracks.defenseReadyAt || 0) &&
+      this.train(barracks, counter, "enemy")
+    ) {
+      barracks.defenseReadyAt = this.time + 24;
+      return;
+    }
     if (missing) {
       this.enemyConstruction(missing);
       return;
@@ -1113,13 +1163,27 @@ class Battle {
       }
       let t = u.order?.hp > 0 ? u.order : null;
       if (!t && (!u.goal || u.movement === "attackMove")) {
-        let nearest =
+        const reach = range * range;
+        const acquisition =
           (range + (u.goal && u.movement === "attackMove" ? 1.6 : 0)) ** 2;
+        let bestRank = -1,
+          nearest = Infinity;
         for (const foe of targets[u.team === "ally" ? "enemy" : "ally"]) {
-          if (foe.hp <= 0 || !canEngage(u, foe)) continue;
+          if (foe.hp <= 0) continue;
           const d = (u.x - foe.x) ** 2 + (u.y - foe.y) ** 2;
-          if (stats.naval && !TYPES[foe.type].naval && d > range ** 2) continue;
-          if (d < nearest || (!t && d === nearest)) {
+          if (d > acquisition) continue;
+          const target = TYPES[foe.type];
+          if (
+            (target.altitude && !stats.antiAir) ||
+            (stats.naval && !target.naval && d > reach)
+          )
+            continue;
+          // Engage in-range enemies first. Specialists favor their intended matchup.
+          let rank = d <= reach ? 4 : 0;
+          if (matchupDamage(stats, target) > stats.damage) rank += 2;
+          if (target.damage) rank++;
+          if (rank > bestRank || (rank === bestRank && d < nearest)) {
+            bestRank = rank;
             nearest = d;
             t = foe;
           }
@@ -1130,14 +1194,7 @@ class Battle {
         if (stats.armor) u.aimAngle = heading;
         else u.angle = heading;
         if (!u.cool) {
-          const bonus = TYPES[t.type].altitude
-            ? stats.versusAir
-            : TYPES[t.type].armor
-              ? stats.versusTank
-              : TYPES[t.type].infantry
-                ? stats.versusInfantry
-                : null;
-          t.hp -= bonus ?? stats.damage;
+          t.hp -= matchupDamage(stats, TYPES[t.type]);
           if (
             t.team === "ally" &&
             (t.angle === undefined || t.type === "truck")

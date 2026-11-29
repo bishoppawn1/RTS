@@ -39,7 +39,7 @@ Select a factory or barracks to open its production panel. Shift-click matching 
 
 Light tanks have 155 HP, travel 1.50 tiles per second, and hit for 17. Battle tanks have 280 HP, travel 0.95 tiles per second, and hit for 32. Heavy tanks have 470 HP, travel 0.66 tiles per second, and hit for 55. Both armies pay the same costs and use the same queues. The northern base fields light, battle, and heavy tanks as its metal and oil deliveries allow.
 
-Weapon reach, measured from the unit center, is 4.6 tiles for rifle infantry, 5 for gunners, 6.7 for rocketeers, 5.4 for light tanks, 6.3 for battle tanks, and 7 for heavy tanks. Selecting one unit displays its effective range on the battlefield. Tank turrets can fire across the hull while stationary. Shell flashes and rocket trails show shot direction. An idle unit fires at enemies in range. Attack Move can acquire targets another 1.6 tiles away and close to firing distance.
+Weapon reach, measured from the unit center, is 4.6 tiles for rifle infantry, 5 for gunners, 6.7 for rocketeers, 5.4 for light tanks, 6.3 for battle tanks, and 7 for heavy tanks. Selecting one unit displays its effective range on the battlefield. Tank turrets can fire across the hull while stationary. Shell flashes and rocket trails show shot direction. An idle unit fires at enemies in range. Automatic targeting favors armed threats and each specialist’s counters within firing range. Right-clicking an enemy overrides that choice. Attack Move can acquire targets another 1.6 tiles away and close to firing distance.
 
 Rocketeers deal 42 damage per hit against tanks and 12 against other targets. Machine gunners walk at 0.78 tiles per second compared with rifle infantry’s 1.12. They deal 13 damage per hit against infantry and 5 against other targets. Field medics are unarmed. While idle or attack-moving they stop to restore up to 12 HP every 1.2 seconds to the most injured friendly infantry member within 2.6 tiles, excluding themselves. Move orders take priority over treatment.
 
@@ -50,6 +50,8 @@ Patrol boats have 210 HP, move at 1.65 tiles per second, and deal 20 damage ever
 ## Northern base
 
 The computer uses its own stockpile, mines, oil wells, refineries, trucks, construction timers, and production queues. It expands into the northern clearing, adds a second hauler, and assigns trucks to metal and oil. Its barracks and factory recruit waves containing infantry and tanks. Its first attack can launch after 100 seconds once at least three combat units have assembled. Subsequent waves regroup for at least 65 seconds. The **Standard** pressure setting uses those timings. **Build-up** gives 180 seconds before the first wave and 95 seconds between waves. **Veteran** uses 75 and 45 seconds respectively. Prices and starting supplies are identical. An alert announces each departure. Attacks on friendly haulers or buildings flag the location on the tactical map. Clicking the alert centers the camera, and HQ warnings take priority.
+
+When two armored units, one aircraft, or three armed infantry approach within ten tiles of the northern HQ, its barracks can spend metal on a rocketeer or gunner. The enemy holds one matching available specialist back from its next wave while the threat remains.
 
 Attacking trucks, extractors, refineries, or producers interrupts the enemy’s supply chain. It can replace losses when its remaining stockpile permits. Destroying the enemy HQ wins the mission.
 

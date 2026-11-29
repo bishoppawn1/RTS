@@ -965,3 +965,66 @@ test("a tank's turret engages a side target without turning its tracks", () => {
     assert(u.x > 8 && u.aimAngle === u.angle);
   }
 });
+
+test("specialists prefer effective in-range targets and honor explicit focus fire", () => {
+  for (const [type, counter, other] of [
+    ["rocketeer", "tank", "infantry"],
+    ["gunner", "infantry", "lightTank"],
+  ]) {
+    const b = new Battle();
+    b.units = [];
+    const unit = b.spawn(type, { x: 9, y: 10 });
+    const decoy = b.spawn(other, { x: 10, y: 10 }, "enemy");
+    const match = b.spawn(counter, { x: 12, y: 10 }, "enemy");
+    decoy.cool = match.cool = 100;
+    b.tick(0.05);
+    assert(match.hp < match.maxHp);
+    assert.equal(decoy.hp, decoy.maxHp);
+    b.command([unit], decoy, decoy);
+    unit.cool = 0;
+    const hp = match.hp;
+    b.tick(0.05);
+    assert(decoy.hp < decoy.maxHp);
+    assert.equal(match.hp, hp);
+  }
+});
+test("the northern barracks pays for a local counter and can hold it for defense", () => {
+  for (const [incoming, count, response, cost] of [
+    ["helicopter", 1, "rocketeer", 75],
+    ["tank", 2, "rocketeer", 75],
+    ["infantry", 3, "gunner", 65],
+  ]) {
+    const b = game();
+    b.enemyConstruction("barracks");
+    b.updateBuildings(8);
+    const barracks = b.facilities.find(
+      (s) => s.team === "enemy" && s.type === "barracks",
+    );
+    const group = Array.from({ length: count }, () =>
+      b.spawn(incoming, { x: b.enemy.x + 12, y: b.enemy.y }),
+    );
+    b.enemyStock.metal = cost;
+    b.enemyTurn();
+    assert.equal(barracks.queue.length, 0);
+    group.forEach((u) => (u.x = b.enemy.x + 7));
+    b.enemyStock.metal = cost - 1;
+    b.enemyTurn();
+    assert.equal(barracks.queue.length, 0);
+    b.enemyStock.metal = cost;
+    b.enemyTurn();
+    assert.equal(barracks.queue[0].type, response);
+    assert.equal(b.enemyStock.metal, 0);
+    b.enemyTurn();
+    assert.equal(barracks.queue.length, 1);
+    b.updateBuildings(6);
+    const guard = b.units.find(
+      (u) => u.team === "enemy" && u.type === response,
+    );
+    b.spawn("infantry", b.enemy, "enemy");
+    b.spawn("infantry", b.enemy, "enemy");
+    b.time = b.nextRaid;
+    b.enemyTurn();
+    assert(!guard.raiding);
+    assert(b.units.some((u) => u.raiding));
+  }
+});
