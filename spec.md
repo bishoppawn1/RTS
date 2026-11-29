@@ -2,20 +2,25 @@
 
 Iron Basin is a single-player, modern-setting real-time strategy game played on an isometric battlefield. In **Foothold**, each side starts with a headquarters, one working metal mine, one refinery, one assigned hauler, one battle tank, 420 metal, and no oil. Build an oil well, deliver oil, and destroy the northern outpost. Losing HQ ends the mission.
 
+## Operations
+
+**Foothold** is the inland opening map with a winding river and a road bridge. **Tidewater** is fought along an open bay with a fixed shipyard berth for each base. Each operation uses the same starting economy and HQ victory condition. Open the operation selector at the top left or from the pause menu. Deploying starts a fresh match. The Tidewater map can also be opened directly through [its Pages link](https://bishoppawn1.github.io/RTS/?operation=tidewater).
+
 ## Construction and production
 
 Open **Build** from anywhere on the map. Place facilities on the highlighted construction grid in the clearings around HQ. Each footprint snaps to whole tiles. Roads, water, occupied tiles, deposits, loading areas, and units constrain placement. Metal mines and oil wells go directly on their matching deposits.
 
 Construction spends the cost and reserves the site immediately. Scaffolding and a percentage show progress. Extraction, the refinery’s free hauler, and unit production become available when construction finishes. Timers use game time and stop when paused.
 
-| Building | Metal | Build time | Placement and purpose |
-| --- | ---: | ---: | --- |
-| Refinery | 150 | 10 s | 3 × 2 tiles. Receives both resources. Each completed refinery supplies one hauler. |
-| Barracks | 110 | 8 s | 3 × 2 tiles. Trains infantry. |
-| Vehicle factory | 190 | 14 s | 3 × 3 tiles. Builds haulers and three tank classes. |
-| Helipad | 200 plus 25 oil | 12 s | 3 × 2 tiles. Produces scout helicopters. |
-| Metal mine | 140 | 7 s | Metal deposit. Extracts 4.2 metal per second. |
-| Oil well | 160 | 8 s | Oil field. Extracts 3.2 oil per second. |
+| Building | Metal | Oil | Build time | Placement and purpose |
+| --- | ---: | ---: | ---: | --- |
+| Refinery | 150 | 0 | 10 s | 3 × 2 tiles. Receives both resources. Each completed refinery supplies one hauler. |
+| Barracks | 110 | 0 | 8 s | 3 × 2 tiles. Trains infantry. |
+| Vehicle factory | 190 | 0 | 14 s | 3 × 3 tiles. Builds haulers and three tank classes. |
+| Metal mine | 140 | 0 | 7 s | Metal deposit. Extracts 4.2 metal per second. |
+| Oil well | 160 | 0 | 8 s | Oil field. Extracts 3.2 oil per second. |
+| Helipad | 200 | 25 | 12 s | 3 × 2 tiles. Produces scout helicopters. |
+| Shipyard | 175 | 20 | 12 s | Marked friendly berth on Tidewater. Launches patrol boats. |
 
 Select a factory or barracks to open its production panel. Shift-click matching buildings for a group, or use **Select factories** or **Select barracks** to select every completed producer of that type. Each click orders one unit at every selected building. Two Tank clicks with two factories queue four tanks for 720 metal and 220 oil. If any selected queue is full or the combined cost exceeds the stockpile, the entire order waits for a new click. Each barracks or factory processes one unit at a time and can hold five orders, including the active order. Separate buildings can produce concurrently.
 
@@ -30,6 +35,7 @@ Select a factory or barracks to open its production panel. Shift-click matching 
 | Battle tank | Vehicle factory | 180 | 55 | 8 s |
 | Heavy tank | Vehicle factory | 295 | 95 | 13 s |
 | Scout helicopter | Helipad | 165 | 65 | 10 s |
+| Patrol boat | Shipyard | 130 | 45 | 8 s |
 
 Light tanks have 155 HP, travel 1.50 tiles per second, and hit for 17. Battle tanks have 280 HP, travel 0.95 tiles per second, and hit for 32. Heavy tanks have 470 HP, travel 0.66 tiles per second, and hit for 55. Both armies pay the same costs and use the same queues. The northern base fields light, battle, and heavy tanks as its metal and oil deliveries allow.
 
@@ -38,6 +44,8 @@ Weapon reach, measured from the unit center, is 4.6 tiles for rifle infantry, 5 
 Rocketeers deal 42 damage per hit against tanks and 12 against other targets. Machine gunners walk at 0.78 tiles per second compared with rifle infantry’s 1.12. They deal 13 damage per hit against infantry and 5 against other targets. Field medics are unarmed. While idle or attack-moving they stop to restore up to 12 HP every 1.2 seconds to the most injured friendly infantry member within 2.6 tiles, excluding themselves. Move orders take priority over treatment.
 
 Scout helicopters have 145 HP, travel 2.25 tiles per second, and hit air or ground targets for 16 within 5.7 tiles. They fly over terrain and buildings. Armed infantry and other helicopters can engage them. Rocketeers deal 32 damage to aircraft. Helipads launch aircraft at the pad and accept rally points over water. The northern base adds a helipad after fielding its first mixed armor force.
+
+Patrol boats have 210 HP, move at 1.65 tiles per second, and deal 20 damage every 1.65 seconds within 7.2 tiles. They can engage shore units, buildings, aircraft, and other boats. Ships stay in navigable water. Inland move orders and shipyard rallies resolve to the closest navigable water cell. Destroyed shipyards leave their berth available for reconstruction. On Tidewater the enemy also constructs a shipyard, pays for boats, and attacks along the coast.
 
 ## Northern base
 

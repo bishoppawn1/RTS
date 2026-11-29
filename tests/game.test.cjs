@@ -3,14 +3,14 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const sources = ["sim", "art", "world", "navigation"].map((name) =>
+const sources = ["maps", "sim", "art", "world", "navigation"].map((name) =>
   fs.readFileSync(path.join(__dirname, "..", name + ".js"), "utf8"),
 );
 const { Battle, Navigation, generateTerrain, Painter } = vm.runInNewContext(
   sources.join("\n") + ";({Battle, Navigation, generateTerrain, Painter})",
 );
-function game() {
-  const b = new Battle();
+function game(operation) {
+  const b = new Battle(operation);
   b.nav = new Navigation(b, generateTerrain(b).things);
   return b;
 }
@@ -511,4 +511,78 @@ test("a hauler must reach the loading bay, and a blocked route cannot complete r
   b.command([truck], { x: 2.19, y: 3.44 }, null, "move");
   advance(b, 1);
   assert(Math.hypot(truck.x - 2.19, truck.y - 3.44) < 0.05);
+});
+
+test("Tidewater shipyards use marked berths and deploy paid boats into navigable water", () => {
+  const inland = game();
+  assert.equal(inland.berths.length, 0);
+  assert.equal(inland.build(inland.hq, "shipyard"), null);
+  const b = game("tidewater");
+  b.nextDecision = Infinity;
+  assert.equal(b.berths.length, 2);
+  for (const team of ["ally", "enemy"]) {
+    const port = b.berths.find((p) => p.team === team),
+      other = b.berths.find((p) => p.team !== team);
+    const account = b.stock(team);
+    account.metal = 1000;
+    account.oil = 200;
+    assert.equal(b.build(other, "shipyard", team), null);
+    assert.equal(b.build({ x: 8, y: 8 }, "shipyard", team), null);
+    assert.equal(b.build(port, "shipyard", team), port);
+    assert(!b.train(port, "patrolBoat", team));
+    b.updateBuildings(12);
+    assert(!b.train(port, "tank", team));
+    assert(b.train(port, "patrolBoat", team));
+    b.updateBuildings(8);
+    const boat = b.units.find(
+      (u) => u.team === team && u.type === "patrolBoat",
+    );
+    assert(boat && b.nav.waterCost[b.nav.cell(boat)]);
+    assert.equal(account.metal, 695);
+    assert.equal(account.oil, 135);
+    const at = { x: 13, y: -4 };
+    b.command([boat], at, null, "move");
+    for (let i = 0; i < 400 && boat.goal; i++) {
+      b.tick(0.05);
+      assert(b.nav.waterCost[b.nav.cell(boat)], "boats stay in the bay");
+    }
+    assert(Math.hypot(boat.x - at.x, boat.y - at.y) < 0.05);
+    b.command([boat], { x: -6, y: -4 }, null, "move");
+    for (let i = 0; i < 400 && boat.goal; i++) b.tick(0.05);
+    assert.equal(boat.goal, null);
+    assert(b.nav.waterCost[b.nav.cell(boat)]);
+    assert(boat.x > 2);
+    port.hp = 0;
+    b.removeDestroyedStructures();
+    assert(b.facilities.includes(port));
+    assert.equal(port.built, false);
+    assert(b.canPlace(port, "shipyard", team));
+  }
+});
+test("both coastal starting economies function and northern patrol boats reach firing distance of HQ", () => {
+  const b = game("tidewater");
+  b.hq.hp = b.hq.maxHp = 30000;
+  const well = b.sites.find((s) => s.type === "oil" && s.team === "ally");
+  assert(b.build(well, "oil"));
+  let fired = false,
+    enemyBoat = false;
+  for (let i = 0; i < 15000 && !fired; i++) {
+    b.tick(0.05);
+    const boat = b.units.find(
+      (u) => u.raiding && u.type === "patrolBoat" && u.team === "enemy",
+    );
+    if (boat) {
+      enemyBoat = true;
+      fired ||= b.shots.some(
+        (s) =>
+          s.x === boat.x &&
+          s.y === boat.y &&
+          s.tx === b.hq.x &&
+          s.ty === b.hq.y,
+      );
+    }
+  }
+  assert(b.oilDelivered, "the coastal oil well can supply the player");
+  assert(enemyBoat, "northern shipyard launched a patrol boat");
+  assert(fired, "the naval lane reaches the player's HQ");
 });

@@ -384,6 +384,78 @@ function tankModel(p, type, enemy = false) {
   p.box(0.81, -0.074, 0.53, 0.21, 0.15, 0.115, col);
   p.line([-0.24, 0.17, 0.59], [-0.3, 0.18, 1.08], "#49544a", 0.019);
 }
+function shipyardModel(p, built, enemy) {
+  const deck = "#998b6e",
+    edge = "#655f51";
+  for (const y of [-0.86, 0.68]) {
+    for (const x of [-0.8, 0.2, 1.2]) p.box(x, y, 0, 0.13, 0.15, 0.35, edge);
+    p.box(-1.03, y - 0.09, 0.24, 2.48, 0.36, 0.13, deck);
+    for (let x = -0.94; x < 1.4; x += 0.22)
+      p.line([x, y - 0.08, 0.375], [x, y + 0.26, 0.375], edge, 0.018);
+  }
+  p.box(-1.06, -0.86, 0.24, 0.52, 1.89, 0.13, deck);
+  if (!built) {
+    for (const y of [-0.75, 0.85])
+      p.cyl(1.28, y, 0.37, 0.073, 0.3, "#d3ba7f", 6);
+    return;
+  }
+  p.box(-1.23, -0.7, 0.35, 0.73, 0.86, 0.64, enemy ? "#a47763" : "#728c83");
+  p.box(-1.28, -0.75, 0.99, 0.83, 0.96, 0.09, "#536965");
+  p.box(-0.55, -0.58, 0.7, 0.09, 0.61, 0.18, "#455962");
+  p.cyl(-0.75, 0.66, 0.36, 0.24, 0.18, "#6a7568", 8);
+  tower(p, -0.75, 0.66, 0.54, 1.02, 0.19, 0.12, "#ad975a");
+  p.line([-0.87, 0.66, 1.39], [0.65, 0.59, 1.85], "#b6a46d", 0.12);
+  p.line([0.65, 0.59, 1.85], [0.64, 0.59, 1.16], "#485650", 0.029);
+  crate(p, 0.12, -0.78, 0.38);
+}
+function boatModel(p, enemy, underway) {
+  const col = enemy ? "#a87966" : "#788c83";
+  const hull = [
+    [-0.92, -0.33],
+    [0.49, -0.33],
+    [1.14, 0],
+    [0.49, 0.33],
+    [-0.92, 0.33],
+  ];
+  if (underway)
+    for (const side of [-1, 1]) {
+      p.line(
+        [-0.79, side * 0.29, 0.02],
+        [-1.6, side * 0.52, 0.02],
+        "#c0d6c8",
+        0.045,
+      );
+      p.line(
+        [-0.86, side * 0.16, 0.015],
+        [-1.9, side * 0.26, 0.015],
+        "#94b7b0",
+        0.032,
+      );
+    }
+  for (let i = 0; i < hull.length; i++) {
+    const [x, y] = hull[i],
+      [xx, yy] = hull[(i + 1) % hull.length];
+    p.poly(
+      [
+        [x * 0.93, y * 0.73, 0.015],
+        [xx * 0.93, yy * 0.73, 0.015],
+        [xx, yy, 0.25],
+        [x, y, 0.25],
+      ],
+      "#465957",
+    );
+  }
+  p.poly(
+    hull.map(([x, y]) => [x, y, 0.25]),
+    col,
+  );
+  p.box(-0.48, -0.21, 0.25, 0.66, 0.42, 0.25, "#a2ada0");
+  p.box(-0.39, -0.19, 0.5, 0.53, 0.38, 0.16, "#566b6a");
+  p.box(-0.44, -0.23, 0.66, 0.61, 0.46, 0.045, col);
+  p.line([-0.32, 0, 0.7], [-0.32, 0, 1.07], "#576a62", 0.037);
+  p.cyl(0.48, 0, 0.25, 0.17, 0.14, col, 8, 0.13);
+  p.line([0.52, 0, 0.37], [0.92, 0, 0.4], "#586a60", 0.055);
+}
 function helicopterModel(p, enemy, time) {
   const body = enemy ? "#aa7058" : "#708a7c",
     trim = enemy ? "#d69a74" : "#a0bda3";
@@ -660,6 +732,12 @@ function model(p, type, opts = {}) {
       break;
     case "truck":
       truckModel(p, opts.cargo, opts.team === "enemy");
+      break;
+    case "shipyard":
+      shipyardModel(p, opts.built !== false, opts.team === "enemy");
+      break;
+    case "patrolBoat":
+      boatModel(p, opts.team === "enemy", opts.goal);
       break;
     case "helicopter":
       helicopterModel(p, opts.team === "enemy", opts.time || 0);

@@ -32,7 +32,7 @@ function icon(s) {
 document
   .querySelectorAll("[data-icon]")
   .forEach((n) => (n.innerHTML = icon(n.dataset.icon)));
-let sim = new Battle(),
+let sim = new Battle(new URLSearchParams(location.search).get("operation")),
   field = new Field($("field"), sim),
   selected = [sim.hq],
   mode = null,
@@ -56,14 +56,11 @@ function notify(s) {
   $("message").textContent = s;
   messageUntil = performance.now() + 3000;
 }
-const buildTypes = [
-  "refinery",
-  "barracks",
-  "factory",
-  "metal",
-  "oil",
-  "helipad",
-];
+function buildTypes() {
+  const types = ["refinery", "barracks", "factory", "metal", "oil", "helipad"];
+  if (sim.operation.coastal) types.push("shipyard");
+  return types;
+}
 const orders = {
   rally: {
     name: "Set rally",
@@ -123,7 +120,7 @@ function thumbnail(cv, type, opts = {}) {
     r.height * (large || TYPES[type].altitude ? 0.74 : 0.65),
   );
   if (TYPES[type].infantry) p.scale *= 1.55;
-  if (TYPES[type].altitude || type === "heavyTank") p.scale *= 0.78;
+  if (TYPES[type].altitude || TYPES[type].naval || type === "heavyTank") p.scale *= 0.78;
   model(p, type, opts);
 }
 function drawCards(host, types) {
@@ -178,7 +175,7 @@ function drawCards(host, types) {
 function cards() {
   const commands = contextTypes();
   const producer =
-    selected[0]?.team === "ally" && TYPES[selected[0].type].produces;
+    sim.canRally(selected[0]) && TYPES[selected[0].type].produces;
   $("commandTitle").textContent = producer
     ? TYPES[selected[0].type].panel.toUpperCase() + " PRODUCTION"
     : "ORDERS";
@@ -189,7 +186,7 @@ function cards() {
   drawCards($("cards"), commands);
   if (!commands.length)
     $("cards").textContent = "Select a friendly unit or building.";
-  if (!$("buildMenu").hidden) drawCards($("buildCards"), buildTypes);
+  if (!$("buildMenu").hidden) drawCards($("buildCards"), buildTypes());
 }
 $("selectProducers").onclick = () => {
   const type = selected[0]?.type;
@@ -204,7 +201,7 @@ function showBuild(open) {
   $("openBuild").setAttribute("aria-expanded", String(open));
   if (open) {
     cancelMode();
-    drawCards($("buildCards"), buildTypes);
+    drawCards($("buildCards"), buildTypes());
     ui();
   }
 }
@@ -255,15 +252,15 @@ function action(type) {
         dims.join(" × ") +
         " · Place on open grid tiles";
     } else {
-      const options = sim.sites
+      const options = (type === "shipyard" ? sim.berths : sim.sites)
         .filter((s) => sim.canPlace(s, type))
         .sort((a, b) => distance(a, sim.hq) - distance(b, sim.hq));
       if (!options.length) {
-        notify("No undeveloped " + type + " deposits");
+        notify("No available " + TYPES[type].siteName.toLowerCase());
         return;
       }
       $("placement").textContent =
-        type === "metal" ? "Select a metal deposit" : "Select an oil field";
+        "Select the marked " + TYPES[type].siteName.toLowerCase();
       if (
         !options.some((s) => {
           const [x, y] = field.p.screen(s.x, s.y);
@@ -333,8 +330,7 @@ function ui() {
               ? "UNIT"
               : "STRUCTURE"
       : "FIELD COMMAND";
-  if (o?.built === false && !o.remaining)
-    label = o.type === "metal" ? "Metal deposit" : "Oil field";
+  if (o?.built === false && !o.remaining) label = TYPES[o.type].siteName;
   if (selected.length > 1) {
     label = selected.length + " " + (TYPES[o.type].plural || "units");
     category = "CONTROL GROUP";
@@ -365,7 +361,7 @@ function ui() {
   else if (o?.remaining) detail = "Under construction";
   else if (o === sim.hq) detail = "Sets the default rally point";
   else if (o?.type === "refinery") detail = "Receives metal and oil shipments";
-  else if (TYPES[o?.type]?.produces)
+  else if (o?.built && TYPES[o.type].produces)
     detail = o.queue.length
       ? "Queue " +
         o.queue.length +
@@ -439,13 +435,36 @@ function radarProjection(w, h) {
     h / 2,
   );
 }
+function paintMapTerrain(g, p, w, h, operation) {
+  g.fillStyle = "#29352b";
+  g.fillRect(0, 0, w, h);
+  p.c = g;
+  p.poly(
+    [
+      [-20, -20],
+      [20, -20],
+      [20, 20],
+      [-20, 20],
+    ],
+    "#47523f",
+  );
+  g.clip();
+  for (let v = -20; v <= 20; v += 5) {
+    p.line([v, -20], [v, 20], "#59634f", 0.06);
+    p.line([-20, v], [20, v], "#59634f", 0.06);
+  }
+  p.poly(waterOutline(operation), operation.coastal ? "#5f8687" : "#738f83");
+  for (const road of operation.roads)
+    for (let j = 1; j < road.length; j++)
+      p.line(road[j - 1], road[j], "#9b977a", 0.35);
+}
 function minimap() {
   const cv = $("mini"),
     w = cv.clientWidth,
     h = cv.clientHeight;
   if (!w || !h) return;
   const d = Math.min(devicePixelRatio || 1, 2),
-    key = [w, h, d].join("/"),
+    key = [w, h, d, sim.operationId].join("/"),
     c = cv.getContext("2d"),
     p = radarProjection(w, h);
   if (key !== radarKey) {
@@ -457,28 +476,7 @@ function minimap() {
     radarBg.height = cv.height;
     const g = radarBg.getContext("2d");
     g.scale(d, d);
-    g.fillStyle = "#29352b";
-    g.fillRect(0, 0, w, h);
-    p.c = g;
-    p.poly(
-      [
-        [-20, -20],
-        [20, -20],
-        [20, 20],
-        [-20, 20],
-      ],
-      "#47523f",
-    );
-    g.clip();
-    for (let v = -20; v <= 20; v += 5) {
-      p.line([v, -20], [v, 20], "#59634f", 0.06);
-      p.line([-20, v], [20, v], "#59634f", 0.06);
-    }
-    for (let y = -20; y < 20; y += 0.4)
-      p.line([river(y), y], [river(y + 0.4), y + 0.4], "#738f83", 1.85);
-    for (const road of ROADS)
-      for (let j = 1; j < road.length; j++)
-        p.line(road[j - 1], road[j], "#9b977a", 0.35);
+    paintMapTerrain(g, p, w, h, sim.operation);
     for (const o of field.map.things) {
       const [x, y] = p.screen(o.x, o.y);
       g.fillStyle = o.type === "pine" ? "#334332" : "#737965";
@@ -637,7 +635,7 @@ function click(p, e) {
         notify(
           onGrid
             ? "Keep the footprint on clear tiles with an open exit"
-            : "Select the matching undeveloped deposit",
+            : "Select the marked " + TYPES[mode].siteName.toLowerCase(),
         );
     }
     return;
@@ -812,12 +810,13 @@ function pauseMenu() {
     [
       ["Resume", resume],
       ["Restart operation", confirmRestart],
+      ["Choose operation", operationMenu],
     ],
   );
 }
 function confirmRestart() {
   dialog(
-    "Restart Foothold?",
+    "Restart " + sim.operation.name + "?",
     "<p>This will reset your units, buildings, and resource stockpiles.</p>",
     [
       ["Restart", restart],
@@ -825,10 +824,58 @@ function confirmRestart() {
     ],
   );
 }
+function operationMenu() {
+  stop();
+  dialog(
+    "Choose operation",
+    "<p>Deploying starts a fresh operation with one working mine, one refinery, and one hauler per side.</p>",
+    [],
+  );
+  const cards = document.createElement("div");
+  cards.className = "operation-list";
+  for (const [id, op] of Object.entries(OPERATIONS)) {
+    const button = document.createElement("button");
+    button.innerHTML =
+      '<canvas class="operation-preview" aria-hidden="true"></canvas><span class="operation-number">OPERATION ' +
+      op.number +
+      "</span><strong>" +
+      op.name +
+      "</strong><span>" +
+      op.brief +
+      "</span><b>Deploy →</b>";
+    button.setAttribute("aria-label", "Deploy to " + op.name);
+    const preview = button.querySelector("canvas");
+    preview.width = 312;
+    preview.height = 124;
+    const context = preview.getContext("2d"),
+      projection = radarProjection(preview.width, preview.height);
+    paintMapTerrain(context, projection, preview.width, preview.height, op);
+    for (const [point, color] of [
+      [BASE, "#cde8ac"],
+      [op.enemy, "#efae8a"],
+    ]) {
+      const [x, y] = projection.screen(point.x, point.y);
+      context.fillStyle = color;
+      context.fillRect(x - 3, y - 3, 6, 6);
+    }
+    button.onclick = () => startOperation(id);
+    cards.append(button);
+  }
+  $("dialogbody").append(cards);
+}
 function restart() {
-  sim = new Battle();
+  startOperation(sim.operationId);
+}
+function startOperation(id) {
+  sim = new Battle(id);
   field.sim = sim;
+  field.map = generateTerrain(sim);
   sim.nav = new Navigation(sim, field.map.things);
+  const url = new URL(location.href);
+  if (id === "foothold") url.searchParams.delete("operation");
+  else url.searchParams.set("operation", id);
+  history.replaceState(null, "", url);
+  updateMission();
   field.cx = -0.18;
   field.cy = -1.33;
   field.zoom = 1;
@@ -841,14 +888,20 @@ function restart() {
   lastPick = null;
   choose([sim.hq]);
   resume();
-  notify("Operation restarted");
+  notify(sim.operation.name + " underway");
 }
+function updateMission() {
+  $("operationNumber").textContent = "OPERATION " + sim.operation.number;
+  $("operationName").textContent = sim.operation.name;
+  $("mapName").textContent = sim.operation.name;
+}
+$("operations").onclick = operationMenu;
 function manual() {
   if (sim.end) return;
   stop();
   dialog(
     "Field manual",
-    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Right-click an enemy to focus fire. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses.</li></ul>",
+    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter. On <b>Tidewater</b>, construct a shipyard on your marked berth to launch patrol boats for coastal combat and air defense. Choose a map from the operation name at the top left.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Right-click an enemy to focus fire. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses.</li></ul>",
     [["Return to field", resume]],
   );
 }
@@ -890,7 +943,7 @@ addEventListener("keydown", (e) => {
   );
   if (command && contextTypes().includes(command)) action(command);
   if (/^[1-9]$/.test(k)) {
-    let type = ($("buildMenu").hidden ? contextTypes() : buildTypes)[+k - 1];
+    let type = ($("buildMenu").hidden ? contextTypes() : buildTypes())[+k - 1];
     if (type) action(type);
   }
 });
@@ -915,7 +968,10 @@ function frame(now) {
             ? "The northern outpost has fallen. Iron Basin is under your control."
             : "Your command depot has fallen.") +
           "</p>",
-        [["Play again", restart]],
+        [
+          ["Play again", restart],
+          ["Choose operation", operationMenu],
+        ],
       );
     }
   }
@@ -931,6 +987,7 @@ function frame(now) {
   }
   requestAnimationFrame(frame);
 }
+updateMission();
 cards();
 new ResizeObserver(() => {
   artKey = "";

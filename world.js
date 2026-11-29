@@ -1,46 +1,7 @@
 "use strict";
-const ROADS = [
-  [
-    [-20, 2.7],
-    [-5, 2.7],
-    [-3, 3.25],
-    [0.7, 3.25],
-    [1.65, 2.34],
-    [1.65, -5.15],
-    [2.65, -6.65],
-    [2.65, -15.2],
-    [-7, -15.2],
-  ],
-  [
-    [1.65, 0.05],
-    [3.45, 0.05],
-    [4.95, 1.49],
-    [7.3, 1.49],
-    [8.5, 2.65],
-    [18, 2.65],
-  ],
-  [
-    [-1, 3.25],
-    [-1, 13],
-    [-2.6, 15.2],
-    [-2.6, 20],
-  ],
-];
-function segmentDistance(x, y, a, b) {
-  let dx = b[0] - a[0],
-    dy = b[1] - a[1],
-    t = bound(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy), 0, 1);
-  return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
-}
-function river(y) {
-  return 12.9 + Math.sin(y * 0.27) * 1.75 + Math.sin(y * 0.69) * 0.45;
-}
-function dry(x, y) {
-  return Math.abs(x - river(y)) > 1.9;
-}
 function clearLand(x, y, b) {
   if (
-    !dry(x, y) ||
+    inWater(x, y, b.operation, -0.38) ||
     [...BUILD_ZONES, ...ENEMY_ZONES].some(
       ([left, top, right, bottom]) =>
         x > left - 0.65 && x < right + 1 && y > top - 0.65 && y < bottom + 0.65,
@@ -51,12 +12,12 @@ function clearLand(x, y, b) {
     )
   )
     return false;
-  return !ROADS.some((path) =>
+  return !b.operation.roads.some((path) =>
     path.slice(1).some((end, i) => segmentDistance(x, y, path[i], end) < 0.75),
   );
 }
 function generateTerrain(b) {
-  const r = random(76049),
+  const r = random(b.operation.seed),
     things = [],
     tufts = [],
     tiles = [],
@@ -87,11 +48,16 @@ function generateTerrain(b) {
     if (c > 0.69)
       tufts.push([x, y, 0.04 + r() * 0.12, c > 0.87 ? "#c3c095" : "#939b74"]);
   }
-  for (let i = 0; i < 1100; i++) {
+  for (let i = 0; i < (b.operation.coastal ? 3000 : 1100); i++) {
     let y = r() * 51 - 25.5;
-    water.push([river(y) + (r() - 0.5) * 2.7, y, 0.04 + r() * 0.34]);
+    const [left, right] = waterBanks(y, b.operation);
+    water.push([
+      left + 0.16 + r() * (right - left - 0.32),
+      y,
+      0.04 + r() * 0.34,
+    ]);
   }
-  for (const path of ROADS)
+  for (const path of b.operation.roads)
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1],
         e = path[i],
@@ -175,7 +141,9 @@ function generateTerrain(b) {
     }
   for (let i = 0; i < 60; i++) {
     let y = r() * 40 - 20,
-      x = river(y) + (r() < 0.5 ? -1 : 1) * (1.35 + r() * 0.31);
+      x = b.operation.coastal
+        ? shore(y) - 0.28 + r() * 0.5
+        : river(y) + (r() < 0.5 ? -1 : 1) * (1.35 + r() * 0.31);
     things.push({ type: "rock", x, y, h: 0.11 + r() * 0.35, k: i });
   }
   for (let i = 0; i < 5; i++)
@@ -281,19 +249,14 @@ class Field {
       p.line([x, y, 0], [x - 0.035, y, h], col, 0.013);
       p.line([x + 0.023, y, 0], [x + 0.056, y, h * 0.66], col, 0.013);
     }
-    let bank = (width, col) => {
-      let a = [],
-        b = [];
-      for (let i = -29; i <= 29; i += 0.34) {
-        a.push([river(i) - width, i]);
-        b.unshift([river(i) + width, i]);
-      }
-      p.poly(a.concat(b), col);
-    };
-    bank(1.88, "#8b957a");
-    bank(1.64, "#abc0a7");
-    bank(1.52, "#7a9f98");
-    bank(1.24, "#739994");
+    const coast = this.sim.operation.coastal;
+    const bank = (inset, color) =>
+      p.poly(waterOutline(this.sim.operation, inset), color);
+    bank(coast ? -0.92 : -0.36, coast ? "#acac8e" : "#8b957a");
+    bank(coast ? -0.65 : -0.12, coast ? "#d5c9a5" : "#abc0a7");
+    bank(0, coast ? "#92bdb3" : "#7a9f98");
+    bank(coast ? 0.34 : 0.28, coast ? "#719e9f" : "#739994");
+    if (coast) bank(1.65, "#648d94");
     for (const [x, y, len] of this.map.water) {
       if (this.visible(x, y))
         p.line([x, y], [x + len, y + 0.03], "#9cb8aa", 0.018);
@@ -310,7 +273,7 @@ class Field {
       c.lineJoin = "round";
       c.stroke();
     };
-    for (const path of ROADS) {
+    for (const path of this.sim.operation.roads) {
       pathStroke(path, 0.83, "#a7a786");
       pathStroke(path, 0.73, "#c3b794");
       pathStroke(path, 0.59, "#cbbd9c");
@@ -325,6 +288,7 @@ class Field {
       if (this.visible(x, y, 5))
         p.line([x, y], [x + s, y], "rgba(119,108,84,.27)", 0.015);
     for (const o of this.sim.structures) {
+      if (o.type === "shipyard") continue;
       if (!this.visible(o.x, o.y)) continue;
       p.x = o.x;
       p.y = o.y;
@@ -351,11 +315,13 @@ class Field {
       p.x = 0;
       p.y = 0;
     }
-    p.x = river(2.65);
-    p.y = 2.65;
-    p.box(-1.98, -0.46, 0, 3.96, 0.92, 0.1, "#8d8d74");
-    for (let i = -1.95; i < 1.95; i += 0.16)
-      p.line([i, -0.45, 0.11], [i, 0.45, 0.11], "#727b6c", 0.027);
+    if (!coast) {
+      p.x = river(2.65);
+      p.y = 2.65;
+      p.box(-1.98, -0.46, 0, 3.96, 0.92, 0.1, "#8d8d74");
+      for (let i = -1.95; i < 1.95; i += 0.16)
+        p.line([i, -0.45, 0.11], [i, 0.45, 0.11], "#727b6c", 0.027);
+    }
     this.dirty = false;
   }
   scenery(p, o) {
@@ -622,8 +588,7 @@ class Field {
         " · " +
         Math.floor(100 * (1 - o.remaining / TYPES[o.type].buildTime)) +
         "%";
-    else if (o.built === false)
-      name = o.type === "metal" ? "METAL DEPOSIT" : "OIL FIELD";
+    else if (o.built === false) name = TYPES[o.type].siteName.toUpperCase();
     c.font = "600 10px ui-monospace, Menlo, monospace";
     let w = c.measureText(name).width + 27,
       h = 21;

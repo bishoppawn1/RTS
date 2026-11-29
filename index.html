@@ -61,8 +61,16 @@
         <div class="mission">
           <div class="mission-icon" data-icon="flag"></div>
           <div>
-            <div class="overline"><span class="dash"></span> OPERATION 01</div>
-            <h1>Foothold</h1>
+            <button
+              id="operations"
+              class="overline"
+              title="Choose operation"
+              aria-label="Choose operation"
+            >
+              <span class="dash"></span
+              ><span id="operationNumber">OPERATION 01</span> ▾
+            </button>
+            <h1 id="operationName">Foothold</h1>
             <div class="obj">
               <span>◇</span><span id="objective">Build an oil well</span>
             </div>
@@ -116,7 +124,8 @@
       <section id="dock">
         <div class="radar panel">
           <div class="panel-head">
-            <span><i data-icon="radar"></i> TAC MAP</span><small>NW / 07</small>
+            <span><i data-icon="radar"></i> TAC MAP</span
+            ><small id="mapName">Foothold</small>
           </div>
           <canvas
             id="mini"
@@ -176,6 +185,7 @@
       <div id="dialogbody"></div>
       <div id="dialogactions"></div>
     </dialog>
+    <script src="maps.js"></script>
     <script src="sim.js"></script>
     <script src="art.js"></script>
     <script src="world.js"></script>

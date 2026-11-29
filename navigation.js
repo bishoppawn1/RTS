@@ -6,6 +6,7 @@ class Navigation {
     this.scenery = scenery;
     this.size = 79;
     this.origin = -20;
+    this.waterCost = new Uint8Array(this.size ** 2);
     this.terrainCost = this.makeTerrainCost();
     this.cost = new Float32Array(this.terrainCost.length);
     this.version = 0;
@@ -30,8 +31,15 @@ class Navigation {
     const cost = new Float32Array(this.size ** 2);
     for (let i = 0; i < cost.length; i++) {
       const { x, y } = this.position(i);
-      if (Math.abs(x - river(y)) < 1.65 && Math.abs(y - 2.65) > 0.42) continue;
-      const paved = ROADS.some((path) =>
+      const operation = this.sim.operation;
+      if (operation.coastal && inWater(x, y, operation, 0.65))
+        this.waterCost[i] = 1;
+      if (
+        inWater(x, y, operation, -0.13) &&
+        (operation.coastal || Math.abs(y - 2.65) > 0.42)
+      )
+        continue;
+      const paved = this.sim.operation.roads.some((path) =>
         path.some(
           (end, j) => j > 0 && segmentDistance(x, y, path[j - 1], end) < 0.48,
         ),
@@ -86,14 +94,24 @@ class Navigation {
     }
     return best;
   }
+  gridFor(unit) {
+    return TYPES[unit.type].naval ? this.waterCost : this.cost;
+  }
+  snap(point, cost = this.cost) {
+    const i = this.cell(point);
+    if (cost[i]) return point;
+    const nearest = this.nearest(i, cost);
+    return nearest === null ? point : this.position(nearest);
+  }
   route(u, goal) {
-    const from = this.nearest(this.cell(u)),
+    const cost = this.gridFor(u);
+    const from = this.nearest(this.cell(u), cost),
       raw = this.cell(goal),
-      to = this.nearest(raw);
+      to = this.nearest(raw, cost);
     if (from === null || to === null) return [];
-    const prior = new Int32Array(this.cost.length).fill(-1),
-      g = new Float32Array(this.cost.length).fill(Infinity),
-      closed = new Uint8Array(this.cost.length);
+    const prior = new Int32Array(cost.length).fill(-1),
+      g = new Float32Array(cost.length).fill(Infinity),
+      closed = new Uint8Array(cost.length);
     const queue = [{ i: from, f: 0 }],
       n = this.size,
       end = this.position(to);
@@ -125,10 +143,9 @@ class Navigation {
           ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= n || ny >= n) continue;
         const next = this.index(nx, ny);
-        if (closed[next] || !this.cost[next]) continue;
-        if (dx && dy && (!this.cost[at + dx] || !this.cost[at + dy * n]))
-          continue;
-        let score = g[at] + (dx && dy ? 1.414 : 1) * this.cost[next];
+        if (closed[next] || !cost[next]) continue;
+        if (dx && dy && (!cost[at + dx] || !cost[at + dy * n])) continue;
+        let score = g[at] + (dx && dy ? 1.414 : 1) * cost[next];
         if (score >= g[next]) continue;
         g[next] = score;
         prior[next] = at;
