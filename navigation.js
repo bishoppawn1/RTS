@@ -6,6 +6,9 @@ class Navigation {
     this.scenery = scenery;
     this.size = 79;
     this.origin = -20;
+    this.terrainCost = this.makeTerrainCost();
+    this.cost = new Float32Array(this.terrainCost.length);
+    this.version = 0;
     this.rebuild();
   }
   index(x, y) {
@@ -23,55 +26,71 @@ class Navigation {
       y: this.origin + Math.floor(i / this.size) / 2,
     };
   }
-  rebuild() {
-    this.version = (this.version || 0) + 1;
-    this.cost = new Float32Array(this.size ** 2);
-    const obstacles = this.sim.structures.filter(
-      (s) =>
-        s.built || s.remaining || s === this.sim.hq || s === this.sim.enemy,
-    );
-    for (let i = 0; i < this.cost.length; i++) {
+  makeTerrainCost() {
+    const cost = new Float32Array(this.size ** 2);
+    for (let i = 0; i < cost.length; i++) {
       const { x, y } = this.position(i);
-      let blocked = Math.abs(x - river(y)) < 1.65 && Math.abs(y - 2.65) > 0.42;
-      for (const s of obstacles) {
-        const base = s === this.sim.hq || s === this.sim.enemy;
-        const [w, d] =
-          TYPES[s.type].tiles || (base ? [3.4, 2.84] : [2.76, 2.06]);
-        if (Math.abs(x - s.x) < w / 2 && Math.abs(y - s.y) < d / 2) {
-          blocked = true;
-          break;
-        }
-      }
+      if (Math.abs(x - river(y)) < 1.65 && Math.abs(y - 2.65) > 0.42) continue;
       const paved = ROADS.some((path) =>
-        path
-          .slice(1)
-          .some((end, j) => segmentDistance(x, y, path[j], end) < 0.48),
+        path.some(
+          (end, j) => j > 0 && segmentDistance(x, y, path[j - 1], end) < 0.48,
+        ),
       );
-      this.cost[i] = blocked ? 0 : paved ? 1 : 1.35;
+      cost[i] = paved ? 1 : 1.35;
     }
     for (const o of this.scenery)
       if (o.type === "pine" || (o.type === "rock" && o.h > 0.45))
-        this.cost[this.cell(o)] = 0;
+        cost[this.cell(o)] = 0;
+    return cost;
   }
-  nearest(i) {
-    if (this.cost[i]) return i;
+  rebuild() {
+    this.version++;
+    this.cost.set(this.terrainCost);
+    for (const s of this.sim.structures) {
+      const base = s === this.sim.hq || s === this.sim.enemy;
+      if (!s.built && !s.remaining && !base) continue;
+      const [w, d] = TYPES[s.type].tiles || (base ? [3.4, 2.84] : [2.76, 2.06]);
+      // Cells precisely on the footprint boundary remain traversable.
+      const left = Math.max(0, Math.floor((s.x - w / 2 - this.origin) * 2) + 1);
+      const right = Math.min(
+        this.size,
+        Math.ceil((s.x + w / 2 - this.origin) * 2),
+      );
+      const top = Math.max(0, Math.floor((s.y - d / 2 - this.origin) * 2) + 1);
+      const bottom = Math.min(
+        this.size,
+        Math.ceil((s.y + d / 2 - this.origin) * 2),
+      );
+      for (let y = top; y < bottom; y++)
+        this.cost.fill(0, this.index(left, y), this.index(right, y));
+    }
+  }
+  nearest(i, cost = this.cost) {
+    if (cost[i]) return i;
     let best = null,
-      dist = Infinity;
-    const p = this.position(i);
-    for (let k = 0; k < this.cost.length; k++)
-      if (this.cost[k]) {
-        const d = distance(p, this.position(k));
-        if (d < dist) {
+      shortest = Infinity;
+    const sx = i % this.size,
+      sy = Math.floor(i / this.size);
+    for (let y = 0; y < this.size; y++) {
+      const dy = (y - sy) ** 2;
+      if (dy > shortest) continue;
+      for (let x = 0; x < this.size; x++) {
+        const k = this.index(x, y);
+        if (!cost[k]) continue;
+        const d = (x - sx) ** 2 + dy;
+        if (d < shortest) {
           best = k;
-          dist = d;
+          shortest = d;
         }
       }
+    }
     return best;
   }
   route(u, goal) {
     const from = this.nearest(this.cell(u)),
       raw = this.cell(goal),
       to = this.nearest(raw);
+    if (from === null || to === null) return [];
     const prior = new Int32Array(this.cost.length).fill(-1),
       g = new Float32Array(this.cost.length).fill(Infinity),
       closed = new Uint8Array(this.cost.length);

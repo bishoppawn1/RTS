@@ -449,14 +449,24 @@ class Battle {
   move(u, p, dt, speed) {
     const routed = this.nav && !TYPES[u.type].altitude;
     if (routed) {
-      const key = this.nav.cell(p) + ":" + this.nav.version;
+      const cell = this.nav.cell(p);
+      const key = cell + ":" + this.nav.version;
       if (u.pathKey !== key) {
         u.pathKey = key;
         u.path = this.nav.route(u, p);
+        u.pathEnd = u.path.at(-1);
+      }
+      // A goal may move within its half-tile between route calculations.
+      if (u.pathEnd && this.nav.cost[cell]) {
+        u.pathEnd.x = p.x;
+        u.pathEnd.y = p.y;
       }
       while (u.path.length && distance(u, u.path[0]) < 0.045) u.path.shift();
-      if (!u.path.length)
-        return distance(u, p) < 0.35 || this.nav.cost[this.nav.cell(p)] === 0;
+      if (!u.path.length) {
+        if (!u.pathEnd) return false;
+        if (distance(u, u.pathEnd) < 0.045) return true;
+        u.path.push(u.pathEnd);
+      }
       p = u.path[0];
     }
     const dx = p.x - u.x,
@@ -513,7 +523,13 @@ class Battle {
       x: s.x + 1.55 + (waiting ? 0.55 : 0),
       y: s.y + 0.55 + (waiting ? 0.45 * (1 + (u.id % 3)) : 0),
     };
-    if (!this.move(u, p, dt, 1.25) || waiting || s.reserve < 1) return;
+    if (
+      !this.move(u, p, dt, 1.25) ||
+      distance(u, p) >= 0.35 ||
+      waiting ||
+      s.reserve < 1
+    )
+      return;
     if (s.loader === null) {
       if (s.reserve < 12) return;
       s.loader = u.id;
@@ -690,12 +706,11 @@ class Battle {
       this.nextDecision = this.time + 3;
       this.enemyTurn();
     }
-    const targets = [
-      ...this.units,
-      ...this.structures.filter(
-        (b) => b.built || b.remaining || b === this.hq || b === this.enemy,
-      ),
-    ];
+    const targets = { ally: [], enemy: [] };
+    for (const unit of this.units) targets[unit.team].push(unit);
+    for (const b of this.structures)
+      if (b.built || b.remaining || b === this.hq || b === this.enemy)
+        targets[b.team].push(b);
     for (const u of this.units) {
       if (u.hp <= 0) continue;
       u.cool = Math.max(0, u.cool - dt);
@@ -709,17 +724,19 @@ class Battle {
         range = stats.range;
       if (stats.heal) {
         if (!u.goal || u.movement === "attackMove") {
-          const patient = this.units
-            .filter(
-              (v) =>
-                v !== u &&
-                v.team === u.team &&
-                TYPES[v.type].infantry &&
-                v.hp > 0 &&
-                v.hp < v.maxHp &&
-                distance(v, u) <= range,
-            )
-            .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+          let patient = null,
+            lowest = 1;
+          for (const v of targets[u.team]) {
+            if (!TYPES[v.type].infantry || v === u || v.hp <= 0) continue;
+            const health = v.hp / v.maxHp;
+            if (
+              health < lowest &&
+              (u.x - v.x) ** 2 + (u.y - v.y) ** 2 <= range ** 2
+            ) {
+              lowest = health;
+              patient = v;
+            }
+          }
           if (patient) {
             if (!u.cool) {
               patient.hp = Math.min(patient.maxHp, patient.hp + stats.heal);
@@ -741,15 +758,15 @@ class Battle {
       }
       let t = u.order?.hp > 0 ? u.order : null;
       if (!t && (!u.goal || u.movement === "attackMove")) {
-        const foes = targets.filter(
-          (v) => v.team !== u.team && v.hp > 0 && canEngage(u, v),
-        );
-        t = foes
-          .filter(
-            (v) =>
-              distance(v, u) <= range + (u.movement === "attackMove" ? 1.6 : 0),
-          )
-          .sort((a, b) => distance(u, a) - distance(u, b))[0];
+        let nearest = (range + (u.movement === "attackMove" ? 1.6 : 0)) ** 2;
+        for (const foe of targets[u.team === "ally" ? "enemy" : "ally"]) {
+          if (foe.hp <= 0 || !canEngage(u, foe)) continue;
+          const d = (u.x - foe.x) ** 2 + (u.y - foe.y) ** 2;
+          if (d < nearest || (!t && d === nearest)) {
+            nearest = d;
+            t = foe;
+          }
+        }
       }
       if (t && distance(u, t) <= range) {
         u.angle = Math.atan2(t.y - u.y, t.x - u.x);

@@ -471,3 +471,44 @@ test("the northern base finances and sends a helicopter from its own helipad", (
   );
   assert(flyer);
 });
+
+test("rebuilding navigation reserves construction and restores the exact terrain after loss", () => {
+  const b = game();
+  const initial = Array.from(b.nav.cost);
+  const factory = b.build(plot(b, "factory"), "factory");
+  const center = b.nav.cell(factory);
+  assert(initial[center] > 0);
+  assert.equal(b.nav.cost[center], 0);
+  const underConstruction = Array.from(b.nav.cost);
+  b.nav.rebuild();
+  assert.deepEqual(Array.from(b.nav.cost), underConstruction);
+  factory.hp = 0;
+  b.removeDestroyedStructures();
+  assert.deepEqual(Array.from(b.nav.cost), initial);
+});
+test("a hauler must reach the loading bay, and a blocked route cannot complete remotely", () => {
+  const b = game();
+  b.nextDecision = Infinity;
+  const truck = b.units.find((u) => u.team === "ally" && u.type === "truck");
+  const origin = { x: truck.x, y: truck.y };
+  const mine = truck.job;
+  b.nav.cost.fill(0);
+  b.nav.cost[b.nav.cell(truck)] = 1;
+  b.nav.cost[b.nav.cell({ x: mine.x + 2, y: mine.y + 0.5 })] = 1;
+  b.nav.version++;
+  for (let i = 0; i < 100; i++) b.route(truck, 0.05);
+  assert.equal(truck.cargo, 0);
+  assert.equal(mine.loader, null);
+  assert.equal(
+    b.move(truck, { x: mine.x + 1.55, y: mine.y + 0.55 }, 0.05, 1.25),
+    false,
+  );
+  assert(Math.hypot(truck.x - origin.x, truck.y - origin.y) < 0.05);
+  b.nav.rebuild();
+  const point = { x: 2, y: 3.4 };
+  b.command([truck], point, null, "move");
+  advance(b, 20);
+  b.command([truck], { x: 2.19, y: 3.44 }, null, "move");
+  advance(b, 1);
+  assert(Math.hypot(truck.x - 2.19, truck.y - 3.44) < 0.05);
+});
