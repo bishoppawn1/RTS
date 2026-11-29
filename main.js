@@ -395,6 +395,13 @@ function ui() {
               ? "Attack moving"
               : "Moving"
           : TYPES[o.type].role || "Standing by";
+  if (selected.length === 1 && TYPES[o?.type]?.range)
+    detail +=
+      " · " +
+      (TYPES[o.type].heal ? "Heal" : "Fire") +
+      " range " +
+      TYPES[o.type].range +
+      " tiles";
   $("detail").textContent = detail;
   const k =
     (o?.type || "") +
@@ -819,7 +826,7 @@ function manual() {
   stop();
   dialog(
     "Field manual",
-    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Right-click an enemy to focus fire.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses.</li></ul>",
+    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Right-click an enemy to focus fire. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses.</li></ul>",
     [["Return to field", resume]],
   );
 }

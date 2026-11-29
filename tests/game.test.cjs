@@ -380,3 +380,32 @@ test("a sustained northern economy fields light and heavy armor in attack waves"
   }
   assert.equal(seen.size, 3);
 });
+
+test("both armies fire to the displayed reach and hold fire just outside it", () => {
+  for (const [type, reach] of Object.entries({
+    infantry: 4.6,
+    gunner: 5,
+    rocketeer: 6.7,
+    lightTank: 5.4,
+    tank: 6.3,
+    heavyTank: 7,
+  })) {
+    for (const team of ["ally", "enemy"]) {
+      const b = new Battle();
+      b.units = [];
+      const shooter = b.spawn(type, { x: 7, y: 12 }, team);
+      const foe = b.spawn(
+        "truck",
+        { x: 7 + reach + 0.03, y: 12 },
+        team === "ally" ? "enemy" : "ally",
+      );
+      foe.hold = true;
+      b.tick(0.05);
+      assert.equal(foe.hp, foe.maxHp);
+      foe.x -= 0.06;
+      b.tick(0.05);
+      assert(foe.hp < foe.maxHp, type + " should engage at its new range");
+      assert.equal(shooter.x, 7);
+    }
+  }
+});

@@ -411,6 +411,32 @@ class Field {
       p.line([a * w, b * d, 0.02], [a * w, b * (d - 0.22), 0.02], col, 0.055);
     }
   }
+  rangeRing(p, unit) {
+    const range = TYPES[unit.type].range;
+    if (!range) return;
+    const c = p.c,
+      [x, y] = p.screen(unit.x, unit.y);
+    // A circle in world space projects to an ellipse with these two extrema.
+    const diagonal = range / Math.SQRT2;
+    const [right] = p.screen(unit.x + diagonal, unit.y - diagonal);
+    const [, bottom] = p.screen(unit.x + diagonal, unit.y + diagonal);
+    c.save();
+    c.beginPath();
+    c.ellipse(x, y, right - x, bottom - y, 0, 0, Math.PI * 2);
+    c.strokeStyle = "#25392c88";
+    c.lineWidth = 2.5;
+    c.stroke();
+    c.strokeStyle =
+      unit.team === "enemy"
+        ? "#ffd1a9"
+        : TYPES[unit.type].heal
+          ? "#b7f5dd"
+          : "#dff3b6";
+    c.lineWidth = 1.25;
+    c.setLineDash([7, 5]);
+    c.stroke();
+    c.restore();
+  }
   buildGrid(p, type, cursor) {
     const facility = TYPES[type].tiles;
     const cells = new Set();
@@ -464,6 +490,8 @@ class Field {
     const footprint = TYPES[mode]?.buildTime
       ? this.buildGrid(p, mode, cursor)
       : null;
+    if (selected.length === 1 && !footprint && !TYPES[mode]?.buildTime)
+      this.rangeRing(p, selected[0]);
     const objects = [
       ...this.map.things,
       ...this.sim.structures,

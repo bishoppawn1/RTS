@@ -35,7 +35,7 @@ const TYPES = {
     trainTime: 4,
     infantry: true,
     speed: 1.12,
-    range: 2.4,
+    range: 4.6,
     damage: 8,
     reload: 0.85,
   },
@@ -46,7 +46,7 @@ const TYPES = {
     trainTime: 6,
     infantry: true,
     speed: 1,
-    range: 3.45,
+    range: 6.7,
     damage: 12,
     reload: 1.8,
     versusTank: 42,
@@ -71,7 +71,7 @@ const TYPES = {
     trainTime: 5,
     infantry: true,
     speed: 0.78,
-    range: 2.8,
+    range: 5,
     damage: 5,
     reload: 0.55,
     versusInfantry: 13,
@@ -84,7 +84,7 @@ const TYPES = {
     trainTime: 6,
     armor: true,
     speed: 1.5,
-    range: 3.1,
+    range: 5.4,
     damage: 17,
     reload: 1.4,
     role: "Fast raiding armor",
@@ -96,7 +96,7 @@ const TYPES = {
     trainTime: 13,
     armor: true,
     speed: 0.66,
-    range: 3.6,
+    range: 7,
     damage: 55,
     reload: 2.45,
     role: "Heavy assault armor",
@@ -109,7 +109,7 @@ const TYPES = {
     hp: 280,
     trainTime: 8,
     speed: 0.95,
-    range: 3.5,
+    range: 6.3,
     damage: 32,
     reload: 1.9,
   },
@@ -650,8 +650,7 @@ class Battle {
         } else if (!u.hold || u.cargo) this.route(u, dt);
         continue;
       }
-      const isAlly = u.team === "ally",
-        stats = TYPES[u.type],
+      const stats = TYPES[u.type],
         range = stats.range;
       if (stats.heal) {
         if (!u.goal || u.movement === "attackMove") {
@@ -686,16 +685,12 @@ class Battle {
         continue;
       }
       let t = u.order?.hp > 0 ? u.order : null;
-      if (
-        !t &&
-        (!u.goal || u.movement === "attackMove" || u.team === "enemy")
-      ) {
+      if (!t && (!u.goal || u.movement === "attackMove")) {
         const foes = targets.filter((v) => v.team !== u.team && v.hp > 0);
         t = foes
           .filter(
             (v) =>
-              distance(v, u) <
-              range + (u.movement === "attackMove" || !isAlly ? 1.6 : 0),
+              distance(v, u) <= range + (u.movement === "attackMove" ? 1.6 : 0),
           )
           .sort((a, b) => distance(u, a) - distance(u, b))[0];
       }
