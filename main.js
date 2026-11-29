@@ -69,6 +69,12 @@ function buildTypes() {
   return types;
 }
 const orders = {
+  dispatch: {
+    name: "Hauler routes",
+    key: "L",
+    icon: "metal",
+    hint: "Manage deliveries",
+  },
   rally: {
     name: "Set rally",
     key: "P",
@@ -99,6 +105,7 @@ const orders = {
 };
 function contextTypes() {
   const o = selected[0];
+  if (sim.canRally(o) && o.type === "refinery") return ["dispatch", "rally"];
   if (sim.canRally(o)) return [...(TYPES[o.type].produces || []), "rally"];
   const units = selected.filter(
     (u) => u.team === "ally" && u.angle !== undefined,
@@ -113,6 +120,8 @@ function contextTypes() {
   ];
 }
 function locked(type) {
+  if (type === "dispatch")
+    return selected[0]?.built ? "" : "Construction in progress";
   if (type === "repair") {
     const damaged = selected.filter(
       (u) => u.angle !== undefined && !TYPES[u.type].infantry && u.hp < u.maxHp,
@@ -199,6 +208,8 @@ function drawCards(host, types) {
         (o ? ", " + o + " oil" : "") +
         (TYPES[type].role ? " · " + TYPES[type].role : "");
     }
+    if (type === "dispatch")
+      b.title = "Manage this refinery’s hauler routes (L)";
     b.dataset.hint = b.title;
     b.onclick = () => action(type);
     host.append(b);
@@ -206,6 +217,101 @@ function drawCards(host, types) {
   for (const cv of host.querySelectorAll("canvas"))
     thumbnail(cv, cv.closest("button").dataset.type);
 }
+let routeSignature = "";
+function showRoutes(open) {
+  if (open) {
+    showBuild(false);
+    showQueue(false);
+    cancelMode();
+  }
+  $("routePanel").hidden = !open;
+  routeSignature = "";
+  if (open) updateRoutes();
+}
+function updateRoutes() {
+  if ($("routePanel").hidden) return;
+  const refinery = selected[0];
+  if (
+    refinery?.type !== "refinery" ||
+    !refinery.built ||
+    !sim.facilities.includes(refinery)
+  ) {
+    showRoutes(false);
+    return;
+  }
+  const trucks = sim.units.filter(
+    (u) => u.type === "truck" && u.depot === refinery,
+  );
+  const friendly = sim.sites.filter((s) => s.team === "ally"),
+    sites = friendly.filter((s) => s.built);
+  const label = (site) =>
+    TYPES[site.type].name +
+    " " +
+    (1 + friendly.filter((s) => s.type === site.type).indexOf(site));
+  $("siteReserves").textContent = sites.length
+    ? sites
+        .map((s) => label(s) + " · " + Math.floor(s.reserve) + "/" + s.capacity)
+        .join("   /   ")
+    : "Build an extractor to collect resources.";
+  const host = $("truckRoutes");
+  const signature = [
+    refinery.id,
+    sites.map((s) => s.id).join(","),
+    trucks.map((t) => t.id).join(","),
+  ].join("/");
+  if (signature !== routeSignature) {
+    routeSignature = signature;
+    host.replaceChildren();
+    for (const t of trucks) {
+      const row = document.createElement("div");
+      row.className = "truck-route";
+      const name = document.createElement("label"),
+        select = document.createElement("select"),
+        detail = document.createElement("small");
+      name.textContent = "Hauler " + t.id;
+      select.id = "route-" + t.id;
+      name.htmlFor = select.id;
+      select.add(new Option("Automatic", "auto"));
+      for (const site of sites)
+        select.add(new Option(label(site), String(site.id)));
+      select.onchange = () => {
+        const site =
+          select.value === "auto"
+            ? null
+            : sim.sites.find((s) => s.id === Number(select.value));
+        if (sim.assign(t, site))
+          notify(
+            "Hauler " +
+              t.id +
+              " · " +
+              (site ? label(site) : "Automatic collection"),
+          );
+        updateRoutes();
+      };
+      row.append(name, select, detail);
+      host.append(row);
+    }
+    if (!trucks.length) host.textContent = "No haulers currently deliver here.";
+  }
+  for (const [i, t] of trucks.entries()) {
+    const row = host.children[i],
+      select = row.querySelector("select");
+    const choice = t.manual && t.job ? String(t.job.id) : "auto";
+    if (select.value !== choice) select.value = choice;
+    row.querySelector("small").textContent = t.service
+      ? t.serviceStatus
+      : t.stopped
+        ? "Holding position"
+        : t.cargo
+          ? "Delivering " + t.cargo + " " + t.cargoType
+          : t.job?.loader === t.id
+            ? "Loading " + t.job.type
+            : t.job
+              ? "Collecting from " + label(t.job)
+              : "Awaiting collection";
+  }
+}
+$("closeRoutes").onclick = () => showRoutes(false);
 let queueSignature = "",
   queueJobs = [];
 function showQueue(open) {
@@ -325,6 +431,7 @@ function showBuild(open) {
   $("openBuild").setAttribute("aria-expanded", String(open));
   if (open) {
     showQueue(false);
+    showRoutes(false);
     cancelMode();
     drawCards($("buildCards"), buildTypes());
     ui();
@@ -355,6 +462,10 @@ function action(type) {
   const reason = locked(type);
   if (reason) {
     notify(reason);
+    return;
+  }
+  if (type === "dispatch") {
+    showRoutes($("routePanel").hidden);
     return;
   }
   if (type === "halt") {
@@ -485,6 +596,7 @@ groupButtons.forEach((button, slot) => {
   };
 });
 function choose(arr) {
+  showRoutes(false);
   showQueue(false);
   selected = arr;
   artKey = "";
@@ -606,6 +718,7 @@ function ui() {
       " tiles";
   $("detail").textContent = detail;
   updateQueue();
+  updateRoutes();
   updateGroups();
   const k =
     (o?.type || "") +
@@ -1324,7 +1437,7 @@ function manual() {
   stop();
   dialog(
     "Field manual",
-    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Open <b>Queue</b> to cancel an individual order. Waiting units refund their full price. An active order refunds the unbuilt portion. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter. On <b>Tidewater</b>, construct a shipyard on your marked berth to launch patrol boats for coastal combat and air defense. Choose a map and enemy pressure from the operation selector at the top left. Click an attack alert to center the camera on the threatened site.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Save a selection with Ctrl+1–4 or an empty group button. Click the group or press its number on the field to recall it. Alt+number recalls from production menus. Double recall centers the camera. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Shift-right-click adds waypoints. <b>Patrol (T)</b> repeats a route from the current position to the point you choose. <b>Stop (X)</b> clears orders and holds position. Specialists favor their counters when firing automatically. Right-click an enemy to focus fire. The northern barracks can train a specialist when it sees armor, aircraft, or a group of infantry near its HQ. Select a damaged vehicle and use <b>Repair (V)</b> or right-click its factory, helipad, or shipyard. One bay at each building restores up to 8 HP per metal every half second. Tanks can fire across their tracks. Flashes and rocket trails show shot direction. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Click or drag the tactical map to pan. Right-click it to move units or set a rally. Move, Attack Move and Patrol accept map destinations. Arrow keys, middle-drag, and touch drag also pan. Scroll to zoom at the pointer. H centers HQ and Space pauses. Save a checkpoint in the pause menu. Continue it from the pause or operation menu on the same device.</li></ul>",
+    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Select a refinery and open <b>Hauler routes (L)</b> to view its deliveries and assign trucks to an extractor or automatic collection. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Open <b>Queue</b> to cancel an individual order. Waiting units refund their full price. An active order refunds the unbuilt portion. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter. On <b>Tidewater</b>, construct a shipyard on your marked berth to launch patrol boats for coastal combat and air defense. Choose a map and enemy pressure from the operation selector at the top left. Click an attack alert to center the camera on the threatened site.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Save a selection with Ctrl+1–4 or an empty group button. Click the group or press its number on the field to recall it. Alt+number recalls from production menus. Double recall centers the camera. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Shift-right-click adds waypoints. <b>Patrol (T)</b> repeats a route from the current position to the point you choose. <b>Stop (X)</b> clears orders and holds position. Specialists favor their counters when firing automatically. Right-click an enemy to focus fire. The northern barracks can train a specialist when it sees armor, aircraft, or a group of infantry near its HQ. Select a damaged vehicle and use <b>Repair (V)</b> or right-click its factory, helipad, or shipyard. One bay at each building restores up to 8 HP per metal every half second. Tanks can fire across their tracks. Flashes and rocket trails show shot direction. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Click or drag the tactical map to pan. Right-click it to move units or set a rally. Move, Attack Move and Patrol accept map destinations. Arrow keys, middle-drag, and touch drag also pan. Scroll to zoom at the pointer. H centers HQ and Space pauses. Save a checkpoint in the pause menu. Continue it from the pause or operation menu on the same device.</li></ul>",
     [["Return to field", resume]],
   );
 }
@@ -1341,6 +1454,7 @@ $("dialog").oncancel = (e) => {
   closeDialog();
 };
 addEventListener("keydown", (e) => {
+  if (e.target instanceof HTMLSelectElement) return;
   const k = e.key.toLowerCase();
   if ($("dialog").open) {
     if (k === " " && e.target.tagName !== "BUTTON" && !sim.end) {
@@ -1378,6 +1492,7 @@ addEventListener("keydown", (e) => {
     cancelMode();
     showBuild(false);
     showQueue(false);
+    showRoutes(false);
   }
   if (k === "b") showBuild($("buildMenu").hidden);
   if (k === " ") pauseMenu();

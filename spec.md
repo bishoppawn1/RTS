@@ -59,7 +59,7 @@ Attacking trucks, extractors, refineries, or producers interrupts the enemy’s 
 
 Each extractor holds up to 160 units. One truck loads at a time. A hauler takes up to 35 units after a 1.7-second loading interval and drives to its refinery. Resources enter the player’s stockpile on delivery.
 
-Haulers automatically choose an operating extractor. To dedicate a truck to metal or oil, select it and right-click the mine or well, or use **Assign route**. A loaded truck delivers its existing cargo before starting a newly assigned route.
+Select a completed refinery and open **Hauler routes (L)** to see reserves, each assigned truck’s current load, and its destination. Choose a specific operating extractor or return a truck to automatic collection. Haulers automatically choose an operating extractor, giving preference to stored resources and accounting for other haulers already waiting. To dedicate a truck to metal or oil, select it and right-click the mine or well, or use **Assign route**. A loaded truck delivers its existing cargo before starting a newly assigned route.
 
 ## Repairs
 

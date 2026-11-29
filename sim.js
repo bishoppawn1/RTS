@@ -756,16 +756,21 @@ class Battle {
     return step === d && (!routed || u.path.length === 1);
   }
   assign(truck, site) {
-    if (!this.sites.includes(site) || !site.built || truck.team !== site.team)
-      return;
+    if (truck?.type !== "truck" || truck.hp <= 0) return false;
+    if (
+      site !== null &&
+      (!this.sites.includes(site) || !site.built || truck.team !== site.team)
+    )
+      return false;
     if (truck.job?.loader === truck.id) truck.job.loader = null;
     this.leaveService(truck);
     this.clearRoute(truck);
     truck.hold = false;
     truck.job = site;
-    truck.manual = true;
+    truck.manual = site !== null;
     truck.progress = 0;
     truck.goal = null;
+    return true;
   }
   route(u, dt) {
     if (!u.depot?.built || u.depot.hp <= 0)
@@ -787,13 +792,25 @@ class Battle {
       return;
     }
     if (!u.job) {
-      const score = (s) =>
-        s.reserve -
-        30 *
-          this.units.filter((t) => t !== u && t.job === s && !t.cargo).length;
-      u.job = this.sites
-        .filter((s) => s.team === u.team && s.built && s.hp > 0)
-        .sort((a, b) => score(b) - score(a))[0];
+      const waiting = new Map();
+      for (const other of this.units)
+        if (
+          other !== u &&
+          other.job &&
+          !other.cargo &&
+          !other.stopped &&
+          !other.service
+        )
+          waiting.set(other.job, 1 + (waiting.get(other.job) || 0));
+      let best = -Infinity;
+      for (const site of this.sites) {
+        if (site.team !== u.team || !site.built || site.hp <= 0) continue;
+        const score = site.reserve - 30 * (waiting.get(site) || 0);
+        if (score > best) {
+          best = score;
+          u.job = site;
+        }
+      }
     }
     const s = u.job;
     if (!s) return;

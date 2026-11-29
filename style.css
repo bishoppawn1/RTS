@@ -974,7 +974,8 @@ dialog ul {
   background: #52664a;
   color: #edf4dc;
 }
-#queuePanel {
+#queuePanel,
+#routePanel {
   position: absolute;
   right: 14px;
   bottom: 56px;
@@ -988,11 +989,13 @@ dialog ul {
   background: #263027;
   box-shadow: 0 5px 18px #12201455;
 }
-#queuePanel .panel-head {
+#queuePanel .panel-head,
+#routePanel .panel-head {
   flex-shrink: 0;
   text-transform: uppercase;
 }
-#closeQueue {
+#closeQueue,
+#closeRoutes {
   padding: 5px;
 }
 #queueRows {
@@ -1244,4 +1247,36 @@ dialog ul {
 }
 .results thead {
   color: #c7dfb7;
+}
+
+.route-body {
+  overflow: auto;
+  padding: 0 12px 10px;
+}
+#siteReserves,
+.truck-route small {
+  font: 11px/1.5 var(--mono);
+  color: #cad4b9;
+}
+.truck-route {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 8px;
+  align-items: center;
+  padding: 8px 0;
+  border-top: 1px solid #495647;
+}
+.truck-route label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.truck-route select {
+  color: var(--text);
+  background: #354436;
+  border: 1px solid #738269;
+  border-radius: 3px;
+  padding: 4px 5px;
+}
+.truck-route small {
+  grid-column: 1/-1;
 }

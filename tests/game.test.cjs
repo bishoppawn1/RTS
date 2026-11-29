@@ -1028,3 +1028,35 @@ test("the northern barracks pays for a local counter and can hold it for defense
     assert(b.units.some((u) => u.raiding));
   }
 });
+
+test("refinery dispatch can release a dedicated hauler to automatic collection without losing cargo", () => {
+  const b = game();
+  b.nextDecision = 1e9;
+  const t = b.units.find((u) => u.team === "ally" && u.type === "truck");
+  const well = b.sites.find((s) => s.team === "ally" && s.type === "oil");
+  assert.equal(b.assign(t, well), false);
+  b.build(well, "oil");
+  b.updateBuildings(8);
+  t.cargo = 18;
+  t.cargoType = "metal";
+  assert(b.assign(t, well));
+  assert.equal(t.job, well);
+  const before = b.stats.ally.metalDelivered;
+  advance(b, 10);
+  assert(b.stats.ally.metalDelivered >= before + 18);
+  assert(b.assign(t, null));
+  assert.equal(t.manual, false);
+  assert.equal(t.job, null);
+  b.sites[0].reserve = 0;
+  well.reserve = 100;
+  t.cargo = 0;
+  b.route(t, 0.05);
+  assert.equal(t.job, well);
+  assert.equal(
+    b.assign(
+      t,
+      b.sites.find((s) => s.team === "enemy"),
+    ),
+    false,
+  );
+});
