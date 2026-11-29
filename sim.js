@@ -459,8 +459,39 @@ class Battle {
       building.rally ||
       (building.team === "ally" ? this.hq : this.enemy).rally ||
       null;
+    unit.sourceId = building.id;
+    if (type !== "truck") unit.goal = this.rallySlot(unit, unit.goal);
     if (type === "truck" && building.type === "refinery") unit.depot = building;
     return unit;
+  }
+  rallySlot(unit, rally) {
+    const center = rally || unit;
+    const spacing = TYPES[unit.type].infantry ? 0.65 : 1.22;
+    const peers = this.units.filter(
+      (u) => u !== unit && u.sourceId === unit.sourceId && u.hp > 0,
+    );
+    const occupied = (point) =>
+      peers.some((u) => distance(u.goal || u, point) < spacing * 0.85);
+    if (!occupied(center)) return rally;
+    for (let ring = 1; ring <= 4; ring++) {
+      for (let slot = 0; slot < 8 * ring; slot++) {
+        const angle = (slot * Math.PI) / (4 * ring);
+        const p = {
+          x: center.x + spacing * ring * Math.cos(angle),
+          y: center.y + spacing * ring * Math.sin(angle),
+        };
+        if (p.x < -18 || p.x > 18 || p.y < -19 || p.y > 18 || occupied(p))
+          continue;
+        if (
+          this.nav &&
+          !TYPES[unit.type].altitude &&
+          !this.nav.gridFor(unit)[this.nav.cell(p)]
+        )
+          continue;
+        return p;
+      }
+    }
+    return rally;
   }
   productionBlock(buildings, type, team = "ally") {
     if (this.end || !buildings.length) return "No available producer";
@@ -539,7 +570,7 @@ class Battle {
     if (unit.service === station) return true;
     this.leaveService(unit);
     if (unit.job?.loader === unit.id) unit.job.loader = null;
-    unit.goal = unit.order = null;
+    this.clearRoute(unit);
     unit.progress = 0;
     unit.service = station;
     unit.serviceClock = 0;
@@ -673,6 +704,7 @@ class Battle {
       return;
     if (truck.job?.loader === truck.id) truck.job.loader = null;
     this.leaveService(truck);
+    this.clearRoute(truck);
     truck.hold = false;
     truck.job = site;
     truck.manual = true;
@@ -734,9 +766,42 @@ class Battle {
       u.progress = 0;
     }
   }
-  command(units, p, target, kind = "context") {
-    units.forEach((u, i) => {
+  clearRoute(unit) {
+    unit.waypoints = [];
+    unit.patrol = null;
+    unit.goal = unit.order = null;
+    unit.movement = null;
+    unit.stopped = false;
+  }
+  stopUnits(units) {
+    for (const u of units) {
       this.leaveService(u);
+      this.clearRoute(u);
+      if (u.job?.loader === u.id) u.job.loader = null;
+      u.job = null;
+      u.progress = 0;
+      u.hold = u.type === "truck";
+      u.stopped = true;
+    }
+  }
+  startLeg(unit, leg) {
+    unit.goal = leg.goal;
+    unit.order =
+      leg.target?.hp > 0 &&
+      (leg.target.angle !== undefined ||
+        leg.target.built ||
+        leg.target.remaining ||
+        leg.target === this.hq ||
+        leg.target === this.enemy)
+        ? leg.target
+        : null;
+    unit.movement = leg.movement;
+  }
+  command(units, p, target, kind = "context", append = false) {
+    const columns = Math.ceil(Math.sqrt(units.length));
+    const rows = Math.ceil(units.length / columns);
+    const spacing = units.some((u) => !TYPES[u.type].infantry) ? 1.28 : 0.62;
+    units.forEach((u, i) => {
       if (
         kind === "context" &&
         u.type === "truck" &&
@@ -747,30 +812,53 @@ class Battle {
         this.assign(u, target);
         return;
       }
-      if (u.job?.loader === u.id) u.job.loader = null;
-      u.job = null;
-      u.manual = false;
-      u.progress = 0;
-      u.hold = u.type === "truck";
-      u.order =
-        kind === "context" &&
-        target &&
-        target.team !== u.team &&
-        (target.angle !== undefined ||
-          target.built ||
-          target.remaining ||
-          target === this.enemy ||
-          target === this.hq) &&
-        canEngage(u, target)
-          ? target
-          : null;
-      u.movement =
-        kind === "attackMove" && u.type !== "truck" ? "attackMove" : "move";
-      u.goal = {
-        x: bound(p.x + (i % 3) * 0.55, -18, 18),
-        y: bound(p.y + Math.floor(i / 3) * 0.55, -19, 18),
+      const row = Math.floor(i / columns),
+        rowSize = Math.min(columns, units.length - row * columns);
+      let goal = {
+        x: bound(p.x + ((i % columns) - (rowSize - 1) / 2) * spacing, -18, 18),
+        y: bound(p.y + (row - (rows - 1) / 2) * spacing, -19, 18),
       };
+      if (this.nav && !TYPES[u.type].altitude)
+        goal = this.nav.snap(goal, this.nav.gridFor(u));
+      const leg = {
+        goal,
+        target:
+          kind === "context" &&
+          target &&
+          target.team !== u.team &&
+          canEngage(u, target)
+            ? target
+            : null,
+        movement:
+          u.type !== "truck" && (kind === "attackMove" || kind === "patrol")
+            ? "attackMove"
+            : "move",
+      };
+      if (
+        append &&
+        kind !== "patrol" &&
+        (u.goal || u.waypoints?.length || u.order?.hp > 0) &&
+        !u.service
+      ) {
+        u.patrol = null;
+        (u.waypoints ||= []).push(leg);
+        return;
+      }
+      this.stopUnits([u]);
+      u.stopped = false;
+      if (kind === "patrol" && u.type !== "truck")
+        u.patrol = { from: { x: u.x, y: u.y }, to: goal };
+      this.startLeg(u, leg);
     });
+  }
+  advanceRoute(unit) {
+    if (unit.goal || unit.order?.hp > 0) return;
+    if (unit.waypoints?.length) this.startLeg(unit, unit.waypoints.shift());
+    else if (unit.patrol) {
+      const route = unit.patrol;
+      route.returning = !route.returning;
+      unit.goal = route.returning ? route.from : route.to;
+    }
   }
   enemyConstruction(type) {
     if (!this.canBuy(type, "enemy")) return;
@@ -926,7 +1014,9 @@ class Battle {
         if (u.service.hp > 0) this.updateService(u, dt);
         continue;
       }
+      this.advanceRoute(u);
       if (u.type === "truck") {
+        if (u.stopped) continue;
         if (u.goal) {
           if (this.move(u, u.goal, dt, 1.25)) u.goal = null;
         } else if (!u.hold || u.cargo) this.route(u, dt);
@@ -970,7 +1060,8 @@ class Battle {
       }
       let t = u.order?.hp > 0 ? u.order : null;
       if (!t && (!u.goal || u.movement === "attackMove")) {
-        let nearest = (range + (u.movement === "attackMove" ? 1.6 : 0)) ** 2;
+        let nearest =
+          (range + (u.goal && u.movement === "attackMove" ? 1.6 : 0)) ** 2;
         for (const foe of targets[u.team === "ally" ? "enemy" : "ally"]) {
           if (foe.hp <= 0 || !canEngage(u, foe)) continue;
           const d = (u.x - foe.x) ** 2 + (u.y - foe.y) ** 2;

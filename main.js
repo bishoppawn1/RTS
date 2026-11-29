@@ -20,6 +20,9 @@ const paths = {
   commands: '<path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
   keyboard:
     '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h1m3 0h1m3 0h1m3 0h1m-12 5h12"/>',
+  patrol:
+    '<path d="M4 10a7 7 0 0 1 13-4l2 3m0-5v5h-5M20 14a7 7 0 0 1-13 4l-2-3m0 5v-5h5"/>',
+  halt: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
   repair:
     '<path d="m4 19 6-6m4-2 5-5m-6 6a5 5 0 0 1 5-7l-3 3 1 2 2 1 3-3a5 5 0 0 1-7 6l-6 6a2 2 0 0 1-3-3l6-6"/>',
   close: '<path d="m5 5 14 14M19 5 5 19"/>',
@@ -78,6 +81,8 @@ const orders = {
     icon: "focus",
     hint: "Engage on route",
   },
+  patrol: { name: "Patrol", key: "T", icon: "patrol", hint: "Guard a route" },
+  halt: { name: "Stop", key: "X", icon: "halt", hint: "Hold position" },
   repair: {
     name: "Repair",
     key: "V",
@@ -100,9 +105,10 @@ function contextTypes() {
   if (!units.length) return [];
   return [
     "move",
-    ...(units.some((u) => u.type !== "truck") ? ["attackMove"] : []),
+    ...(units.some((u) => u.type !== "truck") ? ["attackMove", "patrol"] : []),
     ...(units.some((u) => u.type === "truck") ? ["haul"] : []),
     ...(units.some((u) => !TYPES[u.type].infantry) ? ["repair"] : []),
+    "halt",
   ];
 }
 function locked(type) {
@@ -162,9 +168,11 @@ function drawCards(host, types) {
         order.hint +
         "</div>";
       b.title =
-        type === "repair"
-          ? "Repair (V) · 1 metal per 8 HP at a compatible producer"
-          : order.name + " (" + order.key + "), then click the battlefield";
+        type === "halt"
+          ? "Stop (X) · Hold here and clear orders"
+          : type === "repair"
+            ? "Repair (V) · 1 metal per 8 HP at a compatible producer"
+            : order.name + " (" + order.key + "), then click the battlefield";
     } else {
       const count = TYPES[type].trainTime ? selected.length : 1;
       const [m, o] = TYPES[type].cost.map((cost) => cost * count);
@@ -348,7 +356,15 @@ function action(type) {
     notify(reason);
     return;
   }
+  if (type === "halt") {
+    sim.stopUnits(selected);
+    cancelMode();
+    notify("Holding position");
+    ui();
+    return;
+  }
   if (type === "repair") {
+    cancelMode();
     repairSelection(selected);
     return;
   }
@@ -358,11 +374,13 @@ function action(type) {
     $("placement").textContent =
       type === "rally"
         ? "Select a rally point"
-        : type === "haul"
-          ? "Select an operating mine or oil well"
-          : "Select " +
-            (type === "attackMove" ? "an attack-move" : "a move") +
-            " destination";
+        : type === "patrol"
+          ? "Select the far end of the patrol route"
+          : type === "haul"
+            ? "Select an operating mine or oil well"
+            : "Select " +
+              (type === "attackMove" ? "an attack-move" : "a move") +
+              " destination";
   } else if (TYPES[type].buildTime) {
     const dims = TYPES[type].tiles;
     if (dims) {
@@ -501,6 +519,8 @@ function ui() {
       (o.loader ? "Loading" : "Extracting");
   else if (o?.built === false)
     detail = "Build a " + TYPES[o.type].name.toLowerCase() + " here";
+  else if (o?.patrol) detail = "Patrolling";
+  else if (o?.stopped) detail = "Holding position";
   else if (o?.service)
     detail = o.serviceStatus + " · " + TYPES[o.service.type].name;
   else if (o?.type === "truck")
@@ -522,6 +542,8 @@ function ui() {
               ? "Attack moving"
               : "Moving"
           : TYPES[o.type].role || "Standing by";
+  if (selected.length === 1 && o?.waypoints?.length)
+    detail += " · " + o.waypoints.length + " queued";
   if (selected.length === 1 && TYPES[o?.type]?.range)
     detail +=
       " · " +
@@ -687,7 +709,7 @@ function repairSelection(units, station) {
   }
   return sent.length;
 }
-function order(p, obj, kind = "context") {
+function order(p, obj, kind = "context", append = false) {
   if (paused || sim.end) return;
   if (
     selected.length &&
@@ -717,26 +739,33 @@ function order(p, obj, kind = "context") {
   if (kind === "context" && obj?.team === "enemy" && TYPES[obj.type].altitude) {
     units = units.filter((u) => canEngage(u, obj));
     if (!units.length) {
-      notify("Select infantry with weapons or a helicopter to engage aircraft");
+      notify(
+        "Select armed infantry, a helicopter, or a patrol boat for air defense",
+      );
       return;
     }
   }
   let dest =
     kind === "context" && obj?.team === "enemy" ? obj : field.inverse(p.x, p.y);
   if (kind === "haul") units = units.filter((u) => u.type === "truck");
-  sim.command(units, dest, obj, kind === "haul" ? "context" : kind);
+  if (kind === "patrol") units = units.filter((u) => u.type !== "truck");
+  sim.command(units, dest, obj, kind === "haul" ? "context" : kind, append);
   point = { ...dest, until: performance.now() + 700 };
   notify(
-    kind === "attackMove"
-      ? "Attack Move order received"
-      : (kind === "context" || kind === "haul") &&
-          sim.sites.includes(obj) &&
-          obj.built &&
-          units.every((u) => u.type === "truck")
-        ? "Hauling route assigned"
-        : kind === "context" && obj?.team === "enemy"
-          ? "Attack order received"
-          : "Move order received",
+    kind === "patrol"
+      ? "Patrol route set"
+      : append
+        ? "Waypoint ordered"
+        : kind === "attackMove"
+          ? "Attack Move order received"
+          : (kind === "context" || kind === "haul") &&
+              sim.sites.includes(obj) &&
+              obj.built &&
+              units.every((u) => u.type === "truck")
+            ? "Hauling route assigned"
+            : kind === "context" && obj?.team === "enemy"
+              ? "Attack order received"
+              : "Move order received",
   );
 }
 function click(p, e) {
@@ -754,7 +783,7 @@ function click(p, e) {
         notify("Select an operating mine or oil well");
         return;
       }
-      order(p, o, mode);
+      order(p, o, mode, e.shiftKey);
       cancelMode();
     } else {
       const onGrid = TYPES[mode].tiles;
@@ -814,7 +843,7 @@ function click(p, e) {
           o.built &&
           selected.some((u) => u.type === "truck"))))
   ) {
-    order(p, o);
+    order(p, o, "context", e.shiftKey);
     return;
   }
   if (o) {
@@ -1050,7 +1079,7 @@ function manual() {
   stop();
   dialog(
     "Field manual",
-    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Open <b>Queue</b> to cancel an individual order. Waiting units refund their full price. An active order refunds the unbuilt portion. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter. On <b>Tidewater</b>, construct a shipyard on your marked berth to launch patrol boats for coastal combat and air defense. Choose a map from the operation name at the top left.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Right-click an enemy to focus fire. Select a damaged vehicle and use <b>Repair (V)</b> or right-click its factory, helipad, or shipyard. One bay at each building restores up to 8 HP per metal every half second. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses.</li></ul>",
+    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Open <b>Queue</b> to cancel an individual order. Waiting units refund their full price. An active order refunds the unbuilt portion. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter. On <b>Tidewater</b>, construct a shipyard on your marked berth to launch patrol boats for coastal combat and air defense. Choose a map from the operation name at the top left.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Shift-right-click adds waypoints. <b>Patrol (T)</b> repeats a route from the current position to the point you choose. <b>Stop (X)</b> clears orders and holds position. Right-click an enemy to focus fire. Select a damaged vehicle and use <b>Repair (V)</b> or right-click its factory, helipad, or shipyard. One bay at each building restores up to 8 HP per metal every half second. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses.</li></ul>",
     [["Return to field", resume]],
   );
 }

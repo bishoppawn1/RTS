@@ -688,3 +688,60 @@ test("air, sea, and cargo repairs use compatible stations, preserve loads and re
   advance(b, 3);
   assert.equal(boat.hp, boat.maxHp);
 });
+
+test("orders follow waypoints in sequence, patrol both legs, and stop immediately", () => {
+  const b = new Battle();
+  b.nextDecision = Infinity;
+  b.units = [];
+  const u = b.spawn("lightTank", { x: 6, y: 8 });
+  b.command([u], { x: 9, y: 8 }, null, "move");
+  b.command([u], { x: 9, y: 11 }, null, "attackMove", true);
+  assert.equal(u.waypoints.length, 1);
+  advance(b, 1);
+  assert(u.x > 7 && u.y === 8);
+  advance(b, 4);
+  assert.equal(u.goal, null);
+  assert(Math.abs(u.x - 9) < 0.05 && Math.abs(u.y - 11) < 0.05);
+  b.command([u], { x: 12, y: 11 }, null, "patrol");
+  advance(b, 2.4);
+  assert(u.patrol.returning);
+  assert(u.x < 12 && u.x > 10);
+  advance(b, 2.4);
+  assert(!u.patrol.returning && u.x > 9);
+  b.stopUnits([u]);
+  const x = u.x;
+  advance(b, 3);
+  assert.equal(u.x, x);
+  assert.equal(u.goal, null);
+  assert.equal(u.patrol, null);
+  const truck = b.spawn("truck", { x: 3, y: 4 });
+  truck.cargo = 20;
+  truck.cargoType = "oil";
+  b.stopUnits([truck]);
+  advance(b, 2);
+  assert.equal(truck.x, 3);
+  assert.equal(truck.cargo, 20);
+  b.assign(truck, b.sites[0]);
+  advance(b, 1);
+  assert.notEqual(truck.x, 3);
+});
+test("group orders center their formation and a producer keeps reinforcements individually selectable", () => {
+  const b = new Battle();
+  b.nextDecision = Infinity;
+  b.units = [];
+  const squad = Array.from({ length: 5 }, (_, i) =>
+    b.spawn("lightTank", { x: 6 + i * 0.2, y: 8 }),
+  );
+  b.command(squad, { x: 10, y: 9 }, null, "move");
+  const mean = squad.reduce((sum, u) => sum + u.goal.x, 0) / squad.length;
+  assert(Math.abs(mean - 10) < 0.001);
+  for (const [i, a] of squad.entries())
+    for (const c of squad.slice(i + 1))
+      assert(Math.hypot(a.goal.x - c.goal.x, a.goal.y - c.goal.y) > 1);
+  const f = b.make("factory", { x: 0, y: 0 });
+  const reinforcements = Array.from({ length: 5 }, () => b.deploy(f, "tank"));
+  advance(b, 4);
+  for (const [i, a] of reinforcements.entries())
+    for (const c of reinforcements.slice(i + 1))
+      assert(Math.hypot(a.x - c.x, a.y - c.y) > 0.85);
+});

@@ -418,6 +418,41 @@ class Field {
       p.line([a * w, b * d, 0.02], [a * w, b * (d - 0.22), 0.02], col, 0.055);
     }
   }
+  drawRoute(p, unit) {
+    if (
+      unit.team !== "ally" ||
+      !unit.goal ||
+      unit.order ||
+      (!unit.patrol && !unit.waypoints?.length)
+    )
+      return;
+    const points = unit.patrol
+      ? [unit.patrol.from, unit.patrol.to]
+      : [unit, unit.goal, ...unit.waypoints.map((leg) => leg.goal)];
+    const c = p.c;
+    c.save();
+    c.setLineDash([5, 5]);
+    for (let i = 1; i < points.length; i++) {
+      p.line(
+        [points[i - 1].x, points[i - 1].y, 0.03],
+        [points[i].x, points[i].y, 0.03],
+        "#dceeb5",
+        0.035,
+      );
+    }
+    c.setLineDash([]);
+    for (const end of unit.patrol ? points : points.slice(1)) {
+      const [x, y] = p.screen(end.x, end.y);
+      c.beginPath();
+      c.ellipse(x, y, 6, 3, 0, 0, Math.PI * 2);
+      c.fillStyle = "#577653";
+      c.fill();
+      c.strokeStyle = "#e4efb6";
+      c.lineWidth = 1.4;
+      c.stroke();
+    }
+    c.restore();
+  }
   rangeRing(p, unit) {
     const range = TYPES[unit.type].range;
     if (!range) return;
@@ -515,8 +550,10 @@ class Field {
     const footprint = TYPES[mode]?.buildTime
       ? this.buildGrid(p, mode, cursor)
       : null;
-    if (selected.length === 1 && !footprint && !TYPES[mode]?.buildTime)
+    if (selected.length === 1 && !TYPES[mode]?.buildTime) {
       this.rangeRing(p, selected[0]);
+      this.drawRoute(p, selected[0]);
+    }
     const objects = [
       ...this.map.things,
       ...this.sim.structures,
