@@ -428,6 +428,65 @@ function action(type) {
   canvas.style.cursor = "crosshair";
   ui();
 }
+const groupButtons = [...$("groups").querySelectorAll("button")];
+let lastGroup = null;
+function assignGroup(slot) {
+  notify(
+    sim.saveGroup(slot, selected)
+      ? "Group " + (slot + 1) + " assigned"
+      : "Select friendly units or matching producers",
+  );
+  updateGroups();
+}
+function recallGroup(slot) {
+  const members = sim.groupMembers(slot);
+  if (!members.length) return false;
+  const now = performance.now();
+  if (lastGroup?.slot === slot && now - lastGroup.at < 480) {
+    const center = members.reduce(
+      (p, u) => ({
+        x: p.x + u.x / members.length,
+        y: p.y + u.y / members.length,
+      }),
+      { x: 0, y: 0 },
+    );
+    field.center(center);
+  }
+  choose(members);
+  lastGroup = { slot, at: now };
+  return true;
+}
+function updateGroups() {
+  groupButtons.forEach((button, slot) => {
+    const members = sim.groupMembers(slot);
+    const active =
+      members.length > 0 &&
+      members.length === selected.length &&
+      members.every((u) => selected.includes(u));
+    button.classList.toggle("occupied", !!members.length);
+    button.setAttribute("aria-pressed", String(active));
+    button.setAttribute(
+      "aria-label",
+      members.length
+        ? "Recall group " +
+            (slot + 1) +
+            ", " +
+            members.length +
+            " members"
+        : "Assign selection to group " + (slot + 1),
+    );
+    button.title = members.length
+      ? "Recall group " +
+        (slot + 1) +
+        " · double-click to center · Shift-click to replace"
+      : "Save current selection in group " + (slot + 1);
+  });
+}
+groupButtons.forEach((button, slot) => {
+  button.onclick = (e) => {
+    if (e.shiftKey || !recallGroup(slot)) assignGroup(slot);
+  };
+});
 function choose(arr) {
   showQueue(false);
   selected = arr;
@@ -553,6 +612,7 @@ function ui() {
       " tiles";
   $("detail").textContent = detail;
   updateQueue();
+  updateGroups();
   const k =
     (o?.type || "") +
     o?.built +
@@ -1063,7 +1123,7 @@ function startOperation(id) {
   ended = false;
   cancelMode();
   showBuild(false);
-  lastPick = null;
+  lastPick = lastGroup = null;
   choose([sim.hq]);
   resume();
   notify(sim.operation.name + " underway");
@@ -1079,7 +1139,7 @@ function manual() {
   stop();
   dialog(
     "Field manual",
-    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Open <b>Queue</b> to cancel an individual order. Waiting units refund their full price. An active order refunds the unbuilt portion. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter. On <b>Tidewater</b>, construct a shipyard on your marked berth to launch patrol boats for coastal combat and air defense. Choose a map from the operation name at the top left.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Shift-right-click adds waypoints. <b>Patrol (T)</b> repeats a route from the current position to the point you choose. <b>Stop (X)</b> clears orders and holds position. Right-click an enemy to focus fire. Select a damaged vehicle and use <b>Repair (V)</b> or right-click its factory, helipad, or shipyard. One bay at each building restores up to 8 HP per metal every half second. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses.</li></ul>",
+    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Open <b>Queue</b> to cancel an individual order. Waiting units refund their full price. An active order refunds the unbuilt portion. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter. On <b>Tidewater</b>, construct a shipyard on your marked berth to launch patrol boats for coastal combat and air defense. Choose a map from the operation name at the top left.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Save a selection with Ctrl+1–4 or an empty group button. Click the group or press its number on the field to recall it. Alt+number recalls from production menus. Double recall centers the camera. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Shift-right-click adds waypoints. <b>Patrol (T)</b> repeats a route from the current position to the point you choose. <b>Stop (X)</b> clears orders and holds position. Right-click an enemy to focus fire. Select a damaged vehicle and use <b>Repair (V)</b> or right-click its factory, helipad, or shipyard. One bay at each building restores up to 8 HP per metal every half second. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses.</li></ul>",
     [["Return to field", resume]],
   );
 }
@@ -1099,6 +1159,26 @@ addEventListener("keydown", (e) => {
       resume();
     }
     return;
+  }
+  const number = /^Digit([1-4])$/.exec(e.code);
+  if (number && !e.metaKey) {
+    const slot = +number[1] - 1;
+    const fieldShortcut =
+      $("buildMenu").hidden &&
+      !(selected[0] && TYPES[selected[0].type].produces);
+    if (
+      e.ctrlKey ||
+      e.altKey ||
+      (fieldShortcut && sim.groupMembers(slot).length)
+    ) {
+      e.preventDefault();
+      if (!e.repeat) {
+        if (e.ctrlKey) assignGroup(slot);
+        else if (!recallGroup(slot))
+          notify("Group " + (slot + 1) + " is empty");
+      }
+      return;
+    }
   }
   if (k === " " && e.target.tagName === "BUTTON") return;
   if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k))

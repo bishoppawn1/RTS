@@ -213,6 +213,7 @@ class Battle {
     this.operation = OPERATIONS[this.operationId];
     this.id = 0;
     this.orderId = 0;
+    this.groups = [[], [], [], []];
     this.time = 0;
     this.metal = 420;
     this.oil = 0;
@@ -428,6 +429,29 @@ class Battle {
     return this.units.filter(
       (u) => u.team === "ally" && u.hp > 0 && distance(u, o) <= 5,
     );
+  }
+  groupMembers(slot) {
+    return this.groups[slot].filter(
+      (o) =>
+        o.team === "ally" &&
+        o.hp > 0 &&
+        (this.units.includes(o) || (o.built && this.facilities.includes(o))),
+    );
+  }
+  saveGroup(slot, members) {
+    if (!this.groups[slot] || !members.length) return false;
+    const valid = members.every((o) => o.team === "ally" && o.hp > 0);
+    const mobile = members.every((o) => this.units.includes(o));
+    const producers = members.every(
+      (o) =>
+        o.built &&
+        o.type === members[0].type &&
+        TYPES[o.type].produces &&
+        this.facilities.includes(o),
+    );
+    if (!valid || (!mobile && !producers)) return false;
+    this.groups[slot] = [...new Set(members)];
+    return true;
   }
   canRally(o) {
     return (

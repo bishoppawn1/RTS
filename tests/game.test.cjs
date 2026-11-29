@@ -745,3 +745,25 @@ test("group orders center their formation and a producer keeps reinforcements in
     for (const c of reinforcements.slice(i + 1))
       assert(Math.hypot(a.x - c.x, a.y - c.y) > 0.85);
 });
+
+test("saved groups retain living friendly units or matching completed producers", () => {
+  const b = game(),
+    tank = b.units.find((u) => u.type === "tank" && u.team === "ally"),
+    truck = b.units.find((u) => u.type === "truck" && u.team === "ally");
+  assert(b.saveGroup(0, [tank, truck, truck]));
+  assert.equal(b.groupMembers(0).length, 2);
+  assert(!b.saveGroup(0, [b.enemy]));
+  assert(!b.saveGroup(0, [b.hq, tank]));
+  truck.hp = 0;
+  b.tick(0.05);
+  assert.equal(b.groupMembers(0).length, 1);
+  assert.equal(b.groupMembers(0)[0], tank);
+  const f = b.build(plot(b, "factory"), "factory");
+  assert(!b.saveGroup(1, [f]));
+  b.updateBuildings(14);
+  assert(b.saveGroup(1, [f]));
+  f.hp = 0;
+  b.removeDestroyedStructures();
+  assert.equal(b.groupMembers(1).length, 0);
+  assert.equal(new Battle().groupMembers(0).length, 0);
+});
