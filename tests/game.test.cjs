@@ -409,3 +409,65 @@ test("both armies fire to the displayed reach and hold fire just outside it", ()
     }
   }
 });
+
+test("helipads launch aircraft that fly direct routes across water and land", () => {
+  const b = game();
+  b.nextDecision = Infinity;
+  b.metal = 600;
+  b.oil = 200;
+  const pad = b.build(plot(b, "helipad"), "helipad");
+  assert(pad && !b.train(pad, "helicopter"));
+  b.updateBuildings(12);
+  const water = { x: 13, y: 0 };
+  assert.equal(b.nav.cost[b.nav.cell(water)], 0);
+  b.setRally(pad, water);
+  assert.equal(pad.rally.x, water.x);
+  assert(b.train(pad, "helicopter"));
+  assert.equal(b.metal, 235);
+  assert.equal(b.oil, 110);
+  b.updateBuildings(10);
+  const heli = b.units.find((u) => u.type === "helicopter");
+  assert.equal(heli.x, pad.x);
+  advance(b, 16);
+  assert.equal(heli.goal, null);
+  assert(Math.hypot(heli.x - water.x, heli.y - water.y) < 0.05);
+  b.command([heli], { x: 17, y: 0 }, null, "move");
+  advance(b, 2);
+  assert(Math.abs(heli.x - 17) < 0.05);
+});
+test("aircraft engage and are vulnerable only to weapons that can reach them", () => {
+  for (const [type, damage] of [
+    ["tank", 0],
+    ["heavyTank", 0],
+    ["infantry", 8],
+    ["rocketeer", 32],
+    ["gunner", 5],
+    ["helicopter", 16],
+  ]) {
+    const b = new Battle();
+    b.units = [];
+    const ground = b.spawn(type, { x: 5, y: 9 });
+    const air = b.spawn("helicopter", { x: 6, y: 9 }, "enemy");
+    b.tick(0.05);
+    assert.equal(air.maxHp - air.hp, damage, type);
+    assert.equal(ground.maxHp - ground.hp, 16);
+    if (damage) assert(b.shots.some((shot) => shot.tz > 1));
+  }
+});
+test("the northern base finances and sends a helicopter from its own helipad", () => {
+  const b = game();
+  b.hq.hp = b.hq.maxHp = 50000;
+  let flyer;
+  for (let i = 0; i < 20000 && !flyer; i++) {
+    b.tick(0.05);
+    flyer = b.units.find(
+      (u) => u.team === "enemy" && u.type === "helicopter" && u.raiding,
+    );
+  }
+  assert(
+    b.facilities.some(
+      (s) => s.team === "enemy" && s.type === "helipad" && s.built,
+    ),
+  );
+  assert(flyer);
+});

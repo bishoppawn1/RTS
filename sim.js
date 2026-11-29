@@ -15,6 +15,8 @@ const TYPES = {
     hp: 520,
     buildTime: 8,
     tiles: [3, 2],
+    plural: "barracks",
+    panel: "Barracks",
     produces: ["infantry", "rocketeer", "gunner", "medic"],
   },
   factory: {
@@ -23,7 +25,32 @@ const TYPES = {
     hp: 760,
     buildTime: 14,
     tiles: [3, 3],
+    plural: "factories",
+    panel: "Factory",
     produces: ["truck", "lightTank", "tank", "heavyTank"],
+  },
+  helipad: {
+    name: "Helipad",
+    cost: [200, 25],
+    hp: 540,
+    buildTime: 12,
+    tiles: [3, 2],
+    plural: "helipads",
+    panel: "Helipad",
+    produces: ["helicopter"],
+  },
+  helicopter: {
+    name: "Scout helicopter",
+    cost: [165, 65],
+    hp: 145,
+    trainTime: 10,
+    altitude: 1.65,
+    antiAir: true,
+    speed: 2.25,
+    range: 5.7,
+    damage: 16,
+    reload: 1.25,
+    role: "Fast air support",
   },
   metal: { name: "Metal mine", cost: [140, 0], hp: 500, buildTime: 7 },
   oil: { name: "Oil well", cost: [160, 0], hp: 460, buildTime: 8 },
@@ -34,6 +61,7 @@ const TYPES = {
     hp: 70,
     trainTime: 4,
     infantry: true,
+    antiAir: true,
     speed: 1.12,
     range: 4.6,
     damage: 8,
@@ -50,6 +78,8 @@ const TYPES = {
     damage: 12,
     reload: 1.8,
     versusTank: 42,
+    versusAir: 32,
+    antiAir: true,
     role: "Anti-tank infantry",
   },
   medic: {
@@ -75,6 +105,7 @@ const TYPES = {
     damage: 5,
     reload: 0.55,
     versusInfantry: 13,
+    antiAir: true,
     role: "Anti-infantry specialist",
   },
   lightTank: {
@@ -132,6 +163,10 @@ const BASE = { x: -1.6, y: 1.2 },
   OUTPOST = { x: -6, y: -14 };
 function distance(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
+}
+function canEngage(unit, target) {
+  const weapon = TYPES[unit.type];
+  return !!weapon.damage && (!TYPES[target.type].altitude || !!weapon.antiAir);
 }
 function bound(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -279,7 +314,9 @@ class Battle {
     if (
       this.units.some(
         (u) =>
-          Math.abs(x - u.x) < w / 2 + 0.24 && Math.abs(y - u.y) < d / 2 + 0.24,
+          !TYPES[u.type].altitude &&
+          Math.abs(x - u.x) < w / 2 + 0.24 &&
+          Math.abs(y - u.y) < d / 2 + 0.24,
       )
     )
       valid = false;
@@ -338,13 +375,19 @@ class Battle {
     if (!this.canRally(building)) return false;
     const dest = { x: bound(p.x, -18, 18), y: bound(p.y, -19, 18) };
     building.rally =
-      this.nav && !this.nav.cost[this.nav.cell(dest)]
+      this.nav &&
+      building.type !== "helipad" &&
+      !this.nav.cost[this.nav.cell(dest)]
         ? this.nav.position(this.nav.nearest(this.nav.cell(dest)))
         : dest;
     return true;
   }
   deploy(building, type) {
-    const unit = this.spawn(type, this.exitPoint(building), building.team);
+    const unit = this.spawn(
+      type,
+      TYPES[type].altitude ? building : this.exitPoint(building),
+      building.team,
+    );
     unit.goal =
       building.rally ||
       (building.team === "ally" ? this.hq : this.enemy).rally ||
@@ -404,7 +447,8 @@ class Battle {
     }
   }
   move(u, p, dt, speed) {
-    if (this.nav) {
+    const routed = this.nav && !TYPES[u.type].altitude;
+    if (routed) {
       const key = this.nav.cell(p) + ":" + this.nav.version;
       if (u.pathKey !== key) {
         u.pathKey = key;
@@ -423,7 +467,7 @@ class Battle {
     u.x += (dx * step) / d;
     u.y += (dy * step) / d;
     u.angle = Math.atan2(dy, dx);
-    return step === d && (!this.nav || u.path.length === 1);
+    return step === d && (!routed || u.path.length === 1);
   }
   assign(truck, site) {
     if (!this.sites.includes(site) || !site.built || truck.team !== site.team)
@@ -510,7 +554,7 @@ class Battle {
           target.remaining ||
           target === this.enemy ||
           target === this.hq) &&
-        u.type !== "truck"
+        canEngage(u, target)
           ? target
           : null;
       u.movement =
@@ -533,6 +577,7 @@ class Battle {
       refinery: [-9.5, -17],
       barracks: [-4.5, -18],
       factory: [-2.5, -11],
+      helipad: [-6.5, -11],
     };
     const [x, y] = anchors[type];
     for (let r = 0; r <= 5; r++)
@@ -590,10 +635,20 @@ class Battle {
       "heavyTank",
       "rocketeer",
       "infantry",
+      "helicopter",
     ];
-    const type = pattern[this.recruitIndex % pattern.length],
-      producer = TYPES[type].armor ? factory : barracks;
-    if (this.train(producer, type, "enemy")) this.recruitIndex++;
+    const type = pattern[this.recruitIndex % pattern.length];
+    const producer = buildings.find(
+      (b) => b.built && TYPES[b.type].produces?.includes(type),
+    );
+    if (producer) {
+      if (this.train(producer, type, "enemy")) this.recruitIndex++;
+    } else if (
+      type === "helicopter" &&
+      !buildings.some((b) => b.type === "helipad")
+    ) {
+      this.enemyConstruction("helipad");
+    }
   }
   removeDestroyedStructures() {
     const lost = [...this.facilities, ...this.sites].filter((b) => b.hp <= 0);
@@ -686,7 +741,9 @@ class Battle {
       }
       let t = u.order?.hp > 0 ? u.order : null;
       if (!t && (!u.goal || u.movement === "attackMove")) {
-        const foes = targets.filter((v) => v.team !== u.team && v.hp > 0);
+        const foes = targets.filter(
+          (v) => v.team !== u.team && v.hp > 0 && canEngage(u, v),
+        );
         t = foes
           .filter(
             (v) =>
@@ -697,14 +754,24 @@ class Battle {
       if (t && distance(u, t) <= range) {
         u.angle = Math.atan2(t.y - u.y, t.x - u.x);
         if (!u.cool) {
-          const bonus = TYPES[t.type].armor
-            ? stats.versusTank
-            : TYPES[t.type].infantry
-              ? stats.versusInfantry
-              : null;
+          const bonus = TYPES[t.type].altitude
+            ? stats.versusAir
+            : TYPES[t.type].armor
+              ? stats.versusTank
+              : TYPES[t.type].infantry
+                ? stats.versusInfantry
+                : null;
           t.hp -= bonus ?? stats.damage;
           u.cool = stats.reload;
-          this.shots.push({ x: u.x, y: u.y, tx: t.x, ty: t.y, life: 0.18 });
+          this.shots.push({
+            x: u.x,
+            y: u.y,
+            z: (stats.altitude || 0) + 0.48,
+            tx: t.x,
+            ty: t.y,
+            tz: (TYPES[t.type].altitude || 0) + 0.37,
+            life: 0.18,
+          });
         }
       } else if (t || u.goal) {
         if (this.move(u, t || u.goal, dt, stats.speed) && !t) u.goal = null;

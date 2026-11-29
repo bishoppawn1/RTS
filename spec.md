@@ -13,6 +13,7 @@ Construction spends the cost and reserves the site immediately. Scaffolding and 
 | Refinery | 150 | 10 s | 3 × 2 tiles. Receives both resources. Each completed refinery supplies one hauler. |
 | Barracks | 110 | 8 s | 3 × 2 tiles. Trains infantry. |
 | Vehicle factory | 190 | 14 s | 3 × 3 tiles. Builds haulers and three tank classes. |
+| Helipad | 200 plus 25 oil | 12 s | 3 × 2 tiles. Produces scout helicopters. |
 | Metal mine | 140 | 7 s | Metal deposit. Extracts 4.2 metal per second. |
 | Oil well | 160 | 8 s | Oil field. Extracts 3.2 oil per second. |
 
@@ -28,12 +29,15 @@ Select a factory or barracks to open its production panel. Shift-click matching 
 | Light tank | Vehicle factory | 105 | 25 | 6 s |
 | Battle tank | Vehicle factory | 180 | 55 | 8 s |
 | Heavy tank | Vehicle factory | 295 | 95 | 13 s |
+| Scout helicopter | Helipad | 165 | 65 | 10 s |
 
 Light tanks have 155 HP, travel 1.50 tiles per second, and hit for 17. Battle tanks have 280 HP, travel 0.95 tiles per second, and hit for 32. Heavy tanks have 470 HP, travel 0.66 tiles per second, and hit for 55. Both armies pay the same costs and use the same queues. The northern base fields light, battle, and heavy tanks as its metal and oil deliveries allow.
 
 Weapon reach, measured from the unit center, is 4.6 tiles for rifle infantry, 5 for gunners, 6.7 for rocketeers, 5.4 for light tanks, 6.3 for battle tanks, and 7 for heavy tanks. Selecting one unit displays its effective range on the battlefield. An idle unit fires at enemies in range. Attack Move can acquire targets another 1.6 tiles away and close to firing distance.
 
 Rocketeers deal 42 damage per hit against tanks and 12 against other targets. Machine gunners walk at 0.78 tiles per second compared with rifle infantry’s 1.12. They deal 13 damage per hit against infantry and 5 against other targets. Field medics are unarmed. While idle or attack-moving they stop to restore up to 12 HP every 1.2 seconds to the most injured friendly infantry member within 2.6 tiles, excluding themselves. Move orders take priority over treatment.
+
+Scout helicopters have 145 HP, travel 2.25 tiles per second, and hit air or ground targets for 16 within 5.7 tiles. They fly over terrain and buildings. Armed infantry and other helicopters can engage them. Rocketeers deal 32 damage to aircraft. Helipads launch aircraft at the pad and accept rally points over water. The northern base adds a helipad after fielding its first mixed armor force.
 
 ## Northern base
 

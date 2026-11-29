@@ -56,7 +56,14 @@ function notify(s) {
   $("message").textContent = s;
   messageUntil = performance.now() + 3000;
 }
-const buildTypes = ["refinery", "barracks", "factory", "metal", "oil"];
+const buildTypes = [
+  "refinery",
+  "barracks",
+  "factory",
+  "metal",
+  "oil",
+  "helipad",
+];
 const orders = {
   rally: {
     name: "Set rally",
@@ -109,8 +116,14 @@ function thumbnail(cv, type, opts = {}) {
     size = large
       ? Math.min(r.width / 5.25, r.height / 3.95)
       : Math.min(r.width / 2.1, r.height / 1.48);
-  let p = new Painter(c, size, r.width * 0.5, r.height * (large ? 0.74 : 0.65));
+  let p = new Painter(
+    c,
+    size,
+    r.width * 0.5,
+    r.height * (large || TYPES[type].altitude ? 0.74 : 0.65),
+  );
   if (TYPES[type].infantry) p.scale *= 1.55;
+  if (TYPES[type].altitude || type === "heavyTank") p.scale *= 0.78;
   model(p, type, opts);
 }
 function drawCards(host, types) {
@@ -167,11 +180,12 @@ function cards() {
   const producer =
     selected[0]?.team === "ally" && TYPES[selected[0].type].produces;
   $("commandTitle").textContent = producer
-    ? (selected[0].type === "factory" ? "FACTORY" : "BARRACKS") + " PRODUCTION"
+    ? TYPES[selected[0].type].panel.toUpperCase() + " PRODUCTION"
     : "ORDERS";
   $("selectProducers").hidden = !producer;
-  $("selectProducers").textContent =
-    selected[0]?.type === "factory" ? "Select factories" : "Select barracks";
+  $("selectProducers").textContent = producer
+    ? "Select " + TYPES[selected[0].type].plural
+    : "";
   drawCards($("cards"), commands);
   if (!commands.length)
     $("cards").textContent = "Select a friendly unit or building.";
@@ -322,13 +336,7 @@ function ui() {
   if (o?.built === false && !o.remaining)
     label = o.type === "metal" ? "Metal deposit" : "Oil field";
   if (selected.length > 1) {
-    label =
-      selected.length +
-      (o.type === "factory"
-        ? " factories"
-        : o.type === "barracks"
-          ? " barracks"
-          : " units");
+    label = selected.length + " " + (TYPES[o.type].plural || "units");
     category = "CONTROL GROUP";
   }
   $("name").textContent = label;
@@ -525,7 +533,11 @@ function pick(p) {
     if (o.hp <= 0) continue;
     let base = o.type === "hq" || o.type === "enemyHQ",
       unit = o.angle !== undefined;
-    let [x, y] = field.p.screen(o.x, o.y, base ? 0.62 : unit ? 0.24 : 0.3);
+    let [x, y] = field.p.screen(
+      o.x,
+      o.y,
+      base ? 0.62 : unit ? (TYPES[o.type].altitude || 0) + 0.24 : 0.3,
+    );
     let w = unit ? (TYPES[o.type].infantry ? 0.28 : 0.8) : base ? 2.3 : 1.4;
     let h = unit ? 0.46 : base ? 1.38 : 1.05;
     let v =
@@ -557,7 +569,13 @@ function order(p, obj, kind = "context") {
     notify("Select a hauler or combat unit first");
     return;
   }
-  if (paused || sim.end) return;
+  if (kind === "context" && obj?.team === "enemy" && TYPES[obj.type].altitude) {
+    units = units.filter((u) => canEngage(u, obj));
+    if (!units.length) {
+      notify("Select infantry with weapons or a helicopter to engage aircraft");
+      return;
+    }
+  }
   let dest =
     kind === "context" && obj?.team === "enemy" ? obj : field.inverse(p.x, p.y);
   if (kind === "haul") units = units.filter((u) => u.type === "truck");
@@ -719,7 +737,11 @@ canvas.onpointerup = (e) => {
   if (!drag.moved && e.button !== 1) click(p, e);
   else if (box && !mode) {
     let group = sim.units.filter((u) => {
-      let [x, y] = field.p.screen(u.x, u.y, 0.2);
+      let [x, y] = field.p.screen(
+        u.x,
+        u.y,
+        (TYPES[u.type].altitude || 0) + 0.2,
+      );
       return (
         u.team === "ally" &&
         x >= box.x &&
@@ -826,7 +848,7 @@ function manual() {
   stop();
   dialog(
     "Field manual",
-    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Right-click an enemy to focus fire. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses.</li></ul>",
+    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Right-click an enemy to focus fire. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses.</li></ul>",
     [["Return to field", resume]],
   );
 }
@@ -867,7 +889,7 @@ addEventListener("keydown", (e) => {
     (type) => orders[type].key.toLowerCase() === k,
   );
   if (command && contextTypes().includes(command)) action(command);
-  if (/^[1-5]$/.test(k)) {
+  if (/^[1-9]$/.test(k)) {
     let type = ($("buildMenu").hidden ? contextTypes() : buildTypes)[+k - 1];
     if (type) action(type);
   }

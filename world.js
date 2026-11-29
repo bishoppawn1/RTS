@@ -498,7 +498,11 @@ class Field {
       ...this.sim.units,
     ]
       .filter((o) => !(o.hp <= 0) && this.visible(o.x, o.y, 145))
-      .sort((a, b) => a.x + a.y - (b.x + b.y));
+      .sort(
+        (a, b) =>
+          (TYPES[a.type]?.altitude || 0) - (TYPES[b.type]?.altitude || 0) ||
+          a.x + a.y - (b.x + b.y),
+      );
     this.labels = [];
     for (let o of objects) {
       p.x = o.x;
@@ -517,14 +521,22 @@ class Field {
           sel ? "rgba(64,113,88,.15)" : "rgba(228,178,98,.23)",
         );
       p.rot = o.angle || 0;
+      const altitude = TYPES[o.type].altitude || 0;
+      if (altitude) p.shadow(1.55, 0.65);
+      p.elevation = altitude;
       model(p, o.type, { ...o, time: this.sim.time });
+      p.elevation = 0;
       p.rot = 0;
       if (
         o.team === "enemy" ||
         o.hp < o.maxHp ||
         (sel && o.angle !== undefined)
       ) {
-        let [x, y] = p.screen(o.x, o.y, o.angle !== undefined ? 0.9 : 2.65);
+        let [x, y] = p.screen(
+          o.x,
+          o.y,
+          o.angle !== undefined ? altitude + 0.9 : 2.65,
+        );
         c.fillStyle = "#36473d";
         c.fillRect(x - 12, y - 2, 24, 3);
         c.fillStyle = o.team === "enemy" ? "#df9273" : "#bde7ad";
@@ -566,8 +578,8 @@ class Field {
     }
     for (let b of this.sim.shots)
       p.line(
-        [b.x, b.y, 0.48],
-        [b.tx, b.ty, 0.37],
+        [b.x, b.y, b.z ?? 0.48],
+        [b.tx, b.ty, b.tz ?? 0.37],
         b.heal ? "#b3f3bf" : "#ffe0a0",
         0.055,
       );
