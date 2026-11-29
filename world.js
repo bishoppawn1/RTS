@@ -165,6 +165,7 @@ class Field {
     this.terrain = document.createElement("canvas");
     this.dirty = true;
     this.sprites = new Map();
+    this.buildingSprites = new Map();
     this.labels = [];
   }
   size() {
@@ -176,8 +177,9 @@ class Field {
       this.dpr = dpr;
       this.canvas.width = w * dpr;
       this.canvas.height = h * dpr;
-      this.terrain.width = w * dpr;
-      this.terrain.height = h * dpr;
+      this.groundPad = Math.min(160, Math.ceil(h * 0.35));
+      this.terrain.width = Math.ceil((w + 2 * this.groundPad) * dpr);
+      this.terrain.height = Math.ceil((h + 2 * this.groundPad) * dpr);
       this.dirty = true;
     }
     this.scale = Math.max(24, Math.min(w / 20.6, h / 10.6)) * this.zoom;
@@ -191,12 +193,10 @@ class Field {
   pan(dx, dy) {
     this.cx = bound(this.cx + dx, -16, 16);
     this.cy = bound(this.cy + dy, -17, 16);
-    this.dirty = true;
   }
   center(o) {
     this.cx = o.x;
     this.cy = o.y;
-    this.dirty = true;
   }
   visible(x, y, margin = 90) {
     const [a, b] = this.p.screen(x, y);
@@ -205,15 +205,24 @@ class Field {
     );
   }
   drawGround() {
-    const c = this.terrain.getContext("2d"),
-      p = new Painter(c, this.scale, this.p.ox, this.p.oy);
+    const c = this.terrain.getContext("2d");
+    const width = this.terrain.width / this.dpr,
+      height = this.terrain.height / this.dpr;
+    const p = new Painter(
+      c,
+      this.scale,
+      this.p.ox + this.groundPad,
+      this.p.oy + this.groundPad,
+    );
     p.cx = this.cx;
     p.cy = this.cy;
+    const visible = (x, y, margin = 90) =>
+      this.visible(x, y, margin + this.groundPad);
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.fillStyle = "#b0b48c";
-    c.fillRect(0, 0, this.w, this.h);
+    c.fillRect(0, 0, width, height);
     for (const [x, y, r, g, b, n] of this.map.tiles) {
-      if (!this.visible(x, y, 100)) continue;
+      if (!visible(x, y, 100)) continue;
       p.poly(
         [
           [x, y],
@@ -233,7 +242,7 @@ class Field {
       );
     }
     for (const [x, y, w, h, col] of this.map.ground) {
-      if (!this.visible(x, y, 12)) continue;
+      if (!visible(x, y, 12)) continue;
       p.poly(
         [
           [x - w, y],
@@ -245,7 +254,7 @@ class Field {
       );
     }
     for (const [x, y, h, col] of this.map.tufts) {
-      if (!this.visible(x, y, 8)) continue;
+      if (!visible(x, y, 8)) continue;
       p.line([x, y, 0], [x - 0.035, y, h], col, 0.013);
       p.line([x + 0.023, y, 0], [x + 0.056, y, h * 0.66], col, 0.013);
     }
@@ -258,8 +267,7 @@ class Field {
     bank(coast ? 0.34 : 0.28, coast ? "#719e9f" : "#739994");
     if (coast) bank(1.65, "#648d94");
     for (const [x, y, len] of this.map.water) {
-      if (this.visible(x, y))
-        p.line([x, y], [x + len, y + 0.03], "#9cb8aa", 0.018);
+      if (visible(x, y)) p.line([x, y], [x + len, y + 0.03], "#9cb8aa", 0.018);
     }
     const pathStroke = (path, width, col) => {
       c.beginPath();
@@ -285,11 +293,11 @@ class Field {
         );
     }
     for (const [x, y, s] of this.map.marks)
-      if (this.visible(x, y, 5))
+      if (visible(x, y, 5))
         p.line([x, y], [x + s, y], "rgba(119,108,84,.27)", 0.015);
     for (const o of this.sim.structures) {
       if (o.type === "shipyard") continue;
-      if (!this.visible(o.x, o.y)) continue;
+      if (!visible(o.x, o.y)) continue;
       p.x = o.x;
       p.y = o.y;
       let w = o.type === "hq" || o.type === "enemyHQ" ? 2.05 : 1.49;
@@ -322,7 +330,40 @@ class Field {
       for (let i = -1.95; i < 1.95; i += 0.16)
         p.line([i, -0.45, 0.11], [i, 0.45, 0.11], "#727b6c", 0.027);
     }
+    this.groundCenter = { x: this.cx, y: this.cy };
+    this.terrainVersion = this.sim.nav.version;
     this.dirty = false;
+  }
+  paintBuilding(p, building) {
+    const key = building.type + ":" + building.team + ":" + building.built;
+    let sprite = this.buildingSprites.get(key);
+    // Shared by buildings of the same appearance at every camera position.
+    const resolution = 70,
+      left = 3.0,
+      top = 3.65,
+      width = 6.0,
+      height = 5.55;
+    if (!sprite) {
+      sprite = document.createElement("canvas");
+      sprite.width = Math.ceil(width * resolution);
+      sprite.height = Math.ceil(height * resolution);
+      const painter = new Painter(
+        sprite.getContext("2d"),
+        resolution,
+        left * resolution,
+        top * resolution,
+      );
+      model(painter, building.type, building);
+      this.buildingSprites.set(key, sprite);
+    }
+    const [x, y] = p.screen(building.x, building.y);
+    p.c.drawImage(
+      sprite,
+      x - left * p.scale,
+      y - top * p.scale,
+      width * p.scale,
+      height * p.scale,
+    );
   }
   scenery(p, o) {
     const key = o.type + ":" + o.k + ":" + Math.round((o.h || 0) * 10);
@@ -444,14 +485,32 @@ class Field {
   }
   render(selected, mode, box, point, cursor) {
     this.size();
-    if (this.dirty || this.terrainVersion !== this.sim.nav.version) {
-      this.drawGround();
-      this.terrainVersion = this.sim.nav.version;
-    }
-    let p = this.p,
+    const p = this.p,
       c = this.ctx;
+    let offsetX = 0,
+      offsetY = 0;
+    if (this.groundCenter) {
+      const [x, y] = p.screen(this.groundCenter.x, this.groundCenter.y);
+      offsetX = x - p.ox;
+      offsetY = y - p.oy;
+    }
+    if (
+      this.dirty ||
+      this.terrainVersion !== this.sim.nav.version ||
+      Math.abs(offsetX) >= this.groundPad ||
+      Math.abs(offsetY) >= this.groundPad
+    ) {
+      this.drawGround();
+      offsetX = offsetY = 0;
+    }
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    c.drawImage(this.terrain, 0, 0, this.w, this.h);
+    c.drawImage(
+      this.terrain,
+      offsetX - this.groundPad,
+      offsetY - this.groundPad,
+      this.terrain.width / this.dpr,
+      this.terrain.height / this.dpr,
+    );
     p.x = p.y = p.rot = 0;
     const footprint = TYPES[mode]?.buildTime
       ? this.buildGrid(p, mode, cursor)
@@ -490,7 +549,13 @@ class Field {
       const altitude = TYPES[o.type].altitude || 0;
       if (altitude) p.shadow(1.55, 0.65);
       p.elevation = altitude;
-      model(p, o.type, { ...o, time: this.sim.time });
+      if (
+        o.angle === undefined &&
+        !o.remaining &&
+        !(o.type === "oil" && o.built)
+      )
+        this.paintBuilding(p, o);
+      else model(p, o.type, { ...o, time: this.sim.time });
       p.elevation = 0;
       p.rot = 0;
       if (

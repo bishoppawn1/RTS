@@ -49,7 +49,8 @@ let sim = new Battle(new URLSearchParams(location.search).get("operation")),
   radarKey = "",
   lastUI = -Infinity,
   last = performance.now(),
-  ended = false;
+  ended = false,
+  frameId = 0;
 const keys = new Set(),
   canvas = $("field");
 function notify(s) {
@@ -171,8 +172,9 @@ function drawCards(host, types) {
     b.dataset.hint = b.title;
     b.onclick = () => action(type);
     host.append(b);
-    if (!order) thumbnail(b.querySelector("canvas"), type);
   }
+  for (const cv of host.querySelectorAll("canvas"))
+    thumbnail(cv, cv.closest("button").dataset.type);
 }
 let queueSignature = "",
   queueJobs = [];
@@ -888,6 +890,8 @@ function dialog(title, body, actions) {
 function resume() {
   if (sim.end) return;
   paused = false;
+  last = performance.now();
+  requestFrame();
   $("dialog").close();
   $("pause").innerHTML = icon("pause");
   $("pause").setAttribute("aria-label", "Pause game");
@@ -1052,7 +1056,22 @@ addEventListener("blur", () => {
   drag = null;
   box = null;
 });
+function requestFrame() {
+  if (!frameId && !document.hidden) frameId = requestAnimationFrame(frame);
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    cancelAnimationFrame(frameId);
+    frameId = 0;
+    keys.clear();
+  } else {
+    last = performance.now();
+    requestFrame();
+  }
+});
 function frame(now) {
+  frameId = 0;
+  if (document.hidden) return;
   let dt = bound((now - last) / 1000, 0, 0.08);
   last = now;
   if (!paused && !document.hidden) {
@@ -1084,7 +1103,7 @@ function frame(now) {
     minimap();
     lastUI = now;
   }
-  requestAnimationFrame(frame);
+  if (!paused) requestFrame();
 }
 updateMission();
 cards();
@@ -1092,5 +1111,7 @@ new ResizeObserver(() => {
   artKey = "";
   cards();
   ui();
+  requestFrame();
 }).observe($("dock"));
-requestAnimationFrame(frame);
+new ResizeObserver(requestFrame).observe($("arena"));
+requestFrame();
