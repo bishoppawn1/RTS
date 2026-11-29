@@ -625,7 +625,7 @@ class Field {
     c.strokeStyle =
       unit.team === "enemy"
         ? "#ffd1a9"
-        : TYPES[unit.type].heal
+        : TYPES[unit.type].heal || TYPES[unit.type].fieldRepair
           ? "#b7f5dd"
           : "#dff3b6";
     c.lineWidth = 1.25;

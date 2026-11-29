@@ -1153,3 +1153,28 @@ test("the expanded theater has distant bases, two-sided forward plots, and claim
     }
   }
 });
+
+test("field mechanics repair nearby friendly armor using real metal and obey move orders", () => {
+  const b = new Battle();
+  b.units = [];
+  b.metal = 1;
+  const unit = b.spawn("mechanic", { x: 6, y: 5 }),
+    tank = b.spawn("heavyTank", { x: 7, y: 5 });
+  const infantry = b.spawn("infantry", unit),
+    air = b.spawn("helicopter", unit);
+  tank.hp -= 20;
+  infantry.hp -= 35;
+  air.hp -= 40;
+  b.tick(0.05);
+  assert.equal(tank.hp, tank.maxHp - 15);
+  assert.equal(b.metal, 0);
+  assert.equal(infantry.hp, infantry.maxHp - 35);
+  assert.equal(air.hp, air.maxHp - 40);
+  advance(b, 2);
+  assert.equal(tank.hp, tank.maxHp - 15);
+  b.metal = 10;
+  b.command([unit], { x: 12, y: 5 }, null, "move");
+  b.tick(0.05);
+  assert(unit.x > 6);
+  assert.equal(b.metal, 10);
+});

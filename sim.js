@@ -17,7 +17,7 @@ const TYPES = {
     tiles: [3, 2],
     plural: "barracks",
     panel: "Barracks",
-    produces: ["infantry", "rocketeer", "gunner", "medic"],
+    produces: ["infantry", "rocketeer", "gunner", "medic", "mechanic"],
   },
   factory: {
     name: "Vehicle factory",
@@ -149,6 +149,18 @@ const TYPES = {
     heal: 12,
     reload: 1.2,
     role: "Heals nearby infantry",
+  },
+  mechanic: {
+    name: "Field mechanic",
+    cost: [85, 0],
+    hp: 65,
+    trainTime: 6,
+    infantry: true,
+    speed: 1.05,
+    range: 2.2,
+    fieldRepair: 5,
+    reload: 1.5,
+    role: "Repairs nearby tanks and haulers",
   },
   gunner: {
     name: "Machine gunner",
@@ -1232,12 +1244,19 @@ class Battle {
       }
       const stats = TYPES[u.type],
         range = stats.range;
-      if (stats.heal) {
-        if (!u.goal || u.movement === "attackMove") {
+      if (stats.heal || stats.fieldRepair) {
+        const stock = this.stock(u.team);
+        if (
+          (!u.goal || u.movement === "attackMove") &&
+          (!stats.fieldRepair || stock.metal >= 1)
+        ) {
           let patient = null,
             lowest = 1;
           for (const v of targets[u.team]) {
-            if (!TYPES[v.type].infantry || v === u || v.hp <= 0) continue;
+            const compatible = stats.fieldRepair
+              ? TYPES[v.type].armor || v.type === "truck"
+              : TYPES[v.type].infantry;
+            if (!compatible || v === u || v.hp <= 0) continue;
             const health = v.hp / v.maxHp;
             if (
               health < lowest &&
@@ -1249,7 +1268,11 @@ class Battle {
           }
           if (patient) {
             if (!u.cool) {
-              patient.hp = Math.min(patient.maxHp, patient.hp + stats.heal);
+              if (stats.fieldRepair) stock.metal--;
+              patient.hp = Math.min(
+                patient.maxHp,
+                patient.hp + (stats.heal || stats.fieldRepair),
+              );
               u.cool = stats.reload;
               this.shots.push({
                 x: u.x,

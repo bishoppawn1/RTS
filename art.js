@@ -555,7 +555,12 @@ function infantryModel(p, type, enemy = false) {
   p.box(-0.17, -0.1, 0.27, 0.08, 0.21, 0.19, "#777d64");
   p.cyl(0, 0, 0.46, 0.089, 0.085, "#b09875", 7);
   p.cyl(-0.008, 0, 0.52, 0.112, 0.07, c, 8, 0.085);
-  if (type === "medic") {
+  if (type === "mechanic") {
+    p.box(-0.21, -0.13, 0.25, 0.14, 0.29, 0.17, "#93784e");
+    p.box(0.08, 0.13, 0.19, 0.2, 0.11, 0.14, "#a99363");
+    p.line([0.02, 0.14, 0.37], [0.25, 0.17, 0.43], "#bdc2af", 0.045);
+    p.cyl(0, 0, 0.55, 0.12, 0.06, "#b3a06d", 8);
+  } else if (type === "medic") {
     p.box(-0.22, -0.12, 0.28, 0.13, 0.25, 0.19, "#d7cda9");
     p.box(-0.15, 0.15, 0.28, 0.14, 0.07, 0.16, "#abc5a1");
     p.cyl(0, 0, 0.562, 0.1, 0.027, "#c3cfac", 8);
@@ -780,6 +785,7 @@ function model(p, type, opts = {}) {
       break;
     case "infantry":
     case "medic":
+    case "mechanic":
     case "rocketeer":
     case "gunner":
       infantryModel(p, type, opts.team === "enemy");

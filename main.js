@@ -724,7 +724,11 @@ function ui() {
   if (selected.length === 1 && TYPES[o?.type]?.range)
     detail +=
       " · " +
-      (TYPES[o.type].heal ? "Heal" : "Fire") +
+      (TYPES[o.type].fieldRepair
+        ? "Repair"
+        : TYPES[o.type].heal
+          ? "Heal"
+          : "Fire") +
       " range " +
       TYPES[o.type].range +
       " tiles";
@@ -1493,6 +1497,13 @@ function manual() {
         description += " " + u.versusInfantry + " vs infantry.";
       if (u.versusStructure)
         description += " " + u.versusStructure + " vs buildings.";
+      if (u.fieldRepair)
+        description +=
+          " Restores up to " +
+          u.fieldRepair +
+          " vehicle HP per metal every " +
+          u.reload +
+          "s.";
       if (u.heal)
         description +=
           " Restores " + u.heal + " infantry HP every " + u.reload + "s.";

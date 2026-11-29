@@ -32,6 +32,7 @@ The in-game field manual compares cost, production time, HP, reach, speed, and d
 | Rocketeer | Barracks | 75 | 0 | 6 s |
 | Machine gunner | Barracks | 65 | 0 | 5 s |
 | Field medic | Barracks | 60 | 0 | 5 s |
+| Field mechanic | Barracks | 85 | 0 | 6 s |
 | Hauler | Vehicle factory | 85 | 0 | 4 s |
 | Light tank | Vehicle factory | 105 | 25 | 6 s |
 | Battle tank | Vehicle factory | 180 | 55 | 8 s |
@@ -67,6 +68,8 @@ Each extractor holds up to 160 units. One truck loads at a time. A hauler takes 
 Select a completed refinery and open **Hauler routes (L)** to see reserves, each assigned truck’s current load, and its destination. Choose a specific operating extractor or return a truck to automatic collection. Haulers automatically choose an operating extractor, giving preference to stored resources and accounting for other haulers already waiting. To dedicate a truck to metal or oil, select it and right-click the mine or well, or use **Assign route**. A loaded truck delivers its existing cargo before starting a newly assigned route.
 
 ## Repairs
+
+Field mechanics are unarmed infantry who can accompany armor across the larger maps. While idle or attack-moving, each mechanic spends one metal to restore up to five HP to a nearby friendly tank or hauler every 1.5 seconds within 2.2 tiles. Move orders take priority.
 
 Choose **Repair (V)** on damaged vehicles to send each to its nearest compatible producer, or right-click the desired producer. Factories repair haulers and tanks, helipads repair helicopters, and shipyards repair patrol boats. One bay works in request order independently of the production queue. Service starts on physical arrival and costs one metal per increment of up to 8 HP every half second. Empty stockpiles pause work. A new movement order releases the bay. Haulers retain their cargo and assigned collection route. The northern army can service damaged reserves through its own economy.
 
