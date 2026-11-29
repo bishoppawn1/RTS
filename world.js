@@ -162,6 +162,7 @@ function generateTerrain(b) {
 }
 // Project moving tracers in screen space, including their height above the water or ground.
 const gunMuzzles = {
+  guardTank: [0.77, 0.72],
   lightTank: [0.73, 0.49],
   tank: [1.02, 0.59],
   heavyTank: [1.33, 0.71],
@@ -185,7 +186,13 @@ function paintShot(p, shot) {
   }
   const c = p.c,
     muzzle = gunMuzzles[shot.source];
-  const rocket = shot.source === "rocketeer",
+  const rocket = [
+      "rocketeer",
+      "aaTrooper",
+      "twinTail",
+      "missileCruiser",
+      "rocketBarge",
+    ].includes(shot.source),
     cannon = !!muzzle || shot.source === "patrolBoat";
   const dx = shot.tx - shot.x,
     dy = shot.ty - shot.y,

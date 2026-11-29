@@ -1638,3 +1638,206 @@ test("legacy producers keep occupied footprints, queue progress and group refere
   for (const type of ["flakCarrier", "interceptor"])
     assert(restored.battle.units.some((u) => u.type === type));
 });
+
+test("infantry, air and naval tier tracks charge separately and stack on existing and future units", () => {
+  for (const [facility, unit, attack, armor, base, bonus, absorb] of [
+    ["infantrySchool", "skirmisher", "infantryWeapons", "bodyArmor", 6, 2, 1],
+    ["avionicsLab", "helicopter", "airWeapons", "airArmor", 16, 3, 2],
+    ["navalBureau", "cutter", "navalWeapons", "hullPlating", 8, 4, 3],
+  ]) {
+    const b = game("tidewater");
+    b.metal = 5000;
+    b.oil = 1000;
+    const home = b.build(plot(b, facility), facility);
+    b.updateBuildings(12);
+    const friendly = b.spawn(unit, { x: -15, y: -12 }),
+      hostile = b.spawn(unit, { x: -14, y: -12 }, "enemy");
+    const fire = (a, z) => {
+      const before = z.hp;
+      a.order = z;
+      a.cool = 0;
+      b.fight(a, { ally: [friendly], enemy: [hostile] }, 0.05);
+      const loss = before - z.hp;
+      z.hp = before;
+      return loss;
+    };
+    assert(
+      !b.startResearch(home, attack + "2") &&
+        !b.startResearch(home, armor + "2"),
+    );
+    for (let tier = 1; tier <= 2; tier++) {
+      const key = attack + (tier === 2 ? "2" : "");
+      assert(b.startResearch(home, key));
+      assert(!b.startResearch(home, armor));
+      assert.equal(fire(friendly, hostile), base + (tier - 1) * bonus);
+      b.updateBuildings(30);
+      assert.equal(fire(friendly, hostile), base + tier * bonus);
+      assert(b.startResearch(home, armor + (tier === 2 ? "2" : "")));
+      b.updateBuildings(30);
+      assert.equal(fire(hostile, friendly), Math.max(1, base - tier * absorb));
+    }
+    const { battle: restored } = unpackCheckpoint(
+      packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [home] }),
+    );
+    const fresh = restored.spawn(unit, { x: 0, y: 0 });
+    assert.equal(restored.researchBonus(fresh, "attack"), bonus * 2);
+    assert.equal(restored.researchBonus(fresh, "protection"), absorb * 2);
+    assert.equal(restored.researchBonus(restored.hq, "attack"), 0);
+    assert.equal(
+      restored.researchBonus(restored.spawn("tank", fresh), "protection"),
+      0,
+    );
+  }
+});
+test("the expanded roster uses its own producer, price, design and completion time", () => {
+  for (const [producer, facility, project, roster] of [
+    [
+      "barracks",
+      "infantrySchool",
+      "fieldTriage",
+      [
+        ["surgeon", 115, 20, 9],
+        ["breacher", 70, 0, 6],
+        ["skirmisher", 40, 0, 3],
+        ["aaTrooper", 75, 5, 6],
+      ],
+    ],
+    [
+      "helipad",
+      "avionicsLab",
+      "flightCoordination",
+      [
+        ["twinTail", 240, 95, 14],
+        ["medevac", 145, 45, 9],
+        ["maritimePlane", 185, 55, 11],
+      ],
+    ],
+    [
+      "shipyard",
+      "navalBureau",
+      "heavyHulls",
+      [
+        ["missileCruiser", 395, 135, 22],
+        ["cutter", 80, 0, 5],
+        ["rocketBarge", 195, 55, 12],
+      ],
+    ],
+    [
+      "factory",
+      null,
+      null,
+      [
+        ["guardTank", 165, 40, 9],
+        ["recoveryCrawler", 125, 15, 8],
+      ],
+    ],
+  ]) {
+    const b = game("tidewater");
+    b.metal = 5000;
+    b.oil = 1500;
+    const station = b.build(
+      producer === "shipyard" ? b.berths[0] : plot(b, producer),
+      producer,
+    );
+    const lab = facility && b.build(plot(b, facility), facility);
+    b.updateBuildings(15);
+    if (lab) {
+      assert(!b.train(station, roster[0][0]));
+      assert(b.startResearch(lab, project));
+      assert(!b.train(station, roster[0][0]));
+      b.updateBuildings(24);
+    }
+    for (const [type, m, o, t] of roster) {
+      const metal = b.metal,
+        oil = b.oil;
+      assert(!b.train(b.hq, type));
+      assert(b.train(station, type));
+      assert.deepEqual([b.metal, b.oil], [metal - m, oil - o]);
+      b.updateBuildings(t - 0.01);
+      assert(!b.units.some((u) => u.type === type));
+      b.updateBuildings(0.02);
+      const u = b.units.find((u) => u.type === type);
+      assert(u);
+      if (producer === "shipyard") assert(b.nav.gridFor(u)[b.nav.cell(u)]);
+    }
+  }
+});
+test("special volleys respect domain, distance, allegiance, cooldown and distinct target limits", () => {
+  for (const [type, victim, damage] of [
+    ["twinTail", "transport", 23],
+    ["missileCruiser", "tank", 26],
+  ]) {
+    const b = new Battle();
+    const u = b.spawn(type, { x: 0, y: -20 });
+    const enemies = [1, 2, 3, 15].map((x) =>
+        b.spawn(victim, { x, y: -20 }, "enemy"),
+      ),
+      friend = b.spawn(victim, { x: 1, y: -20 });
+    const ground = b.spawn("tank", u, "enemy");
+    u.order = enemies[2];
+    const targets = {
+      ally: [friend],
+      enemy: type === "twinTail" ? [ground, ...enemies] : enemies,
+    };
+    b.fight(u, targets, 0.05);
+    b.fight(u, targets, 0.05);
+    assert.deepEqual(
+      enemies.map((v) => v.maxHp - v.hp),
+      [damage, 0, damage, 0],
+    );
+    assert.equal(friend.hp, friend.maxHp);
+    assert.equal(ground.hp, ground.maxHp);
+    u.cool = 0;
+    b.fight(u, { ally: [friend], enemy: [enemies[2]] }, 0.05);
+    assert.equal(enemies[2].maxHp - enemies[2].hp, damage * 2);
+  }
+  const b = new Battle();
+  const barge = b.spawn("rocketBarge", { x: 0, y: -20 }),
+    t = b.spawn("tank", { x: 7, y: -20 }, "enemy");
+  const near = b.spawn("guardTank", { x: 8, y: -20 }, "enemy"),
+    far = b.spawn("infantry", { x: 9, y: -20 }, "enemy"),
+    air = b.spawn("transport", t, "enemy"),
+    friend = b.spawn("infantry", t);
+  b.hq.designs = ["navalWeapons"];
+  b.enemy.designs = ["vehiclePlating"];
+  barge.order = t;
+  b.fight(barge, { ally: [friend], enemy: [near, t, far, air] }, 0.05);
+  assert.equal(t.maxHp - t.hp, 32);
+  assert.equal(near.maxHp - near.hp, 12);
+  for (const unused of [far, air, friend])
+    assert.equal(unused.hp, unused.maxHp);
+});
+test("field surgeons triage three different friendly infantry and maintain treatment cadence", () => {
+  const b = new Battle();
+  b.units = [];
+  b.nextDecision = 1e8;
+  const pos = { x: -15, y: -20 },
+    surgeon = b.spawn("surgeon", pos);
+  const patients = [40, 10, 20, 30].map((hp) =>
+    Object.assign(b.spawn("infantry", pos), { hp }),
+  );
+  const tank = b.spawn("tank", pos),
+    distant = b.spawn("infantry", { x: pos.x + 4, y: pos.y });
+  tank.hp = distant.hp = 8;
+  b.tick(0.05);
+  assert.deepEqual(
+    patients.map((u) => u.hp),
+    [40, 20, 30, 40],
+  );
+  b.tick(0.05);
+  assert.deepEqual(
+    patients.map((u) => u.hp),
+    [40, 20, 30, 40],
+  );
+  assert.equal(tank.hp, 8);
+  assert.equal(distant.hp, 8);
+  assert.equal(surgeon.hp, surgeon.maxHp);
+  b.units = [b.spawn("medevac", pos), patients[1], tank];
+  b.tick(0.05);
+  assert.equal(patients[1].hp, 37);
+  b.units = [b.spawn("recoveryCrawler", pos), tank];
+  b.metal = 1;
+  b.tick(0.05);
+  assert.equal(tank.hp, 18);
+  assert.equal(b.metal, 0);
+});

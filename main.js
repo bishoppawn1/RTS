@@ -820,7 +820,9 @@ function ui() {
       " tiles";
   if (selected.length === 1 && TYPES[o?.type]?.trainTime) {
     const attack = TYPES[o.type].damage && sim.researchBonus(o, "attack"),
-      plating = sim.researchBonus(o, "protection");
+      plating =
+        (TYPES[o.type].baseProtection || 0) +
+        sim.researchBonus(o, "protection");
     if (attack) detail += " · +" + attack + " attack";
     if (plating) detail += " · " + plating + " armor";
   }
@@ -1660,6 +1662,16 @@ function manual() {
         description += " Requires " + requiredResearch(u.requires) + ".";
       if (u.damage)
         description += " " + u.damage + " damage every " + u.reload + "s.";
+      if (u.baseProtection)
+        description +=
+          " Absorbs " + u.baseProtection + " damage per hit before research.";
+      if (u.splash)
+        description +=
+          " Other surface enemies within " +
+          u.splash +
+          " tiles of impact take half damage before armor.";
+      if (u.dualTarget)
+        description += " Hits another eligible enemy in range when available.";
       if (u.versusTank) description += " " + u.versusTank + " vs armor.";
       if (u.versusAir) description += " " + u.versusAir + " vs air.";
       if (u.versusNaval) description += " " + u.versusNaval + " vs vessels.";

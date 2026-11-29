@@ -24,6 +24,10 @@ const TYPES = {
       "medic",
       "mechanic",
       "marksman",
+      "breacher",
+      "skirmisher",
+      "aaTrooper",
+      "surgeon",
     ],
   },
   factory: {
@@ -43,6 +47,8 @@ const TYPES = {
       "flakCarrier",
       "siegeGun",
       "tankDestroyer",
+      "recoveryCrawler",
+      "guardTank",
     ],
   },
   shipyard: {
@@ -61,6 +67,9 @@ const TYPES = {
       "frigate",
       "destroyer",
       "battleship",
+      "cutter",
+      "rocketBarge",
+      "missileCruiser",
     ],
   },
   patrolBoat: {
@@ -103,7 +112,173 @@ const TYPES = {
       "interceptor",
       "strikeJet",
       "gunship",
+      "medevac",
+      "maritimePlane",
+      "twinTail",
     ],
+  },
+  surgeon: {
+    name: "Field surgeon",
+    role: "Treats up to three wounded infantry per cycle",
+    cost: [115, 20],
+    hp: 65,
+    trainTime: 9,
+    infantry: true,
+    speed: 1.03,
+    range: 3.2,
+    heal: 10,
+    patients: 3,
+    reload: 1.5,
+    requires: "fieldTriage",
+  },
+  twinTail: {
+    name: "Twin-tail fighter",
+    role: "Engages two aircraft per volley",
+    cost: [240, 95],
+    hp: 165,
+    trainTime: 14,
+    altitude: 2.2,
+    airOnly: true,
+    antiAir: true,
+    speed: 2.8,
+    range: 7.4,
+    damage: 23,
+    reload: 1.8,
+    dualTarget: true,
+    requires: "flightCoordination",
+  },
+  breacher: {
+    name: "Breacher",
+    role: "Close-range infantry for attacking structures",
+    cost: [70, 0],
+    hp: 100,
+    trainTime: 6,
+    infantry: true,
+    speed: 0.96,
+    range: 3.8,
+    damage: 9,
+    versusStructure: 26,
+    reload: 1.35,
+  },
+  skirmisher: {
+    name: "Skirmisher",
+    role: "Fast infantry for scouting and flanking",
+    cost: [40, 0],
+    hp: 47,
+    trainTime: 3,
+    infantry: true,
+    speed: 1.65,
+    range: 4.2,
+    damage: 6,
+    reload: 0.85,
+  },
+  aaTrooper: {
+    name: "Air-defense trooper",
+    role: "Foot-mobile air defense",
+    cost: [75, 5],
+    hp: 68,
+    trainTime: 6,
+    infantry: true,
+    airOnly: true,
+    antiAir: true,
+    speed: 1.07,
+    range: 7.5,
+    damage: 26,
+    reload: 1.65,
+  },
+  recoveryCrawler: {
+    name: "Recovery crawler",
+    role: "Armored repair vehicle for tanks and haulers",
+    cost: [125, 15],
+    hp: 185,
+    trainTime: 8,
+    armor: true,
+    speed: 0.94,
+    range: 3,
+    fieldRepair: 10,
+    reload: 1.5,
+  },
+  guardTank: {
+    name: "Guard tank",
+    role: "Close escort with built-in plating",
+    cost: [165, 40],
+    hp: 225,
+    trainTime: 9,
+    armor: true,
+    speed: 0.96,
+    range: 5.2,
+    damage: 12,
+    versusInfantry: 20,
+    reload: 1.1,
+    baseProtection: 3,
+  },
+  medevac: {
+    name: "Medevac helicopter",
+    role: "Treats infantry across terrain",
+    cost: [145, 45],
+    hp: 150,
+    trainTime: 9,
+    altitude: 1.35,
+    speed: 1.95,
+    range: 3.7,
+    heal: 17,
+    reload: 1.35,
+  },
+  maritimePlane: {
+    name: "Maritime patrol plane",
+    role: "Long-range air support against ships",
+    cost: [185, 55],
+    hp: 145,
+    trainTime: 11,
+    altitude: 1.75,
+    speed: 2.25,
+    range: 7.3,
+    damage: 12,
+    versusNaval: 43,
+    reload: 2.1,
+  },
+  cutter: {
+    name: "Harbor cutter",
+    role: "Cheap, quick coastal patrol",
+    cost: [80, 0],
+    hp: 105,
+    trainTime: 5,
+    naval: true,
+    speed: 2.2,
+    range: 5.1,
+    damage: 8,
+    versusInfantry: 14,
+    reload: 1,
+  },
+  rocketBarge: {
+    name: "Rocket barge",
+    role: "Bombards clusters of surface enemies",
+    cost: [195, 55],
+    hp: 215,
+    trainTime: 12,
+    naval: true,
+    speed: 0.77,
+    range: 8.2,
+    damage: 30,
+    splash: 1.45,
+    reload: 3.3,
+  },
+  missileCruiser: {
+    name: "Missile cruiser",
+    role: "Engages two targets per volley",
+    cost: [395, 135],
+    hp: 535,
+    trainTime: 22,
+    naval: true,
+    hullLength: 4.7,
+    antiAir: true,
+    speed: 1.02,
+    range: 9.2,
+    damage: 26,
+    versusAir: 36,
+    reload: 2.55,
+    dualTarget: true,
+    requires: "heavyHulls",
   },
   turret: {
     name: "Defense turret",
@@ -561,15 +736,53 @@ const PROJECTS = {
     preview: "marksman",
     role: "Unlocks marksmen at barracks",
   },
+  infantryWeapons: {
+    facility: "infantrySchool",
+    name: "Infantry weapons I",
+    cost: [80, 15],
+    seconds: 13,
+    preview: "infantry",
+    role: "+2 damage per infantry hit",
+    attack: 2,
+  },
+  infantryWeapons2: {
+    facility: "infantrySchool",
+    name: "Infantry weapons II",
+    requires: "infantryWeapons",
+    cost: [120, 30],
+    seconds: 18,
+    preview: "gunner",
+    role: "Another +2 damage per infantry hit",
+    attack: 2,
+  },
+  fieldTriage: {
+    facility: "infantrySchool",
+    name: "Field triage",
+    cost: [105, 30],
+    seconds: 16,
+    preview: "surgeon",
+    role: "Unlocks field surgeons at barracks",
+  },
   bodyArmor: {
     facility: "infantrySchool",
-    name: "Body armor",
+    name: "Body armor I",
     cost: [80, 15],
     seconds: 13,
     preview: "gunner",
     role: "Infantry absorb 1 damage per hit",
     protection: 1,
   },
+  bodyArmor2: {
+    facility: "infantrySchool",
+    name: "Body armor II",
+    requires: "bodyArmor",
+    cost: [120, 30],
+    seconds: 18,
+    preview: "breacher",
+    role: "Infantry absorb another 1 damage per hit",
+    protection: 1,
+  },
+
   assaultAviation: {
     facility: "avionicsLab",
     name: "Assault aviation",
@@ -580,30 +793,98 @@ const PROJECTS = {
   },
   airWeapons: {
     facility: "avionicsLab",
-    name: "Aircraft weapons",
+    name: "Aircraft weapons I",
     cost: [120, 35],
     seconds: 16,
     preview: "interceptor",
     role: "+3 damage per aircraft hit",
     attack: 3,
   },
+  airWeapons2: {
+    facility: "avionicsLab",
+    name: "Aircraft weapons II",
+    requires: "airWeapons",
+    cost: [180, 55],
+    seconds: 22,
+    preview: "strikeJet",
+    role: "Another +3 damage per aircraft hit",
+    attack: 3,
+  },
+  airArmor: {
+    facility: "avionicsLab",
+    name: "Airframe armor I",
+    cost: [115, 30],
+    seconds: 15,
+    preview: "transport",
+    role: "Aircraft absorb 2 damage per hit",
+    protection: 2,
+  },
+  airArmor2: {
+    facility: "avionicsLab",
+    name: "Airframe armor II",
+    requires: "airArmor",
+    cost: [170, 50],
+    seconds: 21,
+    preview: "gunship",
+    role: "Aircraft absorb another 2 damage per hit",
+    protection: 2,
+  },
+  flightCoordination: {
+    facility: "avionicsLab",
+    name: "Flight coordination",
+    cost: [150, 45],
+    seconds: 20,
+    preview: "twinTail",
+    role: "Unlocks twin-tail fighters at helipads",
+  },
+
   heavyHulls: {
     facility: "navalBureau",
     name: "Heavy hulls",
     cost: [175, 55],
     seconds: 24,
     preview: "battleship",
-    role: "Unlocks destroyers and battleships at shipyards",
+    role: "Unlocks destroyers, battleships and missile cruisers at shipyards",
+  },
+  navalWeapons: {
+    facility: "navalBureau",
+    name: "Naval weapons I",
+    cost: [130, 35],
+    seconds: 17,
+    preview: "patrolBoat",
+    role: "+4 damage per naval hit",
+    attack: 4,
+  },
+  navalWeapons2: {
+    facility: "navalBureau",
+    name: "Naval weapons II",
+    requires: "navalWeapons",
+    cost: [195, 60],
+    seconds: 24,
+    preview: "destroyer",
+    role: "Another +4 damage per naval hit",
+    attack: 4,
   },
   hullPlating: {
     facility: "navalBureau",
-    name: "Hull reinforcement",
+    name: "Hull reinforcement I",
     cost: [130, 35],
     seconds: 17,
     preview: "frigate",
     role: "Ships absorb 3 damage per hit",
     protection: 3,
   },
+  hullPlating2: {
+    facility: "navalBureau",
+    name: "Hull reinforcement II",
+    requires: "hullPlating",
+    cost: [195, 60],
+    seconds: 24,
+    preview: "battleship",
+    role: "Ships absorb another 3 damage per hit",
+    protection: 3,
+  },
+
   // Restored games can finish an already paid project under its original terms.
   fieldSystems: {
     facility: "armory",
@@ -1811,6 +2092,40 @@ class Battle {
       0,
     );
   }
+  hit(u, t, fraction = 1, origin = u) {
+    const stats = TYPES[u.type];
+    t.hp -= Math.max(
+      1,
+      Math.round(
+        (matchupDamage(stats, TYPES[t.type]) +
+          this.researchBonus(u, "attack")) *
+          fraction,
+      ) -
+        (TYPES[t.type].baseProtection || 0) -
+        this.researchBonus(t, "protection"),
+    );
+    if (t.team === "ally" && (t.angle === undefined || t.type === "truck"))
+      this.warn(
+        TYPES[t.type].name + " under attack",
+        t,
+        t === this.hq ? 3 : 2,
+        7,
+      );
+
+    const duration =
+      stats.armor || u.type === "rocketeer" || stats.naval ? 0.32 : 0.18;
+    this.shots.push({
+      source: u.type,
+      x: origin.x,
+      y: origin.y,
+      z: (stats.altitude || 0) + 0.48,
+      tx: t.x,
+      ty: t.y,
+      tz: (TYPES[t.type].altitude || 0) + 0.37,
+      life: duration,
+      duration,
+    });
+  }
   fight(u, targets, dt) {
     const stats = TYPES[u.type],
       range = stats.range;
@@ -1845,33 +2160,25 @@ class Battle {
       if (stats.armor || stats.groundDefense) u.aimAngle = heading;
       else u.angle = heading;
       if (!u.cool) {
-        t.hp -= Math.max(
-          1,
-          matchupDamage(stats, TYPES[t.type]) +
-            this.researchBonus(u, "attack") -
-            this.researchBonus(t, "protection"),
-        );
-        if (t.team === "ally" && (t.angle === undefined || t.type === "truck"))
-          this.warn(
-            TYPES[t.type].name + " under attack",
-            t,
-            t === this.hq ? 3 : 2,
-            7,
-          );
         u.cool = stats.reload;
-        const duration =
-          stats.armor || u.type === "rocketeer" || stats.naval ? 0.32 : 0.18;
-        this.shots.push({
-          source: u.type,
-          x: u.x,
-          y: u.y,
-          z: (stats.altitude || 0) + 0.48,
-          tx: t.x,
-          ty: t.y,
-          tz: (TYPES[t.type].altitude || 0) + 0.37,
-          life: duration,
-          duration,
-        });
+        this.hit(u, t);
+        if (stats.dualTarget || stats.splash) {
+          let second = null,
+            nearest = Infinity;
+          for (const foe of targets[u.team === "ally" ? "enemy" : "ally"]) {
+            if (foe === t || foe.hp <= 0 || !canEngage(u, foe)) continue;
+            if (stats.splash) {
+              if (distance(t, foe) <= stats.splash) this.hit(u, foe, 0.5, t);
+            } else {
+              const d = distance(u, foe);
+              if (d <= range && d < nearest) {
+                nearest = d;
+                second = foe;
+              }
+            }
+          }
+          if (second) this.hit(u, second);
+        }
       }
     } else if (!stats.groundDefense && (t || u.goal)) {
       if (this.move(u, t || u.goal, dt, stats.speed) && !t) u.goal = null;
@@ -1932,40 +2239,44 @@ class Battle {
           (!u.goal || u.movement === "attackMove") &&
           (!stats.fieldRepair || stock.metal >= 1)
         ) {
-          let patient = null,
-            lowest = 1;
+          const patients = [];
           for (const v of targets[u.team]) {
             const compatible = stats.fieldRepair
               ? stats.naval
                 ? TYPES[v.type].naval
                 : TYPES[v.type].armor || v.type === "truck"
               : TYPES[v.type].infantry;
-            if (!compatible || v === u || v.hp <= 0) continue;
-            const health = v.hp / v.maxHp;
             if (
-              health < lowest &&
-              (u.x - v.x) ** 2 + (u.y - v.y) ** 2 <= range ** 2
-            ) {
-              lowest = health;
-              patient = v;
-            }
+              !compatible ||
+              v === u ||
+              v.hp <= 0 ||
+              v.hp >= v.maxHp ||
+              (u.x - v.x) ** 2 + (u.y - v.y) ** 2 > range ** 2
+            )
+              continue;
+            patients.push(v);
+            if (u.cool) break;
           }
-          if (patient) {
+          if (patients.length) {
             if (!u.cool) {
-              if (stats.fieldRepair) stock.metal--;
-              patient.hp = Math.min(
-                patient.maxHp,
-                patient.hp + (stats.heal || stats.fieldRepair),
-              );
+              patients.sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp);
+              for (const patient of patients.slice(0, stats.patients || 1)) {
+                if (stats.fieldRepair) stock.metal--;
+                patient.hp = Math.min(
+                  patient.maxHp,
+                  patient.hp + (stats.heal || stats.fieldRepair),
+                );
+                this.shots.push({
+                  x: u.x,
+                  y: u.y,
+                  z: (stats.altitude || 0) + 0.48,
+                  tx: patient.x,
+                  ty: patient.y,
+                  life: 0.24,
+                  heal: true,
+                });
+              }
               u.cool = stats.reload;
-              this.shots.push({
-                x: u.x,
-                y: u.y,
-                tx: patient.x,
-                ty: patient.y,
-                life: 0.24,
-                heal: true,
-              });
             }
             continue;
           }

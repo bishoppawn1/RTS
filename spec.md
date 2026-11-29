@@ -59,6 +59,22 @@ The in-game field manual compares cost, production time, HP, reach, speed, and d
 | Marksman | Barracks · Precision training | 90 | 5 | 7 s |
 | Siege gun | Vehicle factory · Advanced chassis | 235 | 65 | 13 s |
 | Assault gunship | Helipad · Assault aviation | 245 | 95 | 15 s |
+| Field surgeon | Barracks · Field triage | 115 | 20 | 9 s |
+| Breacher | Barracks | 70 | 0 | 6 s |
+| Skirmisher | Barracks | 40 | 0 | 3 s |
+| Air-defense trooper | Barracks | 75 | 5 | 6 s |
+| Recovery crawler | Vehicle factory | 125 | 15 | 8 s |
+| Guard tank | Vehicle factory | 165 | 40 | 9 s |
+| Twin-tail fighter | Helipad · Flight coordination | 240 | 95 | 14 s |
+| Medevac helicopter | Helipad | 145 | 45 | 9 s |
+| Maritime patrol plane | Helipad | 185 | 55 | 11 s |
+| Harbor cutter | Shipyard | 80 | 0 | 5 s |
+| Rocket barge | Shipyard | 195 | 55 | 12 s |
+| Missile cruiser | Shipyard · Heavy hulls | 395 | 135 | 22 s |
+
+Breachers specialize against buildings. Skirmishers are fast, lightly protected infantry. Air-defense troopers engage aircraft exclusively. Field surgeons treat up to three different friendly infantry within 3.2 tiles, restoring up to 10 HP each every 1.5 seconds, prioritizing the lowest health fractions. Medevac helicopters fly over terrain to treat one infantry member at a time. Recovery crawlers spend one metal to repair up to 10 HP on another ground vehicle every 1.5 seconds. Guard tanks absorb 3 damage per hit before research.
+
+Twin-tail fighters can hit two different aircraft in a volley. Maritime patrol planes specialize against ships. Harbor cutters cost only metal. Rocket barges deal half damage, rounded to the nearest integer before armor, to other enemy surface targets within 1.45 tiles of impact. Missile cruisers can hit two distinct surface or air targets per volley. A second shot requires another eligible enemy within weapon range.
 
 ## Research
 
@@ -70,13 +86,18 @@ Each specialist facility runs one paid project at a time. Multiple facilities ca
 | Armory | Vehicle plating I / II | 100 / 20, then 155 / 40 | 14 s, then 20 s | Each tier absorbs 2 damage per incoming hit on ground vehicles, including haulers. |
 | Armory | Advanced chassis | 135 / 35 | 18 s | Factories can build siege guns and tank destroyers. |
 | Infantry school | Precision training | 70 / 10 | 12 s | Barracks can train marksmen. |
-| Infantry school | Body armor | 80 / 15 | 13 s | Infantry absorb 1 damage per incoming hit. |
+| Infantry school | Infantry weapons I / II | 80 / 15, then 120 / 30 | 13 s, then 18 s | Each tier adds 2 damage per infantry hit. |
+| Infantry school | Body armor I / II | 80 / 15, then 120 / 30 | 13 s, then 18 s | Each tier absorbs 1 damage per incoming hit on infantry. |
+| Infantry school | Field triage | 105 / 30 | 16 s | Barracks can train field surgeons. |
 | Avionics lab | Assault aviation | 125 / 40 | 18 s | Helipads can build assault gunships. |
-| Avionics lab | Aircraft weapons | 120 / 35 | 16 s | Armed aircraft deal 3 more damage per hit. |
-| Naval bureau | Heavy hulls | 175 / 55 | 24 s | Shipyards can launch destroyers and battleships. |
-| Naval bureau | Hull reinforcement | 130 / 35 | 17 s | Ships absorb 3 damage per incoming hit. |
+| Avionics lab | Aircraft weapons I / II | 120 / 35, then 180 / 55 | 16 s, then 22 s | Each tier adds 3 damage per aircraft hit. |
+| Avionics lab | Airframe armor I / II | 115 / 30, then 170 / 50 | 15 s, then 21 s | Each tier absorbs 2 damage per incoming hit on aircraft. |
+| Avionics lab | Flight coordination | 150 / 45 | 20 s | Helipads can build twin-tail fighters. |
+| Naval bureau | Heavy hulls | 175 / 55 | 24 s | Shipyards can launch destroyers, battleships and missile cruisers. |
+| Naval bureau | Naval weapons I / II | 130 / 35, then 195 / 60 | 17 s, then 24 s | Each tier adds 4 damage per naval hit. |
+| Naval bureau | Hull reinforcement I / II | 130 / 35, then 195 / 60 | 17 s, then 24 s | Each tier absorbs 3 damage per incoming hit on ships. |
 
-Each Armory upgrade track requires its own first tier before its second. Attack bonuses add to the damage against the chosen target. Armor then subtracts from that hit, down to a minimum of 1 damage. Structures receive neither bonus. The tank destroyer has 170 HP, reaches 8.2 tiles and deals 54 damage against armor or 14 against other surface targets before upgrades.
+Each attack and armor upgrade track requires its own first tier before its second. Attack bonuses add to the damage against the chosen target. Armor then subtracts from that hit, down to a minimum of 1 damage. Structures receive neither bonus. The tank destroyer has 170 HP, reaches 8.2 tiles and deals 54 damage against armor or 14 against other surface targets before upgrades.
 
 The escort frigate is available at any completed Tidewater shipyard and provides air defense. The destroyer specializes against other ships. The battleship has 790 HP and can bombard buildings from 10.4 tiles away, but needs an escort against aircraft. All three use deeper water, deploy offshore, and spread out in formation.
 
