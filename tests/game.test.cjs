@@ -265,7 +265,7 @@ test("northern base funds construction, delivers both resources and sends traine
     trainedTank ||= b.units.some(
       (u) =>
         u.team === "enemy" &&
-        u.type === "tank" &&
+        ["lightTank", "tank", "heavyTank"].includes(u.type) &&
         u !== openingTank &&
         u.raiding,
     );
@@ -312,4 +312,71 @@ test("specialists gain their target bonuses and field medics heal friendly infan
   assert.equal(tank.hp, tank.maxHp - 10);
   assert.equal(enemy.hp, enemy.maxHp - 10);
   assert(medic.cool > 0);
+});
+
+test("both factories produce three armor classes with distinct costs, speed, and strength", () => {
+  const b = game();
+  b.nextDecision = Infinity;
+  for (const team of ["ally", "enemy"]) {
+    const stock = b.stock(team);
+    stock.metal = 2400;
+    stock.oil = 600;
+    const location = team === "ally" ? plot(b, "factory") : { x: -2.5, y: -11 };
+    const factory = b.build(location, "factory", team);
+    assert(factory);
+    b.updateBuildings(14);
+    const metal = stock.metal,
+      oil = stock.oil;
+    for (const type of ["lightTank", "tank", "heavyTank"])
+      assert(b.train(factory, type, team));
+    assert.equal(stock.metal, metal - 580);
+    assert.equal(stock.oil, oil - 175);
+    assert.equal(factory.queue.map((j) => j.left).join(","), "6,8,13");
+    for (const t of [6, 8, 13]) b.updateBuildings(t);
+    const [light, medium, heavy] = ["lightTank", "tank", "heavyTank"].map(
+      (type) => b.units.find((u) => u.team === team && u.type === type),
+    );
+    assert(light.hp < medium.hp && medium.hp < heavy.hp);
+  }
+  for (const [type, hit] of [
+    ["lightTank", 17],
+    ["tank", 32],
+    ["heavyTank", 55],
+  ]) {
+    const duel = new Battle();
+    duel.units = [];
+    const tank = duel.spawn(type, { x: 6, y: 4 }),
+      rocket = duel.spawn("rocketeer", { x: 7, y: 4 }, "enemy");
+    duel.tick(0.05);
+    assert.equal(tank.maxHp - tank.hp, 42);
+    assert.equal(rocket.maxHp - rocket.hp, hit);
+  }
+  const race = new Battle();
+  race.units = [];
+  const runners = ["lightTank", "tank", "heavyTank"].map((type) =>
+    race.spawn(type, { x: 5, y: 4 }),
+  );
+  for (const u of runners) race.command([u], { x: 10, y: 4 }, null, "move");
+  advance(race, 1);
+  assert(runners[0].x > runners[1].x && runners[1].x > runners[2].x);
+});
+test("a sustained northern economy fields light and heavy armor in attack waves", () => {
+  const b = game();
+  b.hq.hp = b.hq.maxHp = 20000;
+  const initialTank = b.units.find(
+    (u) => u.team === "enemy" && u.type === "tank",
+  );
+  const seen = new Set();
+  for (let i = 0; i < 12000 && seen.size < 3; i++) {
+    b.tick(0.05);
+    for (const u of b.units)
+      if (
+        u !== initialTank &&
+        u.team === "enemy" &&
+        u.raiding &&
+        ["lightTank", "tank", "heavyTank"].includes(u.type)
+      )
+        seen.add(u.type);
+  }
+  assert.equal(seen.size, 3);
 });

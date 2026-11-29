@@ -23,7 +23,7 @@ const TYPES = {
     hp: 760,
     buildTime: 14,
     tiles: [3, 3],
-    produces: ["truck", "tank"],
+    produces: ["truck", "lightTank", "tank", "heavyTank"],
   },
   metal: { name: "Metal mine", cost: [140, 0], hp: 500, buildTime: 7 },
   oil: { name: "Oil well", cost: [160, 0], hp: 460, buildTime: 8 },
@@ -77,7 +77,33 @@ const TYPES = {
     versusInfantry: 13,
     role: "Anti-infantry specialist",
   },
+  lightTank: {
+    name: "Light tank",
+    cost: [105, 25],
+    hp: 155,
+    trainTime: 6,
+    armor: true,
+    speed: 1.5,
+    range: 3.1,
+    damage: 17,
+    reload: 1.4,
+    role: "Fast raiding armor",
+  },
+  heavyTank: {
+    name: "Heavy tank",
+    cost: [295, 95],
+    hp: 470,
+    trainTime: 13,
+    armor: true,
+    speed: 0.66,
+    range: 3.6,
+    damage: 55,
+    reload: 2.45,
+    role: "Heavy assault armor",
+  },
   tank: {
+    armor: true,
+    role: "General-purpose armor",
     name: "Battle tank",
     cost: [180, 55],
     hp: 280,
@@ -557,15 +583,16 @@ class Battle {
     }
     if (reinforcements.length >= 9 || !factory || !barracks) return;
     const pattern = [
-      "infantry",
+      "lightTank",
       "infantry",
       "tank",
       "gunner",
+      "heavyTank",
       "rocketeer",
-      "tank",
+      "infantry",
     ];
     const type = pattern[this.recruitIndex % pattern.length],
-      producer = type === "tank" ? factory : barracks;
+      producer = TYPES[type].armor ? factory : barracks;
     if (this.train(producer, type, "enemy")) this.recruitIndex++;
   }
   removeDestroyedStructures() {
@@ -675,12 +702,11 @@ class Battle {
       if (t && distance(u, t) <= range) {
         u.angle = Math.atan2(t.y - u.y, t.x - u.x);
         if (!u.cool) {
-          const bonus =
-            t.type === "tank"
-              ? stats.versusTank
-              : TYPES[t.type].infantry
-                ? stats.versusInfantry
-                : null;
+          const bonus = TYPES[t.type].armor
+            ? stats.versusTank
+            : TYPES[t.type].infantry
+              ? stats.versusInfantry
+              : null;
           t.hp -= bonus ?? stats.damage;
           u.cool = stats.reload;
           this.shots.push({ x: u.x, y: u.y, tx: t.x, ty: t.y, life: 0.18 });
