@@ -212,6 +212,7 @@ class Battle {
       : "foothold";
     this.operation = OPERATIONS[this.operationId];
     this.id = 0;
+    this.orderId = 0;
     this.time = 0;
     this.metal = 420;
     this.oil = 0;
@@ -308,6 +309,16 @@ class Battle {
     const [metal, oil] = TYPES[type].cost,
       account = this.stock(team);
     return account.metal >= metal * count && account.oil >= oil * count;
+  }
+  shortfall(type, team = "ally", count = 1) {
+    const stock = this.stock(team);
+    const missing = ["metal", "oil"]
+      .map((resource, i) => {
+        const amount = Math.ceil(TYPES[type].cost[i] * count - stock[resource]);
+        return amount > 0 ? amount + " more " + resource : "";
+      })
+      .filter(Boolean);
+    return missing.length ? "Need " + missing.join(" and ") : "";
   }
   pay(type, team, count = 1) {
     const [metal, oil] = TYPES[type].cost,
@@ -466,7 +477,7 @@ class Battle {
     }
     return this.canBuy(type, team, buildings.length)
       ? ""
-      : "Insufficient resources";
+      : this.shortfall(type, team, buildings.length);
   }
   train(building, type, team = "ally") {
     const buildings = Array.isArray(building)
@@ -475,8 +486,31 @@ class Battle {
     if (this.productionBlock(buildings, type, team)) return false;
     this.pay(type, team, buildings.length);
     for (const b of buildings)
-      b.queue.push({ type, left: TYPES[type].trainTime });
+      b.queue.push({ id: ++this.orderId, type, left: TYPES[type].trainTime });
     return true;
+  }
+  refundFor(job) {
+    const stats = TYPES[job.type];
+    const remaining = bound(job.left / stats.trainTime, 0, 1);
+    return stats.cost.map((amount) => Math.floor(amount * remaining));
+  }
+  cancelProduction(building, job, team = "ally") {
+    if (
+      this.end ||
+      !this.facilities.includes(building) ||
+      building.team !== team ||
+      !building.built ||
+      building.hp <= 0
+    )
+      return null;
+    const index = building.queue.indexOf(job);
+    if (index < 0) return null;
+    const [metal, oil] = this.refundFor(job);
+    building.queue.splice(index, 1);
+    const stock = this.stock(team);
+    stock.metal += metal;
+    stock.oil += oil;
+    return { metal, oil };
   }
   updateBuildings(dt) {
     for (const b of [...this.facilities, ...this.sites]) {

@@ -118,6 +118,17 @@
             data-icon="focus"
           ></button>
         </div>
+        <section id="queuePanel" aria-label="Production queues" hidden>
+          <div class="panel-head">
+            <span>Production queues</span
+            ><button
+              id="closeQueue"
+              data-icon="close"
+              aria-label="Close production queues"
+            ></button>
+          </div>
+          <div id="queueRows"></div>
+        </section>
         <div id="message" role="status"></div>
         <div id="placement" hidden></div>
       </section>
@@ -157,7 +168,16 @@
             <span
               ><i data-icon="commands"></i><b id="commandTitle">ORDERS</b></span
             >
-            <button id="selectProducers" hidden></button>
+            <div class="production-tools">
+              <button
+                id="openQueue"
+                aria-controls="queuePanel"
+                aria-expanded="false"
+                hidden
+              >
+                Queue</button
+              ><button id="selectProducers" hidden></button>
+            </div>
           </div>
           <div id="cards"></div>
         </div>

@@ -586,3 +586,31 @@ test("both coastal starting economies function and northern patrol boats reach f
   assert(enemyBoat, "northern shipyard launched a patrol boat");
   assert(fired, "the naval lane reaches the player's HQ");
 });
+
+test("canceling a queued or active order refunds only the chosen producer and job", () => {
+  const b = game();
+  b.nextDecision = Infinity;
+  b.metal = 1600;
+  b.oil = 600;
+  const a = b.build(plot(b, "factory"), "factory"),
+    c = b.build(plot(b, "factory"), "factory");
+  b.updateBuildings(14);
+  assert(b.train([a, c], "lightTank"));
+  assert(b.train([a, c], "heavyTank"));
+  const [front, back] = a.queue,
+    balance = [b.metal, b.oil];
+  b.updateBuildings(3);
+  assert.equal(b.cancelProduction(a, c.queue[1]), null);
+  assert.equal(b.cancelProduction(a, back, "enemy"), null);
+  assert.deepEqual(Object.values(b.cancelProduction(a, back)), [295, 95]);
+  assert.equal(a.queue[0], front);
+  assert.deepEqual(Object.values(b.cancelProduction(a, front)), [52, 12]);
+  assert.equal(b.cancelProduction(a, front), null);
+  assert.equal(a.queue.length, 0);
+  assert.equal(c.queue.length, 2);
+  assert.deepEqual([b.metal, b.oil], [balance[0] + 347, balance[1] + 107]);
+  const completed = c.queue[0];
+  b.updateBuildings(3);
+  assert.equal(b.cancelProduction(c, completed), null);
+  assert.equal(c.queue[0].type, "heavyTank");
+});

@@ -98,7 +98,7 @@ function contextTypes() {
 function locked(type) {
   if (orders[type]) return "";
   if (!TYPES[type].buildTime) return sim.productionBlock(selected, type);
-  if (!sim.canBuy(type)) return "Insufficient resources";
+  if (!sim.canBuy(type)) return sim.shortfall(type);
   return "";
 }
 function thumbnail(cv, type, opts = {}) {
@@ -120,7 +120,8 @@ function thumbnail(cv, type, opts = {}) {
     r.height * (large || TYPES[type].altitude ? 0.74 : 0.65),
   );
   if (TYPES[type].infantry) p.scale *= 1.55;
-  if (TYPES[type].altitude || TYPES[type].naval || type === "heavyTank") p.scale *= 0.78;
+  if (TYPES[type].altitude || TYPES[type].naval || type === "heavyTank")
+    p.scale *= 0.78;
   model(p, type, opts);
 }
 function drawCards(host, types) {
@@ -167,11 +168,101 @@ function drawCards(host, types) {
         (o ? ", " + o + " oil" : "") +
         (TYPES[type].role ? " · " + TYPES[type].role : "");
     }
+    b.dataset.hint = b.title;
     b.onclick = () => action(type);
     host.append(b);
     if (!order) thumbnail(b.querySelector("canvas"), type);
   }
 }
+let queueSignature = "",
+  queueJobs = [];
+function showQueue(open) {
+  if (open) showBuild(false);
+  $("queuePanel").hidden = !open;
+  $("openQueue").setAttribute("aria-expanded", String(open));
+  queueSignature = "";
+  queueJobs = [];
+  if (open) updateQueue();
+}
+function updateQueue() {
+  const buildings = selected.filter(
+    (b) => sim.canRally(b) && TYPES[b.type].produces,
+  );
+  const count = buildings.reduce((sum, b) => sum + b.queue.length, 0);
+  $("openQueue").textContent = "Queue " + count;
+  if ($("queuePanel").hidden) return;
+  if (!buildings.length) {
+    showQueue(false);
+    return;
+  }
+  const signature = buildings
+    .map((b) => b.id + ":" + b.built + ":" + b.queue.map((j) => j.id).join(","))
+    .join("/");
+  if (signature !== queueSignature) {
+    queueSignature = signature;
+    queueJobs = [];
+    const host = $("queueRows");
+    host.replaceChildren();
+    for (const [i, b] of buildings.entries()) {
+      const name =
+        TYPES[b.type].panel + (buildings.length > 1 ? " " + (i + 1) : "");
+      const section = document.createElement("section");
+      const heading = document.createElement("h3");
+      heading.textContent = name + " · " + b.queue.length + "/5";
+      section.append(heading);
+      if (!b.queue.length) {
+        const empty = document.createElement("p");
+        empty.textContent = b.built ? "Queue empty" : "Under construction";
+        section.append(empty);
+      }
+      for (const [index, job] of b.queue.entries()) {
+        const row = document.createElement("div");
+        row.className = "queue-job";
+        row.innerHTML =
+          '<span class="queue-unit">' +
+          TYPES[job.type].name +
+          '<small class="queue-refund"></small></span><span class="queue-stage"></span><button type="button">Cancel</button>';
+        const cancel = row.querySelector("button");
+        cancel.setAttribute(
+          "aria-label",
+          "Cancel " + TYPES[job.type].name + " at " + name,
+        );
+        cancel.onclick = () => {
+          const refund = sim.cancelProduction(b, job);
+          if (refund)
+            notify(
+              TYPES[job.type].name +
+                " canceled · " +
+                refund.metal +
+                " metal" +
+                (refund.oil ? " and " + refund.oil + " oil" : "") +
+                " returned",
+            );
+          ui();
+        };
+        queueJobs.push({ job, index, row, cancel });
+        section.append(row);
+      }
+      host.append(section);
+    }
+  }
+  for (const { job, index, row, cancel } of queueJobs) {
+    const [metal, oil] = sim.refundFor(job);
+    row.querySelector(".queue-refund").textContent =
+      "Refund " + metal + " metal" + (oil ? " · " + oil + " oil" : "");
+    row.querySelector(".queue-stage").textContent = index
+      ? "Waiting"
+      : Math.ceil(job.left) + "s left";
+    row.style.setProperty(
+      "--progress",
+      100 * (1 - job.left / TYPES[job.type].trainTime) + "%",
+    );
+    cancel.title =
+      "Return " + metal + " metal" + (oil ? " and " + oil + " oil" : "");
+  }
+}
+$("openQueue").onclick = () => showQueue($("queuePanel").hidden);
+$("closeQueue").onclick = () => showQueue(false);
 function cards() {
   const commands = contextTypes();
   const producer =
@@ -180,6 +271,7 @@ function cards() {
     ? TYPES[selected[0].type].panel.toUpperCase() + " PRODUCTION"
     : "ORDERS";
   $("selectProducers").hidden = !producer;
+  $("openQueue").hidden = !producer;
   $("selectProducers").textContent = producer
     ? "Select " + TYPES[selected[0].type].plural
     : "";
@@ -200,6 +292,7 @@ function showBuild(open) {
   $("buildMenu").hidden = !open;
   $("openBuild").setAttribute("aria-expanded", String(open));
   if (open) {
+    showQueue(false);
     cancelMode();
     drawCards($("buildCards"), buildTypes());
     ui();
@@ -291,6 +384,7 @@ function action(type) {
   ui();
 }
 function choose(arr) {
+  showQueue(false);
   selected = arr;
   artKey = "";
   cancelMode();
@@ -407,6 +501,7 @@ function ui() {
       TYPES[o.type].range +
       " tiles";
   $("detail").textContent = detail;
+  updateQueue();
   const k =
     (o?.type || "") +
     o?.built +
@@ -422,7 +517,10 @@ function ui() {
   }
   document.querySelectorAll(".card").forEach((b) => {
     b.classList.toggle("active", mode === b.dataset.type);
-    b.classList.toggle("disabled", Boolean(locked(b.dataset.type)));
+    const reason = locked(b.dataset.type);
+    b.classList.toggle("disabled", Boolean(reason));
+    b.setAttribute("aria-disabled", String(Boolean(reason)));
+    b.title = b.dataset.hint + (reason ? " · " + reason : "");
   });
   while (sim.events.length) notify(sim.events.shift());
   if (performance.now() > messageUntil) $("message").textContent = "";
@@ -901,7 +999,7 @@ function manual() {
   stop();
   dialog(
     "Field manual",
-    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter. On <b>Tidewater</b>, construct a shipyard on your marked berth to launch patrol boats for coastal combat and air defense. Choose a map from the operation name at the top left.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Right-click an enemy to focus fire. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses.</li></ul>",
+    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Open <b>Queue</b> to cancel an individual order. Waiting units refund their full price. An active order refunds the unbuilt portion. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter. On <b>Tidewater</b>, construct a shipyard on your marked berth to launch patrol boats for coastal combat and air defense. Choose a map from the operation name at the top left.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Right-click an enemy to focus fire. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses.</li></ul>",
     [["Return to field", resume]],
   );
 }
@@ -930,6 +1028,7 @@ addEventListener("keydown", (e) => {
   if (k === "escape") {
     cancelMode();
     showBuild(false);
+    showQueue(false);
   }
   if (k === "b") showBuild($("buildMenu").hidden);
   if (k === " ") pauseMenu();
