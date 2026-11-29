@@ -19,10 +19,12 @@ Construction spends the cost and reserves the site immediately. Scaffolding and 
 | Refinery | 150 | 0 | 10 s | 3 × 2 tiles. Receives both resources. Each completed refinery supplies one hauler. |
 | Barracks | 110 | 0 | 8 s | 3 × 2 tiles. Trains infantry. |
 | Vehicle factory | 190 | 0 | 14 s | 3 × 3 tiles. Builds haulers and three tank classes. |
+| Motor pool | 135 | 0 | 10 s | 3 × 2 tiles. Builds scout cars and flak carriers. |
+| Flight hangar | 230 | 50 | 15 s | 4 × 3 tiles. Launches interceptors and strike aircraft. |
 | Metal mine | 140 | 0 | 7 s | Metal deposit. Extracts 4.2 metal per second. |
 | Oil well | 160 | 0 | 8 s | Oil field. Extracts 3.2 oil per second. |
-| Helipad | 200 | 25 | 12 s | 3 × 2 tiles. Produces scout helicopters. |
-| Shipyard | 175 | 20 | 12 s | Marked friendly berth on Tidewater. Launches patrol boats and coastal monitors. |
+| Helipad | 200 | 25 | 12 s | 3 × 2 tiles. Produces scout and transport helicopters. |
+| Shipyard | 175 | 20 | 12 s | Marked friendly berth on Tidewater. Launches patrol boats, coastal monitors, torpedo boats, and fleet tenders. |
 
 The in-game field manual compares cost, production time, HP, reach, speed, and damage by producer. Select a factory or barracks to open its production panel. Shift-click matching buildings for a group, or use **Select factories** or **Select barracks** to select every completed producer of that type. Each click orders one unit at every selected building. Two Tank clicks with two factories queue four tanks for 720 metal and 220 oil. If any selected queue is full or the combined cost exceeds the stockpile, the entire order waits for a new click. Each barracks or factory processes one unit at a time and can hold five orders, including the active order. Separate buildings can produce concurrently. **Queue** shows the orders for each selected producer. Canceling a waiting unit refunds its full metal and oil. Canceling an active unit refunds the fraction of each resource corresponding to remaining build time, rounded down. Other producers continue independently.
 
@@ -37,6 +39,13 @@ The in-game field manual compares cost, production time, HP, reach, speed, and d
 | Light tank | Vehicle factory | 105 | 25 | 6 s |
 | Battle tank | Vehicle factory | 180 | 55 | 8 s |
 | Heavy tank | Vehicle factory | 295 | 95 | 13 s |
+| Scout car | Motor pool | 70 | 0 | 5 s |
+| Flak carrier | Motor pool | 145 | 35 | 9 s |
+| Transport helicopter | Helipad | 155 | 50 | 10 s |
+| Interceptor | Flight hangar | 160 | 65 | 10 s |
+| Strike aircraft | Flight hangar | 220 | 85 | 13 s |
+| Torpedo boat | Shipyard | 140 | 40 | 8 s |
+| Fleet tender | Shipyard | 135 | 25 | 9 s |
 | Scout helicopter | Helipad | 165 | 65 | 10 s |
 | Patrol boat | Shipyard | 130 | 45 | 8 s |
 | Coastal monitor | Shipyard | 230 | 85 | 14 s |
@@ -52,6 +61,10 @@ Scout helicopters have 145 HP, travel 2.25 tiles per second, and hit air or grou
 Patrol boats have 210 HP, move at 1.65 tiles per second, and deal 20 damage every 1.65 seconds within 7.2 tiles. They can engage shore units, buildings, aircraft, and other boats. Ships stay in navigable water. Inland move orders and shipyard rallies resolve to the closest navigable water cell. Destroyed shipyards leave their berth available for reconstruction. On Tidewater the enemy also constructs a shipyard, pays for boats, and attacks along the coast.
 
 Coastal monitors have 325 HP, travel at 0.82 tiles per second, and reach 8.8 tiles. They hit structures for 70 and surface units for 30 every 3.4 seconds. They favor buildings within reach and need an escort against aircraft. The northern shipyard can build monitors later in its production cycle.
+
+A transport helicopter has six seats. Select it, press **G**, and click a squad or pickup point. Right-clicking a friendly soldier also orders pickup. The helicopter takes the nearest friendly infantry within 2.2 tiles on arrival. Embarked soldiers retain their health and control groups and cannot act or be targeted independently. Press **U** and click open land on the field or tactical map to unload. Passengers without a free landing spot stay aboard. Losing the helicopter costs everyone aboard.
+
+Scout cars are inexpensive, fast raiders that favor infantry. Flak carriers have a 7.4-tile reach and favor aircraft. Interceptors engage only aircraft. Strike aircraft engage surface targets and hit armor for 48. Torpedo boats hit vessels for 44 and other surface targets for 10. Fleet tenders spend one metal to restore up to nine HP to another friendly boat within 3.25 tiles every 1.5 seconds.
 
 ## Northern base
 
@@ -69,7 +82,7 @@ Select a completed refinery and open **Hauler routes (L)** to see reserves, each
 
 ## Repairs
 
-Field mechanics are unarmed infantry who can accompany armor across the larger maps. While idle or attack-moving, each mechanic spends one metal to restore up to five HP to a nearby friendly tank or hauler every 1.5 seconds within 2.2 tiles. Move orders take priority.
+Field mechanics are unarmed infantry who can accompany armor across the larger maps. While idle or attack-moving, each mechanic spends one metal to restore up to five HP to a nearby friendly armored vehicle or hauler every 1.5 seconds within 2.2 tiles. Move orders take priority.
 
 Choose **Repair (V)** on damaged vehicles to send each to its nearest compatible producer, or right-click the desired producer. Factories repair haulers and tanks, helipads repair helicopters, and shipyards repair patrol boats. One bay works in request order independently of the production queue. Service starts on physical arrival and costs one metal per increment of up to 8 HP every half second. Empty stockpiles pause work. A new movement order releases the bay. Haulers retain their cargo and assigned collection route. The northern army can service damaged reserves through its own economy.
 

@@ -20,6 +20,8 @@ const matchFields = [
 function packCheckpoint(battle, view) {
   if (battle.end) throw new Error("This operation has ended");
   const entities = [...battle.structures, ...battle.units];
+  for (const u of battle.units)
+    if (u.passengers) entities.push(...u.passengers);
   const byId = new Map(entities.map((o) => [o.id, o]));
   const records = entities.map((o) => {
     const { labelRect, ...record } = o;
@@ -37,7 +39,7 @@ function packCheckpoint(battle, view) {
     berths: battle.berths,
     hq: battle.hq,
     enemy: battle.enemy,
-    groups: battle.groups.map((_, i) => battle.groupMembers(i)),
+    groups: battle.groups.map((_, i) => battle.groupMembers(i, true)),
     navVersion: battle.nav?.version || 1,
     records,
     view,
@@ -168,6 +170,30 @@ function unpackCheckpoint(text) {
     b[k] = resolve(raw[k]);
     if (!b[k].every((o) => o && byId.get(o.id) === o)) invalid();
   }
+  const embarked = new Set();
+  for (const carrier of b.units) {
+    if (carrier.aboard) invalid();
+    if (!TYPES[carrier.type].seats && !carrier.passengers) continue;
+    if (
+      !TYPES[carrier.type].seats ||
+      !Array.isArray(carrier.passengers) ||
+      carrier.passengers.length > TYPES[carrier.type].seats
+    )
+      invalid();
+    for (const u of carrier.passengers) {
+      if (
+        !u ||
+        !u.aboard ||
+        byId.get(u.id) !== u ||
+        !TYPES[u.type].infantry ||
+        u.team !== carrier.team ||
+        u.hp <= 0 ||
+        embarked.has(u)
+      )
+        invalid();
+      embarked.add(u);
+    }
+  }
   b.groups = resolve(raw.groups);
   if (
     !b.groups.every(
@@ -213,6 +239,8 @@ function unpackCheckpoint(text) {
       y: bound(camera.y, MAP.top, MAP.bottom),
       zoom: bound(camera.zoom, 0.65, 1.8),
     },
-    selection: selection.filter((o) => o && byId.get(o.id) === o && o.hp > 0),
+    selection: selection.filter(
+      (o) => o && byId.get(o.id) === o && o.hp > 0 && !o.aboard,
+    ),
   };
 }

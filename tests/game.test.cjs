@@ -1178,3 +1178,168 @@ test("field mechanics repair nearby friendly armor using real metal and obey mov
   assert(unit.x > 6);
   assert.equal(b.metal, 10);
 });
+
+test("transports preserve a squad across a checkpoint, reject water, and land it on distinct clear cells", () => {
+  const b = game("tidewater");
+  b.nextDecision = 1e8;
+  b.units = [];
+  const start = { x: -10, y: -10 },
+    carrier = b.spawn("transport", start);
+  const troops = Array.from({ length: 7 }, (_, i) =>
+    b.spawn(i % 2 ? "mechanic" : "infantry", {
+      x: start.x + i * 0.15,
+      y: start.y,
+    }),
+  );
+  troops[0].hp = 38;
+  b.saveGroup(0, [troops[0], troops[1]]);
+  const hostile = b.spawn("medic", start, "enemy"),
+    tank = b.spawn("lightTank", start);
+  assert(b.airlift(carrier, start, "pickup"));
+  advance(b, 0.15);
+  assert.equal(carrier.passengers.length, 6);
+  assert(
+    b.units.includes(hostile) &&
+      b.units.includes(tank) &&
+      b.units.includes(troops[6]),
+  );
+  assert(!b.units.includes(troops[0]));
+  assert.equal(b.groupMembers(0).length, 0);
+  assert(!b.airlift(carrier, start, "pickup"));
+  const water = b.nav.position(b.nav.waterCost.findIndex((v) => v > 0));
+  assert(!b.airlift(carrier, water, "unload"));
+  const land = b.nav.snap({ x: -18, y: -24 });
+  assert(b.airlift(carrier, land, "unload"));
+  advance(b, 1);
+  assert.equal(carrier.passengers.length, 6);
+  const {
+    battle: restored,
+    selection: [helicopter],
+  } = unpackCheckpoint(
+    packCheckpoint(b, {
+      camera: { x: 0, y: 0, zoom: 1 },
+      selection: [carrier],
+    }),
+  );
+  assert.equal(helicopter.mission, "unload");
+  advance(restored, 12);
+  assert.equal(helicopter.passengers.length, 0);
+  const squad = restored.groupMembers(0);
+  assert.equal(squad.length, 2);
+  assert.equal(squad[0].hp, 38);
+  const landed = restored.units.filter((u) =>
+    troops.slice(0, 6).some((t) => t.id === u.id),
+  );
+  assert.equal(landed.length, 6);
+  assert.equal(new Set(landed.map((u) => restored.nav.cell(u))).size, 6);
+  for (const u of landed)
+    assert(
+      restored.landingGround(u) && Math.hypot(u.x - land.x, u.y - land.y) < 2,
+    );
+});
+
+test("airlift cancellation, obstructed landings and transport losses preserve passenger accounting", () => {
+  const b = game();
+  b.nextDecision = 1e8;
+  const start = b.nav.snap({ x: -10, y: -10 }),
+    carrier = b.spawn("transport", start),
+    passenger = b.spawn("medic", start);
+  b.airlift(carrier, start, "pickup");
+  b.stopUnits([carrier]);
+  advance(b, 0.2);
+  assert(b.units.includes(passenger));
+  b.airlift(carrier, start, "pickup");
+  advance(b, 0.2);
+  assert(!b.units.includes(passenger));
+  const land = b.nav.snap({ x: -9, y: -10 });
+  assert(b.airlift(carrier, land, "unload"));
+  b.nav.cost[b.nav.cell(land)] = 0;
+  advance(b, 1.5);
+  assert.equal(carrier.passengers[0], passenger);
+  const before = b.stats.ally.lost;
+  carrier.hp = 0;
+  advance(b, 0.15);
+  assert.equal(passenger.hp, 0);
+  assert.equal(b.stats.ally.lost, before + 2);
+});
+
+test("new producers train their own paid roster and launch in the correct movement domain", () => {
+  for (const [building, roster] of Object.entries({
+    motorPool: [
+      ["scoutCar", 70, 0, 5],
+      ["flakCarrier", 145, 35, 9],
+    ],
+    airfield: [
+      ["interceptor", 160, 65, 10],
+      ["strikeJet", 220, 85, 13],
+    ],
+    helipad: [["transport", 155, 50, 10]],
+    shipyard: [
+      ["torpedoBoat", 140, 40, 8],
+      ["tender", 135, 25, 9],
+    ],
+  })) {
+    const b = game("tidewater");
+    b.metal = 2000;
+    b.oil = 1000;
+    const site = b.build(
+      building === "shipyard" ? b.berths[0] : plot(b, building),
+      building,
+    );
+    assert(site && !b.train(site, roster[0][0]));
+    b.updateBuildings(15);
+    for (const [type, metal, oil, seconds] of roster) {
+      const balance = [b.metal, b.oil];
+      assert(b.train(site, type));
+      assert.deepEqual(
+        [b.metal, b.oil],
+        [balance[0] - metal, balance[1] - oil],
+      );
+      b.updateBuildings(seconds);
+      const unit = b.units.find((u) => u.type === type);
+      assert(unit && b.canService(unit, site));
+      if (building === "shipyard") assert(b.nav.waterCost[b.nav.cell(unit)]);
+      if (building === "motorPool") assert(b.landingGround(unit));
+      if (building === "airfield" || building === "helipad")
+        assert.equal(unit.x, site.x);
+    }
+  }
+});
+
+test("new specialists acquire their counters and fleet tenders spend metal only on allied hulls", () => {
+  for (const [type, target, alternate, damage] of [
+    ["scoutCar", "infantry", "tank", 13],
+    ["flakCarrier", "helicopter", "tank", 30],
+    ["interceptor", "transport", "infantry", 28],
+    ["strikeJet", "heavyTank", "interceptor", 48],
+    ["torpedoBoat", "patrolBoat", "infantry", 44],
+  ]) {
+    const b = game();
+    b.units = [];
+    b.nextDecision = 1e8;
+    const at = { x: -18, y: -15 };
+    b.spawn(type, at);
+    const other = b.spawn(alternate, { x: -17, y: -15 }, "enemy");
+    const victim = b.spawn(target, { x: -16, y: -15 }, "enemy");
+    b.tick(0.05);
+    assert.equal(other.hp, other.maxHp);
+    assert.equal(victim.hp, victim.maxHp - damage);
+  }
+  const b = game("tidewater");
+  b.units = [];
+  b.nextDecision = 1e8;
+  const at = { x: 18, y: -15 };
+  const tender = b.spawn("tender", at),
+    tank = b.spawn("tank", at),
+    boat = b.spawn("monitor", at);
+  tender.hp = tank.hp = boat.hp = 10;
+  b.metal = 0;
+  b.tick(0.05);
+  assert.equal(boat.hp, 10);
+  b.metal = 1;
+  b.tick(0.05);
+  assert.equal(boat.hp, 19);
+  assert.equal(tender.hp, 10);
+  assert.equal(tank.hp, 10);
+  assert.equal(b.metal, 0);
+});

@@ -66,9 +66,22 @@ function notify(s) {
 function buildTypes() {
   const types = ["refinery", "barracks", "factory", "metal", "oil", "helipad"];
   if (sim.operation.coastal) types.push("shipyard");
+  types.push("motorPool", "airfield");
   return types;
 }
 const orders = {
+  pickup: {
+    name: "Pick up infantry",
+    key: "G",
+    icon: "units",
+    hint: "Load nearby squad",
+  },
+  unload: {
+    name: "Unload troops",
+    key: "U",
+    icon: "flag",
+    hint: "Choose open ground",
+  },
   dispatch: {
     name: "Hauler routes",
     key: "L",
@@ -113,13 +126,25 @@ function contextTypes() {
   if (!units.length) return [];
   return [
     "move",
-    ...(units.some((u) => u.type !== "truck") ? ["attackMove", "patrol"] : []),
+    ...(units.some((u) => u.passengers) ? ["pickup", "unload"] : []),
+    ...(units.some((u) => u.type !== "truck" && !u.passengers)
+      ? ["attackMove", "patrol"]
+      : []),
     ...(units.some((u) => u.type === "truck") ? ["haul"] : []),
     ...(units.some((u) => !TYPES[u.type].infantry) ? ["repair"] : []),
     "halt",
   ];
 }
 function locked(type) {
+  if (
+    type === "pickup" &&
+    !selected.some(
+      (u) => u.passengers && u.passengers.length < TYPES[u.type].seats,
+    )
+  )
+    return "Transport at capacity";
+  if (type === "unload" && !selected.some((u) => u.passengers?.length))
+    return "No troops aboard";
   if (type === "dispatch")
     return selected[0]?.built ? "" : "Construction in progress";
   if (type === "repair") {
@@ -128,7 +153,7 @@ function locked(type) {
     );
     if (!damaged.length) return "Selected vehicles are at full health";
     if (!damaged.some((u) => sim.repairStation(u)))
-      return "Build a matching factory, helipad, or shipyard to repair";
+      return "Build the production building for this unit to repair it";
     return "";
   }
   if (orders[type]) return "";
@@ -495,15 +520,19 @@ function action(type) {
     if (!contextTypes().includes(type)) return;
     mode = type;
     $("placement").textContent =
-      type === "rally"
-        ? "Select a rally point"
-        : type === "patrol"
-          ? "Select the far end of the patrol route"
-          : type === "haul"
-            ? "Select an operating mine or oil well"
-            : "Select " +
-              (type === "attackMove" ? "an attack-move" : "a move") +
-              " destination";
+      type === "pickup"
+        ? "Select friendly infantry or their pickup point"
+        : type === "unload"
+          ? "Select open ground for the landing"
+          : type === "rally"
+            ? "Select a rally point"
+            : type === "patrol"
+              ? "Select the far end of the patrol route"
+              : type === "haul"
+                ? "Select an operating mine or oil well"
+                : "Select " +
+                  (type === "attackMove" ? "an attack-move" : "a move") +
+                  " destination";
   } else if (TYPES[type].buildTime) {
     const dims = TYPES[type].tiles;
     if (dims) {
@@ -616,15 +645,19 @@ function choose(arr) {
   ui();
 }
 function ui() {
-  if (selected.some((o) => o.hp <= 0)) {
-    selected = selected.filter((o) => o.hp > 0);
+  if (selected.some((o) => o.hp <= 0 || o.aboard)) {
+    selected = selected.filter((o) => o.hp > 0 && !o.aboard);
     cancelMode();
     cards();
   }
   let o = selected[0];
   $("metal").textContent = Math.floor(sim.metal);
   $("oil").textContent = Math.floor(sim.oil);
-  $("units").textContent = sim.units.filter((u) => u.team === "ally").length;
+  $("units").textContent = sim.units.reduce(
+    (total, u) =>
+      total + (u.team === "ally" ? 1 + (u.passengers?.length || 0) : 0),
+    0,
+  );
   $("clock").textContent = matchClock(sim.time);
   $("objective").textContent = sim.objective();
   $("threat").hidden = !sim.alert;
@@ -719,6 +752,19 @@ function ui() {
               ? "Attack moving"
               : "Moving"
           : TYPES[o.type].role || "Standing by";
+  if (selected.length === 1 && o?.passengers)
+    detail =
+      (o.service
+        ? o.serviceStatus + " · "
+        : o.mission === "pickup"
+          ? "Flying to pickup · "
+          : o.mission === "unload"
+            ? "Flying to landing · "
+            : "") +
+      o.passengers.length +
+      " / " +
+      TYPES[o.type].seats +
+      " aboard";
   if (selected.length === 1 && o?.waypoints?.length)
     detail += " · " + o.waypoints.length + " queued";
   if (selected.length === 1 && TYPES[o?.type]?.range)
@@ -883,15 +929,21 @@ mini.onpointerdown = (e) => {
   if (paused || sim.end) return;
   const q = miniGround(e);
   if (!q) return;
-  const hasMapOrder = ["rally", "move", "attackMove", "patrol"].includes(mode);
+  const hasMapOrder = [
+    "rally",
+    "move",
+    "attackMove",
+    "patrol",
+    "pickup",
+    "unload",
+  ].includes(mode);
   if (e.button === 2 || (e.button === 0 && hasMapOrder)) {
     e.preventDefault();
     if (mode && !hasMapOrder) {
       cancelMode();
       return;
     }
-    order(q, null, mode || "context", e.shiftKey);
-    cancelMode();
+    if (order(q, null, mode || "context", e.shiftKey) !== false) cancelMode();
   } else if (e.button === 0) {
     mini.setPointerCapture(e.pointerId);
     panMini(e);
@@ -965,6 +1017,37 @@ function order(ground, obj, kind = "context", append = false) {
     notify("Select a hauler or combat unit first");
     return;
   }
+  const transports = units.filter((u) => u.passengers);
+  if (
+    kind === "pickup" ||
+    kind === "unload" ||
+    (kind === "context" &&
+      transports.length === units.length &&
+      obj?.team === "ally" &&
+      TYPES[obj.type].infantry)
+  ) {
+    const mission = kind === "unload" ? "unload" : "pickup";
+    const dest =
+      mission === "pickup" && obj?.team === "ally" && TYPES[obj.type].infantry
+        ? obj
+        : ground;
+    const assigned = transports.filter((u) => sim.airlift(u, dest, mission));
+    if (!assigned.length) {
+      notify(
+        mission === "unload"
+          ? "Choose open land for a loaded transport"
+          : "No seats available",
+      );
+      return false;
+    }
+    point = { x: dest.x, y: dest.y, until: performance.now() + 700 };
+    notify(
+      mission === "pickup"
+        ? "Transport dispatched to pickup"
+        : "Transport dispatched to landing",
+    );
+    return true;
+  }
   if (
     kind === "context" &&
     obj?.team === "ally" &&
@@ -973,12 +1056,14 @@ function order(ground, obj, kind = "context", append = false) {
     repairSelection(units, obj)
   )
     return;
-  if (kind === "context" && obj?.team === "enemy" && TYPES[obj.type].altitude) {
+  if (
+    kind === "context" &&
+    obj?.team === "enemy" &&
+    (TYPES[obj.type].altitude || units.some((u) => TYPES[u.type].airOnly))
+  ) {
     units = units.filter((u) => canEngage(u, obj));
     if (!units.length) {
-      notify(
-        "Select armed infantry, a helicopter, or a patrol boat for air defense",
-      );
+      notify("Selected units cannot engage this target");
       return;
     }
   }
@@ -1019,8 +1104,8 @@ function click(p, e) {
         notify("Select an operating mine or oil well");
         return;
       }
-      order(field.inverse(p.x, p.y), o, mode, e.shiftKey);
-      cancelMode();
+      if (order(field.inverse(p.x, p.y), o, mode, e.shiftKey) !== false)
+        cancelMode();
     } else {
       const onGrid = TYPES[mode].tiles;
       const site = onGrid ? sim.footprint(mode, field.inverse(p.x, p.y)) : o;
@@ -1451,7 +1536,14 @@ function manual() {
   dialog("Field manual", "", [["Return to field", resume]]);
   $("dialogbody").append($("manualContent").content.cloneNode(true));
   const producer = $("rosterProducer");
-  for (const type of ["factory", "barracks", "helipad", "shipyard"]) {
+  for (const type of [
+    "factory",
+    "barracks",
+    "motorPool",
+    "helipad",
+    "airfield",
+    "shipyard",
+  ]) {
     producer.add(
       new Option(
         TYPES[type].name + (type === "shipyard" ? " · Tidewater" : ""),
@@ -1490,9 +1582,13 @@ function manual() {
       let description = u.role + ". " + u.speed + " tiles/s.";
       if (u.damage)
         description += " " + u.damage + " damage every " + u.reload + "s.";
-      if (u.versusTank)
+      if (u.versusTank) description += " " + u.versusTank + " vs armor.";
+      if (u.versusAir) description += " " + u.versusAir + " vs air.";
+      if (u.versusNaval) description += " " + u.versusNaval + " vs vessels.";
+      if (u.airOnly) description += " Engages aircraft only.";
+      if (u.seats)
         description +=
-          " " + u.versusTank + " vs armor, " + u.versusAir + " vs air.";
+          " Press G and click near friendly infantry to pick up. Press U and click open land to unload.";
       if (u.versusInfantry)
         description += " " + u.versusInfantry + " vs infantry.";
       if (u.versusStructure)
@@ -1501,7 +1597,9 @@ function manual() {
         description +=
           " Restores up to " +
           u.fieldRepair +
-          " vehicle HP per metal every " +
+          (u.naval
+            ? " vessel HP per metal every "
+            : " vehicle HP per metal every ") +
           u.reload +
           "s.";
       if (u.heal)

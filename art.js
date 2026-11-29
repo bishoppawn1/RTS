@@ -415,7 +415,8 @@ function shipyardModel(p, built, enemy) {
   p.line([0.65, 0.59, 1.85], [0.64, 0.59, 1.16], "#485650", 0.029);
   crate(p, 0.12, -0.78, 0.38);
 }
-function boatModel(p, enemy, underway, monitor) {
+function boatModel(p, enemy, underway, type) {
+  const monitor = type === "monitor";
   const col = enemy ? "#a87966" : "#788c83";
   const hull = monitor
     ? [
@@ -483,6 +484,22 @@ function boatModel(p, enemy, underway, monitor) {
   p.box(-0.39, -0.19, 0.5, 0.53, 0.38, 0.16, "#566b6a");
   p.box(-0.44, -0.23, 0.66, 0.61, 0.46, 0.045, col);
   p.line([-0.32, 0, 0.7], [-0.32, 0, 1.07], "#576a62", 0.037);
+  if (type === "tender") {
+    crate(p, 0.26, -0.13, 0.26);
+    p.cyl(-0.65, 0, 0.26, 0.13, 0.55, "#c3a561");
+    p.line([-0.65, 0, 0.79], [-0.06, 0.31, 1.13], "#c3a561", 0.11);
+    p.line([-0.06, 0.31, 1.13], [-0.06, 0.31, 0.7], "#4e5854", 0.025);
+    for (const y of [-0.31, 0.31])
+      p.line([-0.88, y, 0.24], [-0.4, y, 0.24], "#dbbc78", 0.09);
+    return;
+  }
+  if (type === "torpedoBoat") {
+    for (const y of [-0.28, 0.28]) {
+      p.line([-0.58, y, 0.35], [0.62, y, 0.35], "#454f51", 0.13);
+      p.line([0.43, y, 0.35], [0.64, y, 0.35], "#bdc3a9", 0.14);
+    }
+    return;
+  }
   p.cyl(0.48, 0, 0.25, 0.17, 0.14, col, 8, 0.13);
   p.line([0.52, 0, 0.37], [0.92, 0, 0.4], "#586a60", 0.055);
 }
@@ -545,6 +562,115 @@ function helicopterModel(p, enemy, time) {
     p.rot += Math.PI / 2;
   }
   p.rot = angle;
+}
+function transportModel(p, enemy, time) {
+  const body = enemy ? "#a17058" : "#7e8b67",
+    trim = enemy ? "#ca9773" : "#b0b898";
+  for (const y of [-0.29, 0.29])
+    for (const x of [-0.57, 0.49])
+      p.box(x, y - 0.055, 0.03, 0.2, 0.11, 0.17, "#38443d");
+  p.box(-0.81, -0.31, 0.18, 1.55, 0.62, 0.42, body);
+  p.box(0.49, -0.27, 0.45, 0.37, 0.54, 0.19, "#657f83");
+  p.box(-0.75, -0.27, 0.6, 1.39, 0.54, 0.08, trim);
+  for (const y of [-0.321, 0.308])
+    for (const x of [-0.51, -0.18, 0.15])
+      p.box(x, y, 0.39, 0.17, 0.016, 0.13, "#3f5659");
+  for (const x of [-0.66, 0.58]) {
+    const h = x < 0 ? 0.95 : 0.79;
+    p.cyl(x, 0, 0.67, 0.095, h - 0.67, trim, 8);
+    for (let i = 0; i < 3; i++) {
+      const a = time * (x < 0 ? 14 : -14) + (i * Math.PI * 2) / 3;
+      p.line(
+        [x, 0, h],
+        [x + 0.86 * Math.cos(a), 0.86 * Math.sin(a), h],
+        "#3d4944",
+        0.065,
+      );
+    }
+  }
+}
+function aircraftModel(p, type, enemy) {
+  const strike = type === "strikeJet",
+    color = enemy ? "#aa7861" : strike ? "#7e8b78" : "#83999b";
+  const trim = enemy ? "#dab296" : "#b9c9ba",
+    wing = strike ? 1.08 : 0.83;
+  for (const side of [-1, 1]) {
+    p.poly(
+      [
+        [0.4, side * 0.11, 0.3],
+        [-0.39, side * wing, 0.25],
+        [-0.67, side * wing, 0.24],
+        [-0.54, side * 0.11, 0.29],
+      ],
+      color,
+    );
+    p.poly(
+      [
+        [-0.58, side * 0.07, 0.32],
+        [-0.99, side * 0.46, 0.32],
+        [-1.03, side * 0.14, 0.34],
+      ],
+      trim,
+    );
+    if (strike)
+      p.line(
+        [-0.33, side * 0.61, 0.2],
+        [0.23, side * 0.61, 0.2],
+        "#54655b",
+        0.105,
+      );
+  }
+  p.box(-0.88, -0.115, 0.23, 1.45, 0.23, 0.18, color);
+  p.poly(
+    [
+      [0.54, -0.115, 0.4],
+      [1.13, 0, 0.29],
+      [0.54, 0.115, 0.4],
+    ],
+    trim,
+  );
+  p.box(0.08, -0.095, 0.41, 0.42, 0.19, 0.1, "#4e6c74");
+  p.poly(
+    [
+      [-0.9, 0, 0.4],
+      [-0.95, 0, 0.79],
+      [-0.65, 0, 0.64],
+      [-0.48, 0, 0.4],
+    ],
+    trim,
+  );
+}
+function armoredCarModel(p, type, enemy, aim = p.rot) {
+  const turn = aim - p.rot,
+    along = Math.cos(turn),
+    across = Math.sin(turn);
+  const flak = type === "flakCarrier",
+    color = enemy ? "#ad795d" : "#7a917b";
+  p.shadow(1.07, 0.63);
+  for (const y of [-0.29, 0.29])
+    for (const x of flak ? [-0.44, -0.09, 0.36] : [-0.39, 0.33])
+      p.box(x - 0.11, y - 0.055, 0.035, 0.23, 0.11, 0.24, "#37433f");
+  p.box(-0.57, -0.265, 0.18, 1.15, 0.53, 0.23, color);
+  p.box(0.1, -0.22, 0.4, 0.31, 0.44, 0.16, "#5b7271");
+  if (flak) {
+    p.cyl(-0.22, 0, 0.41, 0.25, 0.19, color, 8);
+    for (const y of [-0.14, 0.14])
+      p.line(
+        [-0.2 - y * across, y * along, 0.55],
+        [-0.2 + 0.61 * along - y * across, 0.61 * across + y * along, 0.92],
+        "#46564f",
+        0.075,
+      );
+  } else {
+    p.box(-0.29, -0.22, 0.4, 0.4, 0.44, 0.19, color);
+    p.line([-0.41, 0.13, 0.41], [-0.5, 0.13, 0.89], "#54635b", 0.028);
+    p.line(
+      [-0.1, 0, 0.65],
+      [-0.1 + 0.5 * along, 0.5 * across, 0.65],
+      "#49564c",
+      0.06,
+    );
+  }
 }
 function infantryModel(p, type, enemy = false) {
   let c = enemy ? "#956d50" : "#667b65";
@@ -654,6 +780,25 @@ function facilityModel(p, type) {
     p.line([-1.06, -0.63, 0.75], [-1.06, -0.63, 1.31], "#57675e", 0.04);
     for (const x of [-1.15, 1.15])
       for (const y of [-0.8, 0.8]) p.cyl(x, y, 0.12, 0.065, 0.1, "#eac77b", 6);
+  } else if (type === "motorPool") {
+    p.box(-1.19, -0.84, 0.12, 1.53, 1.44, 0.55, "#828f7a");
+    p.box(-1.25, -0.9, 0.66, 1.65, 1.56, 0.1, "#657665");
+    for (const y of [-0.73, -0.08]) {
+      p.box(0.34, y, 0.12, 0.035, 0.53, 0.44, "#424f49");
+      p.box(0.39, y, 0.13, 0.75, 0.05, 0.02, "#d9c18c");
+    }
+    for (const x of [-0.98, -0.46])
+      p.cyl(x, 0.79, 0.13, 0.17, 0.24, "#495650", 8);
+  } else if (type === "airfield") {
+    p.box(-1.23, -0.89, 0.12, 1.91, 1.73, 0.78, "#85958b");
+    for (let i = 0; i < 5; i++) {
+      const height = 0.31 * Math.sin((Math.PI * (i + 0.5)) / 5);
+      p.box(-1.27, -0.93 + i * 0.36, 0.87, 2, 0.365, height, "#798d88");
+    }
+    p.box(0.68, -0.66, 0.13, 0.03, 1.3, 0.63, "#405753");
+    p.box(0.77, -0.05, 0.13, 0.51, 0.1, 0.015, "#ecd090");
+    for (const y of [-0.77, 0.77])
+      p.cyl(1.19, y, 0.12, 0.07, 0.09, "#d7c582", 6);
   } else if (type === "refinery") {
     for (const x of [-0.78, -0.12]) {
       p.cyl(x, -0.43, 0.12, 0.31, 1.33, "#afb3a3");
@@ -746,6 +891,8 @@ function model(p, type, opts = {}) {
     case "refinery":
     case "helipad":
     case "factory":
+    case "motorPool":
+    case "airfield":
     case "barracks":
       facilityModel(p, type);
       if (opts.team === "enemy")
@@ -773,7 +920,20 @@ function model(p, type, opts = {}) {
       break;
     case "patrolBoat":
     case "monitor":
-      boatModel(p, opts.team === "enemy", opts.goal, type === "monitor");
+    case "torpedoBoat":
+    case "tender":
+      boatModel(p, opts.team === "enemy", opts.goal, type);
+      break;
+    case "transport":
+      transportModel(p, opts.team === "enemy", opts.time || 0);
+      break;
+    case "interceptor":
+    case "strikeJet":
+      aircraftModel(p, type, opts.team === "enemy");
+      break;
+    case "scoutCar":
+    case "flakCarrier":
+      armoredCarModel(p, type, opts.team === "enemy", opts.aimAngle);
       break;
     case "helicopter":
       helicopterModel(p, opts.team === "enemy", opts.time || 0);

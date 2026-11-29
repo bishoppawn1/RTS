@@ -608,7 +608,7 @@ class Field {
     c.restore();
   }
   rangeRing(p, unit) {
-    const range = TYPES[unit.type].range;
+    const range = TYPES[unit.type].range || TYPES[unit.type].pickupRange;
     if (!range) return;
     const c = p.c,
       [x, y] = p.screen(unit.x, unit.y);

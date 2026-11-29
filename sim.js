@@ -37,7 +37,7 @@ const TYPES = {
     buildTime: 12,
     plural: "shipyards",
     panel: "Shipyard",
-    produces: ["patrolBoat", "monitor"],
+    produces: ["patrolBoat", "monitor", "torpedoBoat", "tender"],
   },
   patrolBoat: {
     name: "Patrol boat",
@@ -73,7 +73,117 @@ const TYPES = {
     tiles: [3, 2],
     plural: "helipads",
     panel: "Helipad",
-    produces: ["helicopter"],
+    produces: ["helicopter", "transport"],
+  },
+  motorPool: {
+    name: "Motor pool",
+    panel: "Motor pool",
+    plural: "motor pools",
+    cost: [135, 0],
+    hp: 510,
+    buildTime: 10,
+    tiles: [3, 2],
+    produces: ["scoutCar", "flakCarrier"],
+  },
+  airfield: {
+    name: "Flight hangar",
+    panel: "Hangar",
+    plural: "hangars",
+    cost: [230, 50],
+    hp: 650,
+    buildTime: 15,
+    tiles: [4, 3],
+    produces: ["interceptor", "strikeJet"],
+  },
+  scoutCar: {
+    name: "Scout car",
+    role: "Fast anti-infantry raider",
+    cost: [70, 0],
+    hp: 90,
+    trainTime: 5,
+    armor: true,
+    speed: 2.1,
+    range: 5,
+    damage: 6,
+    versusInfantry: 13,
+    reload: 0.8,
+  },
+  flakCarrier: {
+    name: "Flak carrier",
+    role: "Mobile air defense",
+    cost: [145, 35],
+    hp: 180,
+    trainTime: 9,
+    armor: true,
+    antiAir: true,
+    speed: 1.18,
+    range: 7.4,
+    damage: 9,
+    versusAir: 30,
+    reload: 1.35,
+  },
+  transport: {
+    name: "Transport helicopter",
+    role: "Airlifts up to six infantry",
+    cost: [155, 50],
+    hp: 185,
+    trainTime: 10,
+    altitude: 1.55,
+    speed: 2.05,
+    seats: 6,
+    pickupRange: 2.2,
+  },
+  interceptor: {
+    name: "Interceptor",
+    role: "Fast air-to-air fighter",
+    cost: [160, 65],
+    hp: 135,
+    trainTime: 10,
+    altitude: 2.15,
+    antiAir: true,
+    airOnly: true,
+    speed: 3.1,
+    range: 7.1,
+    damage: 28,
+    reload: 1.4,
+  },
+  strikeJet: {
+    name: "Strike aircraft",
+    role: "Air support against armor",
+    cost: [220, 85],
+    hp: 160,
+    trainTime: 13,
+    altitude: 1.85,
+    speed: 2.45,
+    range: 6.4,
+    damage: 18,
+    versusTank: 48,
+    reload: 2.45,
+  },
+  torpedoBoat: {
+    name: "Torpedo boat",
+    role: "Fast anti-ship attacker",
+    cost: [140, 40],
+    hp: 155,
+    trainTime: 8,
+    naval: true,
+    speed: 2.05,
+    range: 6.4,
+    damage: 10,
+    versusNaval: 44,
+    reload: 2.05,
+  },
+  tender: {
+    name: "Fleet tender",
+    role: "Repairs nearby friendly vessels",
+    cost: [135, 25],
+    hp: 205,
+    trainTime: 9,
+    naval: true,
+    speed: 1.25,
+    range: 3.25,
+    fieldRepair: 9,
+    reload: 1.5,
   },
   helicopter: {
     name: "Scout helicopter",
@@ -160,7 +270,7 @@ const TYPES = {
     range: 2.2,
     fieldRepair: 5,
     reload: 1.5,
-    role: "Repairs nearby tanks and haulers",
+    role: "Repairs nearby armored vehicles and haulers",
   },
   gunner: {
     name: "Machine gunner",
@@ -240,12 +350,18 @@ function distance(a, b) {
 }
 function canEngage(unit, target) {
   const weapon = TYPES[unit.type];
-  return !!weapon.damage && (!TYPES[target.type].altitude || !!weapon.antiAir);
+  return !target.aboard && weaponCanTarget(weapon, TYPES[target.type]);
+}
+function weaponCanTarget(weapon, target) {
+  return (
+    !!weapon.damage && (target.altitude ? !!weapon.antiAir : !weapon.airOnly)
+  );
 }
 function matchupDamage(weapon, target) {
   if (!target.trainTime && weapon.versusStructure)
     return weapon.versusStructure;
   if (target.altitude && weapon.versusAir) return weapon.versusAir;
+  if (target.naval && weapon.versusNaval) return weapon.versusNaval;
   if (target.armor && weapon.versusTank) return weapon.versusTank;
   if (target.infantry && weapon.versusInfantry) return weapon.versusInfantry;
   return weapon.damage;
@@ -257,10 +373,9 @@ for (const [type, weapon] of Object.entries(TYPES)) {
   const ranks = {};
   for (const [name, target] of Object.entries(TYPES)) {
     const specialist = matchupDamage(weapon, target) > weapon.damage;
-    ranks[name] =
-      target.altitude && !weapon.antiAir
-        ? -1
-        : Number(specialist) * 2 + Number(!!target.damage);
+    ranks[name] = !weaponCanTarget(weapon, target)
+      ? -1
+      : Number(specialist) * 2 + Number(!!target.damage);
   }
   targetRanks[type] = ranks;
 }
@@ -380,6 +495,7 @@ class Battle {
       cargoType: null,
       progress: 0,
     };
+    if (TYPES[type].seats) u.passengers = [];
     this.units.push(u);
     return u;
   }
@@ -535,12 +651,14 @@ class Battle {
       (u) => u.team === "ally" && u.hp > 0 && distance(u, o) <= 5,
     );
   }
-  groupMembers(slot) {
+  groupMembers(slot, includePassengers = false) {
     return this.groups[slot].filter(
       (o) =>
         o.team === "ally" &&
         o.hp > 0 &&
-        (this.units.includes(o) || (o.built && this.facilities.includes(o))),
+        (this.units.includes(o) ||
+          (includePassengers && o.aboard) ||
+          (o.built && this.facilities.includes(o))),
     );
   }
   saveGroup(slot, members) {
@@ -568,7 +686,8 @@ class Battle {
     const dest = mapPoint(p.x, p.y);
     const navigation = this.nav;
     building.rally =
-      navigation && building.type !== "helipad"
+      navigation &&
+      !TYPES[building.type].produces?.every((type) => TYPES[type].altitude)
         ? navigation.snap(
             dest,
             building.type === "shipyard"
@@ -936,7 +1055,107 @@ class Battle {
       u.progress = 0;
     }
   }
+  landingGround(p) {
+    return (
+      p.x >= MAP.left &&
+      p.x <= MAP.right &&
+      p.y >= MAP.top &&
+      p.y <= MAP.bottom &&
+      !!this.nav?.cost[this.nav.cell(p)]
+    );
+  }
+  airlift(carrier, point, kind) {
+    if (
+      !carrier.passengers ||
+      carrier.hp <= 0 ||
+      !["pickup", "unload"].includes(kind)
+    )
+      return false;
+    const destination = mapPoint(point.x, point.y);
+    if (
+      kind === "pickup"
+        ? carrier.passengers.length >= TYPES[carrier.type].seats
+        : !carrier.passengers.length ||
+          !this.landingGround(point) ||
+          !this.landingGround(destination)
+    )
+      return false;
+    this.stopUnits([carrier]);
+    carrier.stopped = false;
+    carrier.mission = kind;
+    carrier.goal = destination;
+    return true;
+  }
+  finishAirlift(carrier) {
+    const mission = carrier.mission;
+    carrier.mission = null;
+    const manifest = carrier.passengers;
+    let count = 0;
+    if (mission === "pickup") {
+      const nearest = this.units
+        .filter(
+          (u) =>
+            u.team === carrier.team &&
+            u.hp > 0 &&
+            TYPES[u.type].infantry &&
+            distance(u, carrier) <= TYPES[carrier.type].pickupRange,
+        )
+        .sort((a, b) => distance(a, carrier) - distance(b, carrier))
+        .slice(0, TYPES[carrier.type].seats - manifest.length);
+      this.stopUnits(nearest);
+      for (const u of nearest) {
+        u.aboard = true;
+        manifest.push(u);
+      }
+      if (nearest.length) this.units = this.units.filter((u) => !u.aboard);
+      count = nearest.length;
+    } else if (this.landingGround(carrier)) {
+      // Use distinct walkable cells close to the landing point. Keep any overflow aboard.
+      const center = this.nav.position(this.nav.cell(carrier));
+      for (const [radius, slots] of [
+        [0, 1],
+        [0.75, 8],
+        [1.5, 12],
+      ]) {
+        for (let i = 0; i < slots && manifest.length; i++) {
+          const angle = (2 * Math.PI * i) / slots;
+          const p = {
+            x: center.x + radius * Math.cos(angle),
+            y: center.y + radius * Math.sin(angle),
+          };
+          if (
+            !this.landingGround(p) ||
+            this.units.some(
+              (other) =>
+                other.hp > 0 &&
+                !TYPES[other.type].altitude &&
+                distance(other, p) < 0.52,
+            )
+          )
+            continue;
+          const u = manifest.shift();
+          Object.assign(u, p, { aboard: false, stopped: false });
+          delete u.pathKey;
+          this.units.push(u);
+          count++;
+        }
+      }
+    }
+    if (carrier.team === "ally")
+      this.notice(
+        mission === "pickup"
+          ? count
+            ? count + " infantry aboard"
+            : "No infantry at pickup point"
+          : count
+            ? count +
+              " troops landed" +
+              (manifest.length ? " · " + manifest.length + " still aboard" : "")
+            : "Landing obstructed · troops remain aboard",
+      );
+  }
   clearRoute(unit) {
+    if (unit.mission) unit.mission = null;
     unit.waypoints = [];
     unit.patrol = null;
     unit.goal = unit.order = null;
@@ -958,6 +1177,7 @@ class Battle {
     unit.goal = leg.goal;
     unit.order =
       leg.target?.hp > 0 &&
+      !leg.target.aboard &&
       (leg.target.angle !== undefined ||
         leg.target.built ||
         leg.target.remaining ||
@@ -1022,6 +1242,7 @@ class Battle {
     });
   }
   advanceRoute(unit) {
+    if (unit.order?.aboard) unit.order = unit.goal = null;
     if (unit.goal || unit.order?.hp > 0) return;
     if (unit.waypoints?.length) this.startLeg(unit, unit.waypoints.shift());
     else if (unit.patrol) {
@@ -1222,6 +1443,9 @@ class Battle {
       this.nextDecision = this.time + 3;
       this.enemyTurn();
     }
+    for (const carrier of this.units)
+      if (carrier.mission && !carrier.goal && carrier.hp > 0)
+        this.finishAirlift(carrier);
     const targets = { ally: [], enemy: [] };
     for (const unit of this.units) targets[unit.team].push(unit);
     for (const b of this.structures)
@@ -1244,6 +1468,10 @@ class Battle {
       }
       const stats = TYPES[u.type],
         range = stats.range;
+      if (stats.seats) {
+        if (u.goal && this.move(u, u.goal, dt, stats.speed)) u.goal = null;
+        continue;
+      }
       if (stats.heal || stats.fieldRepair) {
         const stock = this.stock(u.team);
         if (
@@ -1254,7 +1482,9 @@ class Battle {
             lowest = 1;
           for (const v of targets[u.team]) {
             const compatible = stats.fieldRepair
-              ? TYPES[v.type].armor || v.type === "truck"
+              ? stats.naval
+                ? TYPES[v.type].naval
+                : TYPES[v.type].armor || v.type === "truck"
               : TYPES[v.type].infantry;
             if (!compatible || v === u || v.hp <= 0) continue;
             const health = v.hp / v.maxHp;
@@ -1354,6 +1584,10 @@ class Battle {
       if (u.hp > 0) return true;
       this.leaveService(u);
       this.stats[u.team].lost++;
+      for (const passenger of u.passengers || []) {
+        passenger.hp = 0;
+        this.stats[u.team].lost++;
+      }
       if (u.job?.loader === u.id) u.job.loader = null;
       return false;
     });
