@@ -212,7 +212,7 @@
         <button id="manual"><i data-icon="keyboard"></i> Controls</button>
       </footer>
     </main>
-    <dialog id="dialog">
+    <dialog id="dialog" aria-labelledby="dialogtitle">
       <div class="dialogtop">
         <div class="eyebrow">IRON BASIN / FIELD COMMAND</div>
         <button
@@ -225,6 +225,122 @@
       <div id="dialogbody"></div>
       <div id="dialogactions"></div>
     </dialog>
+    <template id="manualContent">
+      <div class="manual-sections">
+        <details name="field-guide" open>
+          <summary>Your first minutes</summary>
+          <ol>
+            <li>
+              Your mine, refinery, hauler, and battle tank are ready. Guard the
+              route between the mine and refinery.
+            </li>
+            <li>
+              Open <b>Build (B)</b> and choose a barracks for infantry, or an
+              oil well for a vehicle opening. Mines and wells fit their marked
+              deposits. Place other facilities on clear grid tiles. On
+              touchscreens, tap to preview and tap again to build.
+            </li>
+            <li>
+              Select a completed military building to open its production menu.
+              Select your troops, press <b>A</b>, and pick a destination to
+              advance while fighting. Destroy the northern outpost to win.
+            </li>
+          </ol>
+        </details>
+        <details name="field-guide">
+          <summary>Unit roster</summary>
+          <label class="roster-picker"
+            >Producer
+            <select id="rosterProducer" aria-label="Producer"></select
+          ></label>
+          <div class="roster-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Unit</th>
+                  <th>Metal / oil</th>
+                  <th>Time</th>
+                  <th>HP</th>
+                  <th>Reach</th>
+                </tr>
+              </thead>
+              <tbody id="rosterBody"></tbody>
+            </table>
+          </div>
+          <p class="roster-note">
+            Reach uses battlefield tiles. Select a unit on the map to see its
+            firing or treatment radius.
+          </p>
+          <div id="rosterRoles"></div>
+        </details>
+        <details name="field-guide">
+          <summary>Deliveries and production</summary>
+          <p>
+            Extractors store up to 160. One truck loads at a time and brings up
+            to 35 to its refinery. Each completed refinery includes one truck.
+            Factories build more.
+          </p>
+          <p>
+            Select a refinery and open <b>Hauler routes (L)</b> to assign a
+            truck or restore automatic collection. You can also select a truck
+            and right-click an operating extractor. A loaded truck delivers its
+            current cargo first.
+          </p>
+          <p>
+            Shift-click matching producers or use <b>Select factories</b>. Each
+            unit click queues one at every selected building. Two factories and
+            two tank clicks produce four tanks. Open <b>Queue</b> to cancel one
+            order. Waiting orders refund the full cost. Active orders refund
+            their unfinished share.
+          </p>
+        </details>
+        <details name="field-guide">
+          <summary>Orders, groups, and repairs</summary>
+          <p>
+            Click or drag to select. Double-click a friendly unit or building to
+            select nearby friendly units. Right-click ground to move or set a
+            building rally. Right-click an enemy to focus fire.
+          </p>
+          <p>
+            <b>M</b> moves, <b>A</b> attacks along a route, <b>T</b> patrols
+            between two points, and <b>X</b> stops. Choose a command, then its
+            destination. Shift-right-click adds waypoints. Tank turrets fire
+            across the hull. Specialists favor their counters.
+          </p>
+          <p>
+            <b>Ctrl+1–4</b> saves the selection. A number recalls its group on
+            the field. <b>Alt+number</b> recalls from production menus. The
+            group buttons also save and recall. Shift-click to replace a group
+            and double recall to center it.
+          </p>
+          <p>
+            <b>V</b> sends a damaged vehicle to a compatible producer. You can
+            also right-click that building. Each service bay repairs one vehicle
+            at a time for one metal per eight HP every half second.
+          </p>
+        </details>
+        <details name="field-guide">
+          <summary>Maps, pressure, and checkpoints</summary>
+          <p>
+            Click or drag the tactical map to pan. Right-click it to move units
+            or rally buildings. Move, Attack Move, and Patrol also accept map
+            destinations. Arrow keys, middle-drag, Alt-drag, and touch drag pan
+            the field. Scroll to zoom at the pointer. <b>H</b> centers HQ.
+          </p>
+          <p>
+            The operation selector changes maps and enemy pressure. Choose
+            <b>Build-up</b> for a longer opening. Both sides collect their own
+            resources. The enemy can buy specialists to defend its outpost.
+            Click an attack alert to see the threatened location.
+          </p>
+          <p>
+            <b>Space</b> pauses. Save one checkpoint per operation on this
+            device, then choose <b>Continue</b> from the pause or operation menu
+            to resume it.
+          </p>
+        </details>
+      </div>
+    </template>
     <script src="maps.js"></script>
     <script src="sim.js"></script>
     <script src="art.js"></script>

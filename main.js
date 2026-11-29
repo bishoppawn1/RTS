@@ -208,6 +208,16 @@ function drawCards(host, types) {
         (o ? ", " + o + " oil" : "") +
         (TYPES[type].role ? " · " + TYPES[type].role : "");
     }
+    if (TYPES[type]?.trainTime) {
+      const u = TYPES[type];
+      b.title +=
+        " · " +
+        u.hp +
+        " HP · " +
+        u.speed +
+        " tiles/s" +
+        (u.range ? " · " + u.range + " tiles reach" : "");
+    }
     if (type === "dispatch")
       b.title = "Manage this refinery’s hauler routes (L)";
     b.dataset.hint = b.title;
@@ -1435,11 +1445,66 @@ $("operations").onclick = operationMenu;
 function manual() {
   if (sim.end) return;
   stop();
-  dialog(
-    "Field manual",
-    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Select a refinery and open <b>Hauler routes (L)</b> to view its deliveries and assign trucks to an extractor or automatic collection. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Open <b>Queue</b> to cancel an individual order. Waiting units refund their full price. An active order refunds the unbuilt portion. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter. On <b>Tidewater</b>, construct a shipyard on your marked berth to launch patrol boats for coastal combat and air defense. Choose a map and enemy pressure from the operation selector at the top left. Click an attack alert to center the camera on the threatened site.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Save a selection with Ctrl+1–4 or an empty group button. Click the group or press its number on the field to recall it. Alt+number recalls from production menus. Double recall centers the camera. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Shift-right-click adds waypoints. <b>Patrol (T)</b> repeats a route from the current position to the point you choose. <b>Stop (X)</b> clears orders and holds position. Specialists favor their counters when firing automatically. Right-click an enemy to focus fire. The northern barracks can train a specialist when it sees armor, aircraft, or a group of infantry near its HQ. Select a damaged vehicle and use <b>Repair (V)</b> or right-click its factory, helipad, or shipyard. One bay at each building restores up to 8 HP per metal every half second. Tanks can fire across their tracks. Flashes and rocket trails show shot direction. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Click or drag the tactical map to pan. Right-click it to move units or set a rally. Move, Attack Move and Patrol accept map destinations. Arrow keys, middle-drag, and touch drag also pan. Scroll to zoom at the pointer. H centers HQ and Space pauses. Save a checkpoint in the pause menu. Continue it from the pause or operation menu on the same device.</li></ul>",
-    [["Return to field", resume]],
-  );
+  dialog("Field manual", "", [["Return to field", resume]]);
+  $("dialogbody").append($("manualContent").content.cloneNode(true));
+  const producer = $("rosterProducer");
+  for (const type of ["factory", "barracks", "helipad", "shipyard"]) {
+    producer.add(
+      new Option(
+        TYPES[type].name + (type === "shipyard" ? " · Tidewater" : ""),
+        type,
+      ),
+    );
+  }
+  const current = selected[0]?.type;
+  if (TYPES[current]?.produces) producer.value = current;
+  else if (TYPES[current]?.trainTime)
+    producer.value = Object.keys(TYPES).find((type) =>
+      TYPES[type].produces?.includes(current),
+    );
+  const display = () => {
+    const body = $("rosterBody"),
+      roles = $("rosterRoles");
+    body.replaceChildren();
+    roles.replaceChildren();
+    for (const type of TYPES[producer.value].produces) {
+      const u = TYPES[type],
+        row = body.insertRow(),
+        name = document.createElement("th");
+      name.scope = "row";
+      name.textContent = u.name;
+      row.append(name);
+      for (const value of [
+        u.cost.join(" / "),
+        u.trainTime + "s",
+        u.hp,
+        u.range ?? "—",
+      ])
+        row.insertCell().textContent = value;
+      const line = document.createElement("p"),
+        label = document.createElement("b");
+      label.textContent = u.name + " · ";
+      let description = u.role + ". " + u.speed + " tiles/s.";
+      if (u.damage)
+        description += " " + u.damage + " damage every " + u.reload + "s.";
+      if (u.versusTank)
+        description +=
+          " " + u.versusTank + " vs armor, " + u.versusAir + " vs air.";
+      if (u.versusInfantry)
+        description += " " + u.versusInfantry + " vs infantry.";
+      if (u.heal)
+        description +=
+          " Restores " + u.heal + " infantry HP every " + u.reload + "s.";
+      if (u.altitude) description += " Flies over water and buildings.";
+      if (u.naval)
+        description +=
+          " Travels in water and can engage air and shore targets.";
+      line.append(label, description);
+      roles.append(line);
+    }
+  };
+  producer.onchange = display;
+  display();
 }
 $("pause").onclick = () => (paused ? resume() : pauseMenu());
 $("help").onclick = manual;

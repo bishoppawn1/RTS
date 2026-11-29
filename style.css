@@ -1280,3 +1280,83 @@ dialog ul {
 .truck-route small {
   grid-column: 1/-1;
 }
+
+dialog:has(.manual-sections) {
+  width: min(570px, 94vw);
+  max-height: 88svh;
+  overflow: auto;
+}
+.manual-sections details {
+  border-top: 1px solid #55614f;
+}
+.manual-sections details:last-child {
+  border-bottom: 1px solid #55614f;
+}
+.manual-sections summary {
+  cursor: pointer;
+  padding: 12px 2px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.manual-sections summary::marker {
+  color: #b8d3a7;
+}
+.manual-sections details[open] summary {
+  color: #d8edc2;
+}
+.manual-sections ol {
+  margin: 0 0 12px;
+  padding-left: 23px;
+}
+.manual-sections li + li {
+  margin-top: 7px;
+}
+.manual-sections p {
+  margin: 0 0 11px;
+}
+.roster-picker {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font: 12px var(--mono);
+  margin: 4px 0 12px;
+}
+.roster-picker select {
+  padding: 5px;
+  border: 1px solid #77866c;
+  background: #374536;
+  color: var(--text);
+  border-radius: 3px;
+}
+.roster-table {
+  overflow-x: auto;
+}
+.roster-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.roster-table th,
+.roster-table td {
+  padding: 7px 4px;
+  border-bottom: 1px solid #4a5847;
+  font: 12px var(--mono);
+  text-align: right;
+}
+.roster-table th:first-child {
+  text-align: left;
+}
+.roster-table thead th {
+  color: #cad9be;
+}
+.roster-table tbody th {
+  font: 600 14px var(--sans, sans-serif);
+}
+.manual-sections .roster-note {
+  font: 11px/1.5 var(--mono);
+  color: #c4ceb8;
+  margin: 9px 0 14px;
+}
+#rosterRoles p {
+  font-size: 13px;
+  line-height: 1.45;
+}

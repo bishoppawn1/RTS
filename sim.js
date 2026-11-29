@@ -89,9 +89,17 @@ const TYPES = {
     hp: 460,
     buildTime: 8,
   },
-  truck: { name: "Hauler", cost: [85, 0], hp: 95, trainTime: 4 },
+  truck: {
+    name: "Hauler",
+    cost: [85, 0],
+    hp: 95,
+    trainTime: 4,
+    speed: 1.25,
+    role: "Transports metal and oil",
+  },
   infantry: {
     name: "Infantry",
+    role: "Rifle infantry",
     cost: [45, 0],
     hp: 70,
     trainTime: 4,
@@ -643,7 +651,7 @@ class Battle {
       point.y += 0.85 + Math.min(slot, 4) * 0.5;
       unit.serviceStatus = "Waiting for repair bay";
     }
-    const arrived = this.move(unit, point, dt, TYPES[unit.type].speed || 1.25);
+    const arrived = this.move(unit, point, dt, TYPES[unit.type].speed);
     if (slot > 0 || !arrived || distance(unit, point) >= 0.35) return;
     const stock = this.stock(unit.team);
     if (stock.metal < 1) {
@@ -780,7 +788,10 @@ class Battle {
     if (!u.depot) return;
     if (u.cargo) {
       const dock = this.exitPoint(u.depot);
-      if (this.move(u, dock, dt, 1.25) && distance(u, dock) < 0.35) {
+      if (
+        this.move(u, dock, dt, TYPES.truck.speed) &&
+        distance(u, dock) < 0.35
+      ) {
         this.stock(u.team)[u.cargoType] += u.cargo;
         this.stats[u.team][u.cargoType + "Delivered"] += u.cargo;
         if (u.team === "ally" && u.cargoType === "oil")
@@ -820,7 +831,7 @@ class Battle {
       y: s.y + 0.55 + (waiting ? 0.45 * (1 + (u.id % 3)) : 0),
     };
     if (
-      !this.move(u, p, dt, 1.25) ||
+      !this.move(u, p, dt, TYPES.truck.speed) ||
       distance(u, p) >= 0.35 ||
       waiting ||
       s.reserve < 1
@@ -1138,7 +1149,7 @@ class Battle {
       if (u.type === "truck") {
         if (u.stopped) continue;
         if (u.goal) {
-          if (this.move(u, u.goal, dt, 1.25)) u.goal = null;
+          if (this.move(u, u.goal, dt, TYPES.truck.speed)) u.goal = null;
         } else if (!u.hold || u.cargo) this.route(u, dt);
         continue;
       }
