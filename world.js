@@ -191,8 +191,21 @@ class Field {
     return this.p.groundPoint(x, y);
   }
   pan(dx, dy) {
-    this.cx = bound(this.cx + dx, -16, 16);
-    this.cy = bound(this.cy + dy, -17, 16);
+    this.cx = bound(this.cx + dx, -19, 19);
+    this.cy = bound(this.cy + dy, -19, 19);
+  }
+  zoomBy(delta, anchor) {
+    const old = this.zoom;
+    this.zoom = bound(Math.round((old + delta) * 100) / 100, 0.65, 1.8);
+    if (this.zoom === old) return;
+    if (anchor) {
+      const fraction = 1 - old / this.zoom;
+      this.pan(
+        (anchor.x - this.cx) * fraction,
+        (anchor.y - this.cy) * fraction,
+      );
+    }
+    this.dirty = true;
   }
   center(o) {
     this.cx = o.x;

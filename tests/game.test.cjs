@@ -11,11 +11,12 @@ const {
   Navigation,
   generateTerrain,
   Painter,
+  Field,
   packCheckpoint,
   unpackCheckpoint,
 } = vm.runInNewContext(
   sources.join("\n") +
-    ";({Battle, Navigation, generateTerrain, Painter, packCheckpoint, unpackCheckpoint})",
+    ";({Battle, Navigation, generateTerrain, Painter, Field, packCheckpoint, unpackCheckpoint})",
 );
 function game(operation) {
   const b = new Battle(operation);
@@ -919,4 +920,30 @@ test("restoring a serviced tank reconnects the bay and preserves paid factory or
   assert.equal(heavy.hp, heavy.maxHp);
   assert.equal(station.queue.length, 0);
   assert.equal(station.repairLine.length, 0);
+});
+
+test("wheel zoom holds the same map point under the cursor across zoom levels", () => {
+  const field = Object.assign(Object.create(Field.prototype), {
+    cx: 2,
+    cy: -4,
+    zoom: 1,
+  });
+  const screen = () => {
+    const p = new Painter(null, 40 * field.zoom, 500, 300);
+    p.cx = field.cx;
+    p.cy = field.cy;
+    return p;
+  };
+  const anchor = screen().groundPoint(724, 361);
+  for (const delta of [0.1, 0.4, 1, -0.8, -1]) {
+    field.zoomBy(delta, anchor);
+    const [x, y] = screen().screen(anchor.x, anchor.y);
+    assert(Math.abs(x - 724) < 1e-8 && Math.abs(y - 361) < 1e-8);
+  }
+  assert.equal(field.zoom, 0.65);
+  const cx = field.cx,
+    cy = field.cy;
+  field.zoomBy(0.1);
+  assert.equal(field.cx, cx);
+  assert.equal(field.cy, cy);
 });

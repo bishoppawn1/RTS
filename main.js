@@ -700,6 +700,23 @@ function minimap() {
           : "#c4ddb1";
     c.fillRect(x - r, y - r, 2 * r, 2 * r);
   }
+  const focus =
+    selected.length === 1 && selected[0].team === "ally" ? selected[0] : null;
+  const dest = focus?.rally || focus?.goal;
+  if (dest) {
+    const [sx, sy] = p.screen(focus.x, focus.y),
+      [x, y] = p.screen(dest.x, dest.y);
+    c.save();
+    c.strokeStyle = "#e1d191";
+    c.setLineDash([2, 2]);
+    c.beginPath();
+    c.moveTo(sx, sy);
+    c.lineTo(x, y);
+    c.stroke();
+    c.setLineDash([]);
+    c.strokeRect(x - 2, y - 2, 4, 4);
+    c.restore();
+  }
   if (sim.alert) {
     const [x, y] = p.screen(sim.alert.x, sim.alert.y);
     c.beginPath();
@@ -720,12 +737,40 @@ function minimap() {
   p.c = c;
   p.shape(corners, "#c4dda515", "#d3e6c3", 1);
 }
-$("mini").onpointerdown = (e) => {
-  const r = $("mini").getBoundingClientRect(),
-    p = radarProjection(r.width, r.height);
-  const q = p.groundPoint(e.clientX - r.left, e.clientY - r.top);
-  if (Math.abs(q.x) > 20 || Math.abs(q.y) > 20) return;
-  field.center({ x: bound(q.x, -19, 19), y: bound(q.y, -19, 19) });
+const mini = $("mini");
+function miniGround(e) {
+  const r = mini.getBoundingClientRect();
+  const q = radarProjection(r.width, r.height).groundPoint(
+    e.clientX - r.left,
+    e.clientY - r.top,
+  );
+  return Math.abs(q.x) <= 20 && Math.abs(q.y) <= 20 ? q : null;
+}
+function panMini(e) {
+  const q = miniGround(e);
+  if (q) field.center({ x: bound(q.x, -19, 19), y: bound(q.y, -19, 19) });
+}
+mini.oncontextmenu = (e) => e.preventDefault();
+mini.onpointerdown = (e) => {
+  if (paused || sim.end) return;
+  const q = miniGround(e);
+  if (!q) return;
+  const hasMapOrder = ["rally", "move", "attackMove", "patrol"].includes(mode);
+  if (e.button === 2 || (e.button === 0 && hasMapOrder)) {
+    e.preventDefault();
+    if (mode && !hasMapOrder) {
+      cancelMode();
+      return;
+    }
+    order(q, null, mode || "context", e.shiftKey);
+    cancelMode();
+  } else if (e.button === 0) {
+    mini.setPointerCapture(e.pointerId);
+    panMini(e);
+  }
+};
+mini.onpointermove = (e) => {
+  if (mini.hasPointerCapture(e.pointerId) && e.buttons & 1) panMini(e);
 };
 $("threat").onclick = () => {
   if (sim.alert) field.center(sim.alert);
@@ -774,15 +819,14 @@ function repairSelection(units, station) {
   }
   return sent.length;
 }
-function order(p, obj, kind = "context", append = false) {
+function order(ground, obj, kind = "context", append = false) {
   if (paused || sim.end) return;
   if (
     selected.length &&
     selected.every((o) => sim.canRally(o)) &&
     (kind === "rally" || kind === "context")
   ) {
-    for (const building of selected)
-      sim.setRally(building, field.inverse(p.x, p.y));
+    for (const building of selected) sim.setRally(building, ground);
     notify("Rally point set");
     return;
   }
@@ -810,8 +854,7 @@ function order(p, obj, kind = "context", append = false) {
       return;
     }
   }
-  let dest =
-    kind === "context" && obj?.team === "enemy" ? obj : field.inverse(p.x, p.y);
+  let dest = kind === "context" && obj?.team === "enemy" ? obj : ground;
   if (kind === "haul") units = units.filter((u) => u.type === "truck");
   if (kind === "patrol") units = units.filter((u) => u.type !== "truck");
   sim.command(units, dest, obj, kind === "haul" ? "context" : kind, append);
@@ -848,7 +891,7 @@ function click(p, e) {
         notify("Select an operating mine or oil well");
         return;
       }
-      order(p, o, mode, e.shiftKey);
+      order(field.inverse(p.x, p.y), o, mode, e.shiftKey);
       cancelMode();
     } else {
       const onGrid = TYPES[mode].tiles;
@@ -908,7 +951,7 @@ function click(p, e) {
           o.built &&
           selected.some((u) => u.type === "truck"))))
   ) {
-    order(p, o, "context", e.shiftKey);
+    order(field.inverse(p.x, p.y), o, "context", e.shiftKey);
     return;
   }
   if (o) {
@@ -998,14 +1041,15 @@ canvas.onpointercancel = () => {
   drag = null;
   box = null;
 };
-function zoom(n) {
-  field.zoom = bound(Math.round((field.zoom + n) * 100) / 100, 0.65, 1.8);
-  field.dirty = true;
+function zoom(n, anchor) {
+  field.zoomBy(n, anchor);
+  field.size();
   ui();
 }
 canvas.onwheel = (e) => {
   e.preventDefault();
-  zoom(e.deltaY < 0 ? 0.1 : -0.1);
+  const p = coords(e);
+  zoom(e.deltaY < 0 ? 0.1 : -0.1, field.inverse(p.x, p.y));
 };
 $("zin").onclick = () => zoom(0.1);
 $("zout").onclick = () => zoom(-0.1);
@@ -1280,7 +1324,7 @@ function manual() {
   stop();
   dialog(
     "Field manual",
-    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Open <b>Queue</b> to cancel an individual order. Waiting units refund their full price. An active order refunds the unbuilt portion. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter. On <b>Tidewater</b>, construct a shipyard on your marked berth to launch patrol boats for coastal combat and air defense. Choose a map and enemy pressure from the operation selector at the top left. Click an attack alert to center the camera on the threatened site.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Save a selection with Ctrl+1–4 or an empty group button. Click the group or press its number on the field to recall it. Alt+number recalls from production menus. Double recall centers the camera. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Shift-right-click adds waypoints. <b>Patrol (T)</b> repeats a route from the current position to the point you choose. <b>Stop (X)</b> clears orders and holds position. Right-click an enemy to focus fire. Select a damaged vehicle and use <b>Repair (V)</b> or right-click its factory, helipad, or shipyard. One bay at each building restores up to 8 HP per metal every half second. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses. Save a checkpoint in the pause menu. Continue it from the pause or operation menu on the same device.</li></ul>",
+    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Open <b>Queue</b> to cancel an individual order. Waiting units refund their full price. An active order refunds the unbuilt portion. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter. On <b>Tidewater</b>, construct a shipyard on your marked berth to launch patrol boats for coastal combat and air defense. Choose a map and enemy pressure from the operation selector at the top left. Click an attack alert to center the camera on the threatened site.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Save a selection with Ctrl+1–4 or an empty group button. Click the group or press its number on the field to recall it. Alt+number recalls from production menus. Double recall centers the camera. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Shift-right-click adds waypoints. <b>Patrol (T)</b> repeats a route from the current position to the point you choose. <b>Stop (X)</b> clears orders and holds position. Right-click an enemy to focus fire. Select a damaged vehicle and use <b>Repair (V)</b> or right-click its factory, helipad, or shipyard. One bay at each building restores up to 8 HP per metal every half second. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Click or drag the tactical map to pan. Right-click it to move units or set a rally. Move, Attack Move and Patrol accept map destinations. Arrow keys, middle-drag, and touch drag also pan. Scroll to zoom at the pointer. H centers HQ and Space pauses. Save a checkpoint in the pause menu. Continue it from the pause or operation menu on the same device.</li></ul>",
     [["Return to field", resume]],
   );
 }
