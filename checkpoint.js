@@ -11,7 +11,6 @@ const matchFields = [
   "id",
   "orderId",
   "nextDecision",
-  "nextRaid",
   "recruitIndex",
   "oilDelivered",
   "stats",
@@ -87,7 +86,14 @@ function unpackCheckpoint(text) {
       obj.id < 1 ||
       byId.has(obj.id) ||
       !Object.hasOwn(TYPES, obj.type) ||
-      !["ally", "enemy"].includes(obj.team) ||
+      !(
+        ["ally", "enemy"].includes(obj.team) ||
+        (obj.team === "neutral" &&
+          obj.contested &&
+          !obj.built &&
+          !obj.remaining &&
+          ["metal", "oil"].includes(obj.type))
+      ) ||
       ![obj.x, obj.y, obj.hp, obj.maxHp].every(Number.isFinite) ||
       obj.maxHp <= 0
     )
@@ -138,7 +144,6 @@ function unpackCheckpoint(text) {
     "id",
     "orderId",
     "nextDecision",
-    "nextRaid",
     "recruitIndex",
   ])
     if (!Number.isFinite(b[k]) || b[k] < 0) invalid();
@@ -189,6 +194,9 @@ function unpackCheckpoint(text) {
   b.nav = new Navigation(b, terrain.things);
   if (!Number.isSafeInteger(raw.navVersion) || raw.navVersion < 1) invalid();
   b.nav.version = raw.navVersion;
+  // Earlier checkpoints used a smaller navigation mesh. Replan in-flight paths.
+  if (Object.hasOwn(raw.state, "nextRaid"))
+    for (const u of b.units) delete u.pathKey;
   const camera = raw.view?.camera;
   const selection = resolve(raw.view?.selection || []);
   if (
@@ -201,8 +209,8 @@ function unpackCheckpoint(text) {
     battle: b,
     terrain,
     camera: {
-      x: bound(camera.x, -19, 19),
-      y: bound(camera.y, -19, 19),
+      x: bound(camera.x, MAP.left, MAP.right),
+      y: bound(camera.y, MAP.top, MAP.bottom),
       zoom: bound(camera.zoom, 0.65, 1.8),
     },
     selection: selection.filter((o) => o && byId.get(o.id) === o && o.hp > 0),

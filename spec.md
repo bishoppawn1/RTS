@@ -4,6 +4,8 @@ Iron Basin is a single-player, modern-setting real-time strategy game played on 
 
 ## Operations
 
+Both operations cover 80 × 80 tiles. The two headquarters are approximately 45–47 tiles apart, with two forward construction clearings and unclaimed metal and oil in between. Either side can build an extractor on an unclaimed deposit. Destroying that extractor opens the deposit for either side again.
+
 **Foothold** is the inland opening map with a winding river and a road bridge. **Tidewater** is fought along an open bay with a fixed shipyard berth for each base. Each operation uses the same starting economy and HQ victory condition. Open the operation selector at the top left or from the pause menu. Deploying starts a fresh match. The Tidewater map can also be opened directly through [its Pages link](https://bishoppawn1.github.io/RTS/?operation=tidewater).
 
 ## Construction and production
@@ -52,7 +54,7 @@ Coastal monitors have 325 HP, travel at 0.82 tiles per second, and reach 8.8 til
 
 ## Northern base
 
-The computer uses its own stockpile, mines, oil wells, refineries, trucks, construction timers, and production queues. It expands into the northern clearing, adds a second hauler, and assigns trucks to metal and oil. Its barracks and factory recruit waves containing infantry and tanks. Its first attack can launch after 100 seconds once at least three combat units have assembled. Subsequent waves regroup for at least 65 seconds. The **Standard** pressure setting uses those timings. **Build-up** gives 180 seconds before the first wave and 95 seconds between waves. **Veteran** uses 75 and 45 seconds respectively. Prices and starting supplies are identical. An alert announces each departure. Attacks on friendly haulers or buildings flag the location on the tactical map. Clicking the alert centers the camera, and HQ warnings take priority.
+The computer uses its own stockpile, mines, oil wells, refineries, trucks, construction timers, and production queues. It expands into the northern clearing, adds a second hauler, and assigns trucks to metal and oil. Completed troops assemble near their outpost and in the northern bay. An attack departs when enough available combat units have been produced: six on Build-up, four on Standard, and three on Veteran. Local defense can retain a specialist. Resource deliveries, production choices, and battlefield losses determine when forces are available. An alert announces each departure. Attacks on friendly haulers or buildings flag the location on the tactical map. Clicking the alert centers the camera, and HQ warnings take priority.
 
 When two armored units, one aircraft, or three armed infantry approach within ten tiles of the northern HQ, its barracks can spend metal on a rocketeer or gunner. The enemy holds one matching available specialist back from its next wave while the threat remains.
 

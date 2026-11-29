@@ -208,9 +208,16 @@ const BUILD_ZONES = [
   [-7, 3, 5, 9],
   [3, 1, 10, 7],
 ];
-const ENEMY_ZONES = [[-17, -19, 1, -9]];
+const FORWARD_ZONES = [
+  [-21, -28, -13, -20],
+  [-7, -25, 0, -18],
+];
+const ENEMY_ZONES = [[-17, -49, 1, -39]];
 function inBuildZone(col, row, team) {
-  return (team === "enemy" ? ENEMY_ZONES : BUILD_ZONES).some(
+  return [
+    ...(team === "enemy" ? ENEMY_ZONES : BUILD_ZONES),
+    ...FORWARD_ZONES,
+  ].some(
     ([left, top, right, bottom]) =>
       col >= left && col < right && row >= top && row < bottom,
   );
@@ -263,7 +270,6 @@ class Battle {
     this.enemyStock = { metal: 420, oil: 0 };
     this.nextDecision = 3;
     this.pressure = Object.hasOwn(PRESSURES, pressure) ? pressure : "standard";
-    this.nextRaid = PRESSURES[this.pressure].firstRaid;
     const counters = () => ({
       metalDelivered: 0,
       oilDelivered: 0,
@@ -286,8 +292,8 @@ class Battle {
       ["oil", this.operation.oil.x, this.operation.oil.y, false],
       ["metal", -9, 3.4, false],
       ["oil", -10, -9, false],
-      ["metal", -12, -14, true, "enemy"],
-      ["oil", -13, -18, false, "enemy"],
+      ["metal", -12, -44, true, "enemy"],
+      ["oil", -13, -48, false, "enemy"],
     ].map(([type, x, y, built, team]) => ({
       ...this.make(type, { x, y }, team),
       built,
@@ -295,10 +301,23 @@ class Battle {
       capacity: 160,
       loader: null,
     }));
+    for (const [type, x, y] of [
+      ["metal", -18, -24],
+      ["oil", -4, -21],
+    ]) {
+      this.sites.push({
+        ...this.make(type, { x, y }, "neutral"),
+        contested: true,
+        built: false,
+        reserve: 0,
+        capacity: 160,
+        loader: null,
+      });
+    }
     this.berths = this.operation.coastal
       ? [
           ["ally", -0.5],
-          ["enemy", -12.8],
+          ["enemy", -42.8],
         ].map(([team, y]) => ({
           ...this.make("shipyard", { x: shore(y) - 0.25, y }, team),
           built: false,
@@ -308,10 +327,10 @@ class Battle {
       : [];
     this.facilities.push(...this.berths);
     this.spawn("tank", { x: 2.2, y: 3.9 });
-    this.spawn("tank", { x: -4.5, y: -12.3 }, "enemy");
+    this.spawn("tank", { x: -4.5, y: -42.3 }, "enemy");
     for (const [team, x, y] of [
       ["ally", -3.5, -3],
-      ["enemy", -9.5, -17],
+      ["enemy", -9.5, -47],
     ]) {
       const refinery = {
         ...this.make("refinery", { x, y }, team),
@@ -403,7 +422,13 @@ class Battle {
     );
   }
   tileAvailable(col, row, team = "ally") {
-    if (!inBuildZone(col, row, team)) return false;
+    const layoutOffset =
+      team === "enemy" ? this.enemy.y - this.operation.enemy.y : 0;
+    if (
+      !inBuildZone(col, row - layoutOffset, team) &&
+      !(layoutOffset && inBuildZone(col, row, team))
+    )
+      return false;
     const x = col + 0.5,
       y = row + 0.5;
     if (
@@ -459,7 +484,7 @@ class Battle {
       !!site &&
       (this.sites.includes(site) || this.berths.includes(site)) &&
       site.type === type &&
-      site.team === team &&
+      (site.team === team || (site.contested && site.team === "neutral")) &&
       !site.built &&
       !site.remaining
     );
@@ -480,6 +505,7 @@ class Battle {
     } else if (!this.canPlace(site, type, team)) return null;
     this.pay(type, team);
     Object.assign(site, {
+      team,
       built: false,
       remaining: TYPES[type].buildTime,
       queue: [],
@@ -527,7 +553,7 @@ class Battle {
   }
   setRally(building, p) {
     if (!this.canRally(building)) return false;
-    const dest = { x: bound(p.x, -18, 18), y: bound(p.y, -19, 18) };
+    const dest = mapPoint(p.x, p.y);
     const navigation = this.nav;
     building.rally =
       navigation && building.type !== "helipad"
@@ -551,7 +577,19 @@ class Battle {
       (building.team === "ally" ? this.hq : this.enemy).rally ||
       null;
     unit.sourceId = building.id;
-    if (type !== "truck") unit.goal = this.rallySlot(unit, unit.goal);
+    if (type !== "truck") {
+      if (!unit.goal && unit.team === "enemy") {
+        const y = Math.max(MAP.top + 1, this.enemy.y - 2);
+        const muster = TYPES[type].naval
+          ? { x: shore(y) + 2.5, y }
+          : { x: this.enemy.x - 1.5, y };
+        unit.goal =
+          this.nav && !TYPES[type].altitude
+            ? this.nav.snap(muster, this.nav.gridFor(unit))
+            : muster;
+      }
+      unit.goal = this.rallySlot(unit, unit.goal);
+    }
     if (type === "truck" && building.type === "refinery") unit.depot = building;
     return unit;
   }
@@ -571,7 +609,13 @@ class Battle {
           x: center.x + spacing * ring * Math.cos(angle),
           y: center.y + spacing * ring * Math.sin(angle),
         };
-        if (p.x < -18 || p.x > 18 || p.y < -19 || p.y > 18 || occupied(p))
+        if (
+          p.x <= MAP.left ||
+          p.x >= MAP.right ||
+          p.y <= MAP.top ||
+          p.y >= MAP.bottom ||
+          occupied(p)
+        )
           continue;
         if (
           this.nav &&
@@ -928,10 +972,10 @@ class Battle {
       }
       const row = Math.floor(i / columns),
         rowSize = Math.min(columns, units.length - row * columns);
-      let goal = {
-        x: bound(p.x + ((i % columns) - (rowSize - 1) / 2) * spacing, -18, 18),
-        y: bound(p.y + (row - (rows - 1) / 2) * spacing, -19, 18),
-      };
+      let goal = mapPoint(
+        p.x + ((i % columns) - (rowSize - 1) / 2) * spacing,
+        p.y + (row - (rows - 1) / 2) * spacing,
+      );
       if (this.nav && !TYPES[u.type].altitude)
         goal = this.nav.snap(goal, this.nav.gridFor(u));
       const leg = {
@@ -989,7 +1033,8 @@ class Battle {
       factory: [-2.5, -11],
       helipad: [-6.5, -11],
     };
-    const [x, y] = anchors[type];
+    const [x, originalY] = anchors[type];
+    const y = originalY - 30 + (this.enemy.y - this.operation.enemy.y);
     for (let r = 0; r <= 5; r++)
       for (let dx = -r; dx <= r; dx++)
         for (let dy = -r; dy <= r; dy++) {
@@ -1043,11 +1088,10 @@ class Battle {
     const wave = guard
       ? reinforcements.filter((u) => u !== guard)
       : reinforcements;
-    if (this.time >= this.nextRaid && wave.length >= 3) {
+    if (wave.length >= PRESSURES[this.pressure].forceSize) {
       for (const u of wave) u.raiding = true;
       this.command(wave, this.hq, null, "attackMove");
-      this.nextRaid = this.time + PRESSURES[this.pressure].regroup;
-      this.warn("Enemy wave approaching", wave[0], 1, 15);
+      this.warn("Enemy force approaching", wave[0], 1, 15);
       this.notice("Enemy force advancing on HQ");
     }
     const missing = ["metal", "refinery", "barracks", "factory", "oil"].find(
@@ -1143,6 +1187,7 @@ class Battle {
       b.queue = [];
       if (this.sites.includes(b) || this.berths.includes(b)) {
         b.hp = b.maxHp;
+        if (b.contested) b.team = "neutral";
         b.reserve = 0;
         b.loader = null;
         b.rally = null;
@@ -1301,6 +1346,16 @@ class Battle {
       )
         ? "Finish refinery construction"
         : "Build a refinery";
+    if (
+      !this.sites.some(
+        (s) => s.team === "ally" && s.type === "metal" && s.built,
+      )
+    )
+      return this.sites.some(
+        (s) => s.team === "ally" && s.type === "metal" && s.remaining,
+      )
+        ? "Finish mine construction"
+        : "Rebuild a metal mine";
     if (
       !this.sites.some((s) => s.team === "ally" && s.type === "oil" && s.built)
     )

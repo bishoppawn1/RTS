@@ -11,12 +11,13 @@ const {
   Navigation,
   generateTerrain,
   Painter,
+  radarProjection,
   Field,
   packCheckpoint,
   unpackCheckpoint,
 } = vm.runInNewContext(
   sources.join("\n") +
-    ";({Battle, Navigation, generateTerrain, Painter, Field, packCheckpoint, unpackCheckpoint})",
+    ";({Battle, Navigation, generateTerrain, Painter, radarProjection, Field, packCheckpoint, unpackCheckpoint})",
 );
 function game(operation) {
   const b = new Battle(operation);
@@ -177,12 +178,15 @@ test("tactical map and field project, pick, and orient the same world points", (
   const field = new Painter(null, 47, 381, 197);
   field.cx = 3;
   field.cy = -4;
-  const radar = new Painter(null, 2.9, 85, 44);
+  const radar = radarProjection(170, 88);
   for (const [x, y] of [
     [-8, 9],
     [1, 1],
     [3, -4],
     [14, -12],
+    [-38, -53],
+    [36, 22],
+    [-6, -44],
   ]) {
     const ground = radar.groundPoint(...radar.screen(x, y));
     assert(Math.hypot(ground.x - x, ground.y - y) < 1e-9);
@@ -330,8 +334,11 @@ test("both factories produce three armor classes with distinct costs, speed, and
     const stock = b.stock(team);
     stock.metal = 2400;
     stock.oil = 600;
-    const location = team === "ally" ? plot(b, "factory") : { x: -2.5, y: -11 };
-    const factory = b.build(location, "factory", team);
+    if (team === "enemy") b.enemyConstruction("factory");
+    const factory =
+      team === "ally"
+        ? b.build(plot(b, "factory"), "factory")
+        : b.facilities.find((s) => s.type === "factory" && s.team === team);
     assert(factory);
     b.updateBuildings(14);
     const metal = stock.metal,
@@ -551,13 +558,13 @@ test("Tidewater shipyards use marked berths and deploy paid boats into navigable
     assert.equal(account.oil, 135);
     const at = { x: 13, y: -4 };
     b.command([boat], at, null, "move");
-    for (let i = 0; i < 400 && boat.goal; i++) {
+    for (let i = 0; i < 1100 && boat.goal; i++) {
       b.tick(0.05);
       assert(b.nav.waterCost[b.nav.cell(boat)], "boats stay in the bay");
     }
     assert(Math.hypot(boat.x - at.x, boat.y - at.y) < 0.05);
     b.command([boat], { x: -6, y: -4 }, null, "move");
-    for (let i = 0; i < 400 && boat.goal; i++) b.tick(0.05);
+    for (let i = 0; i < 1100 && boat.goal; i++) b.tick(0.05);
     assert.equal(boat.goal, null);
     assert(b.nav.waterCost[b.nav.cell(boat)]);
     assert(boat.x > 2);
@@ -777,25 +784,22 @@ test("saved groups retain living friendly units or matching completed producers"
   assert.equal(new Battle().groupMembers(0).length, 0);
 });
 
-test("pressure changes attack timing while both opening economies stay equal", () => {
-  for (const [pressure, first, regroup] of [
-    ["relaxed", 180, 95],
-    ["standard", 100, 65],
-    ["veteran", 75, 45],
+test("attack readiness depends on units available at any game time", () => {
+  for (const [pressure, needed] of [
+    ["relaxed", 6],
+    ["standard", 4],
+    ["veteran", 3],
   ]) {
     const b = new Battle("foothold", pressure);
     assert.equal(b.metal, b.enemyStock.metal);
-    assert.equal(b.oil, b.enemyStock.oil);
-    b.spawn("infantry", b.enemy, "enemy");
-    b.spawn("rocketeer", b.enemy, "enemy");
-    b.time = first - 0.01;
+    b.time = 10000;
     b.enemyTurn();
     assert(!b.units.some((u) => u.raiding));
-    b.time = first;
+    b.time = 1;
+    for (let n = 1; n < needed; n++) b.spawn("infantry", b.enemy, "enemy");
     b.enemyTurn();
     assert(b.units.some((u) => u.raiding));
-    assert.equal(b.nextRaid, first + regroup);
-    assert.equal(b.alert.label, "Enemy wave approaching");
+    assert.equal(b.alert.label, "Enemy force approaching");
   }
 });
 test("combat alerts prioritize HQ and after-action figures count actual deliveries, production and losses", () => {
@@ -1022,7 +1026,7 @@ test("the northern barracks pays for a local counter and can hold it for defense
     );
     b.spawn("infantry", b.enemy, "enemy");
     b.spawn("infantry", b.enemy, "enemy");
-    b.time = b.nextRaid;
+    b.spawn("infantry", b.enemy, "enemy");
     b.enemyTurn();
     assert(!guard.raiding);
     assert(b.units.some((u) => u.raiding));
@@ -1110,4 +1114,42 @@ test("a sustained northern shipyard builds and deploys its heavy coastal unit", 
   );
   assert(b.nav.waterCost[b.nav.cell(monitor)]);
   assert(b.stats.enemy.oilDelivered >= 85);
+});
+
+test("the expanded theater has distant bases, two-sided forward plots, and claimable resources", () => {
+  for (const id of ["foothold", "tidewater"]) {
+    const b = game(id);
+    assert(
+      b.nav.size === 161 &&
+        Math.hypot(b.hq.x - b.enemy.x, b.hq.y - b.enemy.y) > 45,
+    );
+    assert(
+      b.nav.route(
+        b.units.find((u) => u.type === "tank"),
+        b.enemy,
+      ).length > 65,
+    );
+    const p = { x: -24, y: -33 };
+    assert(Math.abs(b.nav.position(b.nav.cell(p)).y - p.y) < 0.01);
+    const site = b.sites.find((s) => s.contested);
+    assert(
+      b.canPlace(site, site.type, "ally") &&
+        b.canPlace(site, site.type, "enemy"),
+    );
+    assert(b.build(site, "metal", "ally"));
+    assert(!b.canPlace(site, "metal", "enemy"));
+    b.updateBuildings(7);
+    site.hp = 0;
+    b.removeDestroyedStructures();
+    assert.equal(site.team, "neutral");
+    assert(b.build(site, "metal", "enemy"));
+    assert.equal(site.team, "enemy");
+    for (const team of ["ally", "enemy"]) {
+      let available = false;
+      for (let x = -20; x < -14 && !available; x++)
+        for (let y = -27; y < -21 && !available; y++)
+          available = b.footprint("barracks", { x, y }, team).valid;
+      assert(available);
+    }
+  }
 });

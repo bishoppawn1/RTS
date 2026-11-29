@@ -2,7 +2,7 @@
 function clearLand(x, y, b) {
   if (
     inWater(x, y, b.operation, -0.38) ||
-    [...BUILD_ZONES, ...ENEMY_ZONES].some(
+    [...BUILD_ZONES, ...FORWARD_ZONES, ...ENEMY_ZONES].some(
       ([left, top, right, bottom]) =>
         x > left - 0.65 && x < right + 1 && y > top - 0.65 && y < bottom + 0.65,
     ) ||
@@ -24,8 +24,8 @@ function generateTerrain(b) {
     ground = [],
     water = [],
     marks = [];
-  for (let i = -26; i <= 26; i++)
-    for (let j = -26; j <= 26; j++) {
+  for (let i = MAP.left - 6; i <= MAP.right + 6; i++)
+    for (let j = MAP.top - 6; j <= MAP.bottom + 6; j++) {
       let noise =
         (Math.sin(i * 0.79 + j * 0.32) +
           Math.sin(j * 1.7 - i * 0.22) +
@@ -35,8 +35,8 @@ function generateTerrain(b) {
       tiles.push([i, j, ...base.map(Math.round), r()]);
     }
   for (let i = 0; i < 31000; i++) {
-    let x = r() * 51 - 25.5,
-      y = r() * 51 - 25.5;
+    let x = r() * (MAP.size + 10) + MAP.left - 5,
+      y = r() * (MAP.size + 10) + MAP.top - 5;
     let c = r();
     ground.push([
       x,
@@ -49,7 +49,7 @@ function generateTerrain(b) {
       tufts.push([x, y, 0.04 + r() * 0.12, c > 0.87 ? "#c3c095" : "#939b74"]);
   }
   for (let i = 0; i < (b.operation.coastal ? 3000 : 1100); i++) {
-    let y = r() * 51 - 25.5;
+    let y = r() * (MAP.size + 10) + MAP.top - 5;
     const [left, right] = waterBanks(y, b.operation);
     water.push([
       left + 0.16 + r() * (right - left - 0.32),
@@ -73,6 +73,14 @@ function generateTerrain(b) {
       }
     }
   const groves = [
+    [-26, -33, 4],
+    [-8, -28, 3],
+    [8, -35, 3],
+    [-18, -41, 3],
+    [-27, -12, 4],
+    [-31, 5, 3],
+    [20, -17, 4],
+    [3, -50, 3],
     [-7.6, -3.9, 3.9],
     [-10, -7.7, 3.2],
     [-5.8, 7.2, 3.2],
@@ -103,8 +111,8 @@ function generateTerrain(b) {
         });
     }
   for (let i = 0; i < 105; i++) {
-    let cx = r() * 40 - 20,
-      cy = r() * 40 - 20;
+    let cx = r() * MAP.size + MAP.left,
+      cy = r() * MAP.size + MAP.top;
     for (let j = 0; j < 3 + r() * 4; j++) {
       let x = cx + (r() - 0.5) * 1.7,
         y = cy + (r() - 0.5) * 1.5;
@@ -140,7 +148,7 @@ function generateTerrain(b) {
         });
     }
   for (let i = 0; i < 60; i++) {
-    let y = r() * 40 - 20,
+    let y = r() * MAP.size + MAP.top,
       x = b.operation.coastal
         ? shore(y) - 0.28 + r() * 0.5
         : river(y) + (r() < 0.5 ? -1 : 1) * (1.35 + r() * 0.31);
@@ -270,8 +278,8 @@ class Field {
     return this.p.groundPoint(x, y);
   }
   pan(dx, dy) {
-    this.cx = bound(this.cx + dx, -19, 19);
-    this.cy = bound(this.cy + dy, -19, 19);
+    this.cx = bound(this.cx + dx, MAP.left, MAP.right);
+    this.cy = bound(this.cy + dy, MAP.top, MAP.bottom);
   }
   zoomBy(delta, anchor) {
     const old = this.zoom;
@@ -635,7 +643,10 @@ class Field {
         [x + 1, y + 1],
         [x, y + 1],
       ].map((v) => p.screen(...v, 0.025));
-    for (const [left, top, right, bottom] of BUILD_ZONES) {
+    for (const [left, top, right, bottom] of [
+      ...BUILD_ZONES,
+      ...FORWARD_ZONES,
+    ]) {
       for (let x = left; x < right; x++)
         for (let y = top; y < bottom; y++) {
           const key = x + ":" + y;

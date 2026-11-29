@@ -645,7 +645,8 @@ function ui() {
               ? "UNIT"
               : "STRUCTURE"
       : "FIELD COMMAND";
-  if (o?.built === false && !o.remaining) label = TYPES[o.type].siteName;
+  if (o?.built === false && !o.remaining)
+    label = (o.team === "neutral" ? "Unclaimed " : "") + TYPES[o.type].siteName;
   if (selected.length > 1) {
     label = selected.length + " " + (TYPES[o.type].plural || "units");
     category = "CONTROL GROUP";
@@ -754,32 +755,24 @@ function ui() {
   while (sim.events.length) notify(sim.events.shift());
   if (performance.now() > messageUntil) $("message").textContent = "";
 }
-function radarProjection(w, h) {
-  return new Painter(
-    null,
-    Math.min((w - 8) / (40 * 2 * 0.866), (h - 8) / (40 * 2 * 0.45)),
-    w / 2,
-    h / 2,
-  );
-}
 function paintMapTerrain(g, p, w, h, operation) {
   g.fillStyle = "#29352b";
   g.fillRect(0, 0, w, h);
   p.c = g;
   p.poly(
     [
-      [-20, -20],
-      [20, -20],
-      [20, 20],
-      [-20, 20],
+      [MAP.left, MAP.top],
+      [MAP.right, MAP.top],
+      [MAP.right, MAP.bottom],
+      [MAP.left, MAP.bottom],
     ],
     "#47523f",
   );
   g.clip();
-  for (let v = -20; v <= 20; v += 5) {
-    p.line([v, -20], [v, 20], "#59634f", 0.06);
-    p.line([-20, v], [20, v], "#59634f", 0.06);
-  }
+  for (let v = MAP.left; v <= MAP.right; v += 10)
+    p.line([v, MAP.top], [v, MAP.bottom], "#59634f", 0.06);
+  for (let v = MAP.top; v <= MAP.bottom; v += 10)
+    p.line([MAP.left, v], [MAP.right, v], "#59634f", 0.06);
   p.poly(waterOutline(operation), operation.coastal ? "#5f8687" : "#738f83");
   for (const road of operation.roads)
     for (let j = 1; j < road.length; j++)
@@ -817,11 +810,13 @@ function minimap() {
     const [x, y] = p.screen(o.x, o.y),
       r = o.angle === undefined ? 2 : 1.5;
     c.fillStyle =
-      o.team === "enemy"
-        ? "#e39c76"
-        : o.built === false
-          ? "#d9bd7a"
-          : "#c4ddb1";
+      o.team === "neutral"
+        ? "#edcd70"
+        : o.team === "enemy"
+          ? "#e39c76"
+          : o.built === false
+            ? "#d9bd7a"
+            : "#c4ddb1";
     c.fillRect(x - r, y - r, 2 * r, 2 * r);
   }
   const focus =
@@ -868,11 +863,16 @@ function miniGround(e) {
     e.clientX - r.left,
     e.clientY - r.top,
   );
-  return Math.abs(q.x) <= 20 && Math.abs(q.y) <= 20 ? q : null;
+  return q.x >= MAP.left &&
+    q.x <= MAP.right &&
+    q.y >= MAP.top &&
+    q.y <= MAP.bottom
+    ? q
+    : null;
 }
 function panMini(e) {
   const q = miniGround(e);
-  if (q) field.center({ x: bound(q.x, -19, 19), y: bound(q.y, -19, 19) });
+  if (q) field.center(q);
 }
 mini.oncontextmenu = (e) => e.preventDefault();
 mini.onpointerdown = (e) => {
@@ -1359,11 +1359,9 @@ function operationMenu() {
   const describe = () => {
     const d = PRESSURES[select.value];
     pressure.querySelector("small").textContent =
-      "First wave after " +
-      d.firstRaid +
-      "s · at least " +
-      d.regroup +
-      "s between waves";
+      "Attacks when " +
+      d.forceSize +
+      " combat units are available. Losses and production affect when they leave.";
   };
   select.onchange = describe;
   describe();

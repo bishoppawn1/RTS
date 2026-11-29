@@ -1,7 +1,25 @@
 "use strict";
+const MAP = { left: -40, right: 40, top: -56, bottom: 24, size: 80 };
+function mapPoint(x, y) {
+  return {
+    x: bound(x, MAP.left + 0.5, MAP.right - 0.5),
+    y: bound(y, MAP.top + 0.5, MAP.bottom - 0.5),
+  };
+}
+function radarProjection(w, h) {
+  const p = new Painter(
+    null,
+    Math.min((w - 8) / (MAP.size * 2 * 0.866), (h - 8) / (MAP.size * 2 * 0.45)),
+    w / 2,
+    h / 2,
+  );
+  p.cx = (MAP.left + MAP.right) / 2;
+  p.cy = (MAP.top + MAP.bottom) / 2;
+  return p;
+}
 const ROADS = [
   [
-    [-20, 2.7],
+    [MAP.left, 2.7],
     [-5, 2.7],
     [-3, 3.25],
     [0.7, 3.25],
@@ -9,7 +27,10 @@ const ROADS = [
     [1.65, -5.15],
     [2.65, -6.65],
     [2.65, -15.2],
-    [-7, -15.2],
+    [-6, -22],
+    [-4, -30],
+    [-3, -39],
+    [-7, -45.2],
   ],
   [
     [1.65, 0.05],
@@ -17,13 +38,13 @@ const ROADS = [
     [4.95, 1.49],
     [7.3, 1.49],
     [8.5, 2.65],
-    [18, 2.65],
+    [MAP.right, 2.65],
   ],
   [
     [-1, 3.25],
     [-1, 13],
     [-2.6, 15.2],
-    [-2.6, 20],
+    [-2.6, MAP.bottom],
   ],
 ];
 function segmentDistance(x, y, a, b) {
@@ -40,9 +61,9 @@ function shore(y) {
   return 3.6 + Math.sin(y * 0.25) * 0.83 + Math.sin(y * 0.58) * 0.36;
 }
 const PRESSURES = {
-  relaxed: { name: "Build-up", firstRaid: 180, regroup: 95 },
-  standard: { name: "Standard", firstRaid: 100, regroup: 65 },
-  veteran: { name: "Veteran", firstRaid: 75, regroup: 45 },
+  relaxed: { name: "Build-up", forceSize: 6 },
+  standard: { name: "Standard", forceSize: 4 },
+  veteran: { name: "Veteran", forceSize: 3 },
 };
 const OPERATIONS = {
   foothold: {
@@ -51,7 +72,7 @@ const OPERATIONS = {
     seed: 76049,
     roads: ROADS,
     brief: "Expand from the inland mine and destroy the northern outpost.",
-    enemy: { x: -6, y: -14 },
+    enemy: { x: -6, y: -44 },
     oil: { x: 5.9, y: 1.5 },
   },
   tidewater: {
@@ -61,11 +82,11 @@ const OPERATIONS = {
     coastal: true,
     brief:
       "Establish a shipyard on the eastern shore. Escort coastal monitors up the bay to bombard the northern outpost.",
-    enemy: { x: -1.2, y: -15.4 },
+    enemy: { x: -1.2, y: -45.4 },
     oil: { x: -5.6, y: 6.1 },
     roads: [
       [
-        [-20, 2.7],
+        [MAP.left, 2.7],
         [-5, 2.7],
         [-3, 3.25],
         [0.7, 3.25],
@@ -73,7 +94,10 @@ const OPERATIONS = {
         [1.55, -5.15],
         [0.45, -7.1],
         [0.45, -14.7],
-        [-7, -15.2],
+        [-1, -23],
+        [0.8, -29],
+        [-0.5, -39],
+        [-7, -45.2],
       ],
       [
         [1.55, -0.45],
@@ -84,7 +108,7 @@ const OPERATIONS = {
   },
 };
 function waterBanks(y, operation) {
-  if (operation.coastal) return [shore(y), 32];
+  if (operation.coastal) return [shore(y), MAP.right + 10];
   const center = river(y);
   return [center - 1.52, center + 1.52];
 }
@@ -95,7 +119,7 @@ function inWater(x, y, operation, inset = 0) {
 function waterOutline(operation, inset = 0) {
   const left = [],
     right = [];
-  for (let y = -29; y <= 29; y += 0.34) {
+  for (let y = MAP.top - 10; y <= MAP.bottom + 10; y += 0.34) {
     const [a, b] = waterBanks(y, operation);
     left.push([a + inset, y]);
     right.push([b - inset, y]);

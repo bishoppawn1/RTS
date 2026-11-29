@@ -4,8 +4,7 @@ class Navigation {
   constructor(sim, scenery) {
     this.sim = sim;
     this.scenery = scenery;
-    this.size = 79;
-    this.origin = -20;
+    this.size = MAP.size * 2 + 1;
     this.waterCost = new Uint8Array(this.size ** 2);
     this.terrainCost = this.makeTerrainCost();
     this.cost = new Float32Array(this.terrainCost.length);
@@ -17,14 +16,14 @@ class Navigation {
   }
   cell(p) {
     return this.index(
-      bound(Math.round((p.x - this.origin) * 2), 0, this.size - 1),
-      bound(Math.round((p.y - this.origin) * 2), 0, this.size - 1),
+      bound(Math.round((p.x - MAP.left) * 2), 0, this.size - 1),
+      bound(Math.round((p.y - MAP.top) * 2), 0, this.size - 1),
     );
   }
   position(i) {
     return {
-      x: this.origin + (i % this.size) / 2,
-      y: this.origin + Math.floor(i / this.size) / 2,
+      x: MAP.left + (i % this.size) / 2,
+      y: MAP.top + Math.floor(i / this.size) / 2,
     };
   }
   makeTerrainCost() {
@@ -59,15 +58,15 @@ class Navigation {
       if (!s.built && !s.remaining && !base) continue;
       const [w, d] = TYPES[s.type].tiles || (base ? [3.4, 2.84] : [2.76, 2.06]);
       // Cells precisely on the footprint boundary remain traversable.
-      const left = Math.max(0, Math.floor((s.x - w / 2 - this.origin) * 2) + 1);
+      const left = Math.max(0, Math.floor((s.x - w / 2 - MAP.left) * 2) + 1);
       const right = Math.min(
         this.size,
-        Math.ceil((s.x + w / 2 - this.origin) * 2),
+        Math.ceil((s.x + w / 2 - MAP.left) * 2),
       );
-      const top = Math.max(0, Math.floor((s.y - d / 2 - this.origin) * 2) + 1);
+      const top = Math.max(0, Math.floor((s.y - d / 2 - MAP.top) * 2) + 1);
       const bottom = Math.min(
         this.size,
-        Math.ceil((s.y + d / 2 - this.origin) * 2),
+        Math.ceil((s.y + d / 2 - MAP.top) * 2),
       );
       for (let y = top; y < bottom; y++)
         this.cost.fill(0, this.index(left, y), this.index(right, y));
