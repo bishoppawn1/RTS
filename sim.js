@@ -231,6 +231,20 @@ function matchupDamage(weapon, target) {
   if (target.infantry && weapon.versusInfantry) return weapon.versusInfantry;
   return weapon.damage;
 }
+// Static matchup priorities keep target selection cheap as armies grow.
+const targetRanks = {};
+for (const [type, weapon] of Object.entries(TYPES)) {
+  if (!weapon.damage) continue;
+  const ranks = {};
+  for (const [name, target] of Object.entries(TYPES)) {
+    const specialist = matchupDamage(weapon, target) > weapon.damage;
+    ranks[name] =
+      target.altitude && !weapon.antiAir
+        ? -1
+        : Number(specialist) * 2 + Number(!!target.damage);
+  }
+  targetRanks[type] = ranks;
+}
 function bound(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
@@ -1212,22 +1226,20 @@ class Battle {
         const reach = range * range;
         const acquisition =
           (range + (u.goal && u.movement === "attackMove" ? 1.6 : 0)) ** 2;
+        const ranks = targetRanks[u.type];
         let bestRank = -1,
           nearest = Infinity;
         for (const foe of targets[u.team === "ally" ? "enemy" : "ally"]) {
           if (foe.hp <= 0) continue;
           const d = (u.x - foe.x) ** 2 + (u.y - foe.y) ** 2;
           if (d > acquisition) continue;
-          const target = TYPES[foe.type];
+          const priority = ranks[foe.type];
           if (
-            (target.altitude && !stats.antiAir) ||
-            (stats.naval && !target.naval && d > reach)
+            priority < 0 ||
+            (stats.naval && d > reach && !TYPES[foe.type].naval)
           )
             continue;
-          // Engage in-range enemies first. Specialists favor their intended matchup.
-          let rank = d <= reach ? 4 : 0;
-          if (matchupDamage(stats, target) > stats.damage) rank += 2;
-          if (target.damage) rank++;
+          const rank = priority + (d <= reach ? 4 : 0);
           if (rank > bestRank || (rank === bestRank && d < nearest)) {
             bestRank = rank;
             nearest = d;

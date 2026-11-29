@@ -243,6 +243,8 @@ class Field {
     this.dirty = true;
     this.sprites = new Map();
     this.buildingSprites = new Map();
+    this.unitSprites = new Map();
+    this.unitSpritePixels = 0;
     this.labels = [];
   }
   size() {
@@ -455,6 +457,60 @@ class Field {
       height * p.scale,
     );
   }
+  paintUnit(p, unit) {
+    const stats = TYPES[unit.type];
+    const body = Math.round(unit.angle * 90),
+      turret = Math.round((unit.aimAngle ?? unit.angle) * 90);
+    const key = [
+      unit.type,
+      unit.team,
+      body,
+      stats.armor ? turret : 0,
+      unit.type === "truck" && !!unit.cargo,
+      !!stats.naval && !!unit.goal,
+    ].join("/");
+    let sprite = this.unitSprites.get(key);
+    const small = stats.infantry,
+      width = small ? 1.5 : stats.naval ? 5 : 3.7,
+      height = small ? 1.18 : stats.naval ? 3.55 : 2.7;
+    const top = small ? 0.85 : stats.naval ? 1.9 : 1.6;
+    if (!sprite) {
+      if (!this.bakesLeft) {
+        model(p, unit.type, unit);
+        return;
+      }
+      this.bakesLeft--;
+      const resolution = 70;
+      sprite = document.createElement("canvas");
+      sprite.width = Math.ceil(width * resolution);
+      sprite.height = Math.ceil(height * resolution);
+      const q = new Painter(
+        sprite.getContext("2d"),
+        resolution,
+        sprite.width / 2,
+        top * resolution,
+      );
+      q.rot = unit.angle;
+      model(q, unit.type, unit);
+      this.unitSpritePixels += sprite.width * sprite.height;
+      // Bound the RGBA surfaces to 12 MiB and retire the least recently drawn poses.
+      while (this.unitSpritePixels > 3 * 1024 * 1024 && this.unitSprites.size) {
+        const oldest = this.unitSprites.keys().next().value,
+          old = this.unitSprites.get(oldest);
+        this.unitSpritePixels -= old.width * old.height;
+        this.unitSprites.delete(oldest);
+      }
+    } else this.unitSprites.delete(key);
+    this.unitSprites.set(key, sprite);
+    const [x, y] = p.screen(unit.x, unit.y);
+    p.c.drawImage(
+      sprite,
+      x - (width * p.scale) / 2,
+      y - top * p.scale,
+      width * p.scale,
+      height * p.scale,
+    );
+  }
   scenery(p, o) {
     const key = o.type + ":" + o.k + ":" + Math.round((o.h || 0) * 10);
     let s = this.sprites.get(key);
@@ -656,6 +712,8 @@ class Field {
           a.x + a.y - (b.x + b.y),
       );
     this.labels = [];
+    // Limit new canvases per frame when an entire formation changes direction.
+    this.bakesLeft = 1;
     for (let o of objects) {
       p.x = o.x;
       p.y = o.y;
@@ -682,6 +740,7 @@ class Field {
         !(o.type === "oil" && o.built)
       )
         this.paintBuilding(p, o);
+      else if (o.angle !== undefined && !altitude) this.paintUnit(p, o);
       else model(p, o.type, { ...o, time: this.sim.time });
       p.elevation = 0;
       p.rot = 0;
