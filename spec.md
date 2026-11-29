@@ -20,7 +20,7 @@ Construction spends the cost and reserves the site immediately. Scaffolding and 
 | Metal mine | 140 | 0 | 7 s | Metal deposit. Extracts 4.2 metal per second. |
 | Oil well | 160 | 0 | 8 s | Oil field. Extracts 3.2 oil per second. |
 | Helipad | 200 | 25 | 12 s | 3 × 2 tiles. Produces scout helicopters. |
-| Shipyard | 175 | 20 | 12 s | Marked friendly berth on Tidewater. Launches patrol boats. |
+| Shipyard | 175 | 20 | 12 s | Marked friendly berth on Tidewater. Launches patrol boats and coastal monitors. |
 
 The in-game field manual compares cost, production time, HP, reach, speed, and damage by producer. Select a factory or barracks to open its production panel. Shift-click matching buildings for a group, or use **Select factories** or **Select barracks** to select every completed producer of that type. Each click orders one unit at every selected building. Two Tank clicks with two factories queue four tanks for 720 metal and 220 oil. If any selected queue is full or the combined cost exceeds the stockpile, the entire order waits for a new click. Each barracks or factory processes one unit at a time and can hold five orders, including the active order. Separate buildings can produce concurrently. **Queue** shows the orders for each selected producer. Canceling a waiting unit refunds its full metal and oil. Canceling an active unit refunds the fraction of each resource corresponding to remaining build time, rounded down. Other producers continue independently.
 
@@ -36,6 +36,7 @@ The in-game field manual compares cost, production time, HP, reach, speed, and d
 | Heavy tank | Vehicle factory | 295 | 95 | 13 s |
 | Scout helicopter | Helipad | 165 | 65 | 10 s |
 | Patrol boat | Shipyard | 130 | 45 | 8 s |
+| Coastal monitor | Shipyard | 230 | 85 | 14 s |
 
 Light tanks have 155 HP, travel 1.50 tiles per second, and hit for 17. Battle tanks have 280 HP, travel 0.95 tiles per second, and hit for 32. Heavy tanks have 470 HP, travel 0.66 tiles per second, and hit for 55. Both armies pay the same costs and use the same queues. The northern base fields light, battle, and heavy tanks as its metal and oil deliveries allow.
 
@@ -46,6 +47,8 @@ Rocketeers deal 42 damage per hit against tanks and 12 against other targets. Ma
 Scout helicopters have 145 HP, travel 2.25 tiles per second, and hit air or ground targets for 16 within 5.7 tiles. They fly over terrain and buildings. Armed infantry and other helicopters can engage them. Rocketeers deal 32 damage to aircraft. Helipads launch aircraft at the pad and accept rally points over water. The northern base adds a helipad after fielding its first mixed armor force.
 
 Patrol boats have 210 HP, move at 1.65 tiles per second, and deal 20 damage every 1.65 seconds within 7.2 tiles. They can engage shore units, buildings, aircraft, and other boats. Ships stay in navigable water. Inland move orders and shipyard rallies resolve to the closest navigable water cell. Destroyed shipyards leave their berth available for reconstruction. On Tidewater the enemy also constructs a shipyard, pays for boats, and attacks along the coast.
+
+Coastal monitors have 325 HP, travel at 0.82 tiles per second, and reach 8.8 tiles. They hit structures for 70 and surface units for 30 every 3.4 seconds. They favor buildings within reach and need an escort against aircraft. The northern shipyard can build monitors later in its production cycle.
 
 ## Northern base
 

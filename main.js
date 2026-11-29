@@ -157,6 +157,7 @@ function thumbnail(cv, type, opts = {}) {
   if (TYPES[type].infantry) p.scale *= 1.55;
   if (TYPES[type].altitude || TYPES[type].naval || type === "heavyTank")
     p.scale *= 0.78;
+  if (type === "monitor") p.scale *= 0.78;
   model(p, type, opts);
 }
 function drawCards(host, types) {
@@ -1492,13 +1493,16 @@ function manual() {
           " " + u.versusTank + " vs armor, " + u.versusAir + " vs air.";
       if (u.versusInfantry)
         description += " " + u.versusInfantry + " vs infantry.";
+      if (u.versusStructure)
+        description += " " + u.versusStructure + " vs buildings.";
       if (u.heal)
         description +=
           " Restores " + u.heal + " infantry HP every " + u.reload + "s.";
       if (u.altitude) description += " Flies over water and buildings.";
       if (u.naval)
-        description +=
-          " Travels in water and can engage air and shore targets.";
+        description += u.antiAir
+          ? " Engages air and shore targets."
+          : " Requires an escort against aircraft.";
       line.append(label, description);
       roles.append(line);
     }

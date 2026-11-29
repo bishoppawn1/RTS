@@ -37,7 +37,7 @@ const TYPES = {
     buildTime: 12,
     plural: "shipyards",
     panel: "Shipyard",
-    produces: ["patrolBoat"],
+    produces: ["patrolBoat", "monitor"],
   },
   patrolBoat: {
     name: "Patrol boat",
@@ -51,6 +51,19 @@ const TYPES = {
     damage: 20,
     reload: 1.65,
     role: "Coastal fire support",
+  },
+  monitor: {
+    name: "Coastal monitor",
+    cost: [230, 85],
+    hp: 325,
+    trainTime: 14,
+    naval: true,
+    speed: 0.82,
+    range: 8.8,
+    damage: 30,
+    versusStructure: 70,
+    reload: 3.4,
+    role: "Shore bombardment",
   },
   helipad: {
     name: "Helipad",
@@ -211,6 +224,8 @@ function canEngage(unit, target) {
   return !!weapon.damage && (!TYPES[target.type].altitude || !!weapon.antiAir);
 }
 function matchupDamage(weapon, target) {
+  if (!target.trainTime && weapon.versusStructure)
+    return weapon.versusStructure;
   if (target.altitude && weapon.versusAir) return weapon.versusAir;
   if (target.armor && weapon.versusTank) return weapon.versusTank;
   if (target.infantry && weapon.versusInfantry) return weapon.versusInfantry;
@@ -1072,7 +1087,10 @@ class Battle {
       "infantry",
       "helicopter",
     ];
-    if (this.operation.coastal) pattern.splice(2, 0, "patrolBoat");
+    if (this.operation.coastal) {
+      pattern.splice(2, 0, "patrolBoat");
+      pattern.push("monitor");
+    }
     const type = pattern[this.recruitIndex % pattern.length];
     const producer = buildings.find(
       (b) => b.built && TYPES[b.type].produces?.includes(type),
@@ -1080,7 +1098,7 @@ class Battle {
     if (producer) {
       if (this.train(producer, type, "enemy")) this.recruitIndex++;
     } else {
-      const required = type === "patrolBoat" ? "shipyard" : "helipad";
+      const required = TYPES[type].naval ? "shipyard" : "helipad";
       if (!buildings.some((b) => b.type === required))
         this.enemyConstruction(required);
     }

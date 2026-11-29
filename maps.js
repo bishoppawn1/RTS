@@ -60,7 +60,7 @@ const OPERATIONS = {
     seed: 119813,
     coastal: true,
     brief:
-      "Establish a shipyard on the eastern shore. Patrol boats can support the push north from the bay.",
+      "Establish a shipyard on the eastern shore. Escort coastal monitors up the bay to bombard the northern outpost.",
     enemy: { x: -1.2, y: -15.4 },
     oil: { x: -5.6, y: 6.1 },
     roads: [

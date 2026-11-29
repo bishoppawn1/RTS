@@ -153,10 +153,11 @@ function generateTerrain(b) {
   return { things, ground, tufts, tiles, water, marks };
 }
 // Project moving tracers in screen space, including their height above the water or ground.
-const armorMuzzles = {
+const gunMuzzles = {
   lightTank: [0.73, 0.49],
   tank: [1.02, 0.59],
   heavyTank: [1.33, 0.71],
+  monitor: [1.61, 0.43],
 };
 function paintShot(p, shot) {
   if (shot.heal || !shot.source) {
@@ -169,7 +170,7 @@ function paintShot(p, shot) {
     return;
   }
   const c = p.c,
-    muzzle = armorMuzzles[shot.source];
+    muzzle = gunMuzzles[shot.source];
   const rocket = shot.source === "rocketeer",
     cannon = !!muzzle || shot.source === "patrolBoat";
   const dx = shot.tx - shot.x,

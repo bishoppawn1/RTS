@@ -415,15 +415,24 @@ function shipyardModel(p, built, enemy) {
   p.line([0.65, 0.59, 1.85], [0.64, 0.59, 1.16], "#485650", 0.029);
   crate(p, 0.12, -0.78, 0.38);
 }
-function boatModel(p, enemy, underway) {
+function boatModel(p, enemy, underway, monitor) {
   const col = enemy ? "#a87966" : "#788c83";
-  const hull = [
-    [-0.92, -0.33],
-    [0.49, -0.33],
-    [1.14, 0],
-    [0.49, 0.33],
-    [-0.92, 0.33],
-  ];
+  const hull = monitor
+    ? [
+        [-1.26, -0.45],
+        [0.9, -0.45],
+        [1.42, -0.14],
+        [1.42, 0.14],
+        [0.9, 0.45],
+        [-1.26, 0.45],
+      ]
+    : [
+        [-0.92, -0.33],
+        [0.49, -0.33],
+        [1.14, 0],
+        [0.49, 0.33],
+        [-0.92, 0.33],
+      ];
   if (underway)
     for (const side of [-1, 1]) {
       p.line(
@@ -456,6 +465,20 @@ function boatModel(p, enemy, underway) {
     hull.map(([x, y]) => [x, y, 0.25]),
     col,
   );
+  if (monitor) {
+    p.box(-1.01, -0.32, 0.25, 0.66, 0.64, 0.28, col);
+    p.box(-0.91, -0.28, 0.53, 0.45, 0.56, 0.16, "#526666");
+    p.box(-0.98, -0.33, 0.69, 0.58, 0.66, 0.06, col);
+    p.cyl(-0.29, 0.16, 0.25, 0.14, 0.44, "#4b5b56", 8);
+    p.line([-0.71, 0, 0.74], [-0.71, 0, 1.15], "#54665f", 0.045);
+    p.line([-0.71, -0.19, 1.03], [-0.71, 0.19, 1.03], "#758279", 0.05);
+    p.cyl(0.43, 0, 0.25, 0.37, 0.26, col, 8, 0.29);
+    p.box(0.6, -0.085, 0.36, 0.91, 0.17, 0.14, "#505e55");
+    p.box(1.38, -0.1, 0.354, 0.23, 0.2, 0.15, col);
+    for (const y of [-0.37, 0.32])
+      p.box(-0.29, y, 0.26, 0.34, 0.05, 0.13, "#b09b70");
+    return;
+  }
   p.box(-0.48, -0.21, 0.25, 0.66, 0.42, 0.25, "#a2ada0");
   p.box(-0.39, -0.19, 0.5, 0.53, 0.38, 0.16, "#566b6a");
   p.box(-0.44, -0.23, 0.66, 0.61, 0.46, 0.045, col);
@@ -744,7 +767,8 @@ function model(p, type, opts = {}) {
       shipyardModel(p, opts.built !== false, opts.team === "enemy");
       break;
     case "patrolBoat":
-      boatModel(p, opts.team === "enemy", opts.goal);
+    case "monitor":
+      boatModel(p, opts.team === "enemy", opts.goal, type === "monitor");
       break;
     case "helicopter":
       helicopterModel(p, opts.team === "enemy", opts.time || 0);

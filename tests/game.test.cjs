@@ -1060,3 +1060,54 @@ test("refinery dispatch can release a dedicated hauler to automatic collection w
     false,
   );
 });
+
+test("coastal monitors are paid shipyard units, prefer structures, and require air cover", () => {
+  const b = game("tidewater");
+  b.nextDecision = 1e9;
+  b.metal = 1000;
+  b.oil = 400;
+  const port = b.build(b.berths[0], "shipyard");
+  b.updateBuildings(12);
+  const m = b.metal,
+    o = b.oil;
+  assert(b.train(port, "monitor"));
+  assert.equal(b.metal, m - 230);
+  assert.equal(b.oil, o - 85);
+  b.updateBuildings(13.9);
+  assert(!b.units.some((u) => u.type === "monitor"));
+  b.updateBuildings(0.2);
+  const ship = b.units.find((u) => u.type === "monitor");
+  assert(ship && b.nav.waterCost[b.nav.cell(ship)]);
+  ship.x = b.enemy.x + 7;
+  ship.y = b.enemy.y;
+  const fighter = b.spawn("helicopter", { x: ship.x + 1, y: ship.y }, "enemy");
+  const small = b.spawn("patrolBoat", { x: ship.x + 2, y: ship.y }, "enemy");
+  b.tick(0.05);
+  assert.equal(b.enemy.hp, b.enemy.maxHp - 70);
+  assert.equal(fighter.hp, fighter.maxHp);
+  assert.equal(small.hp, small.maxHp);
+  b.command([ship], small, small);
+  ship.cool = 0;
+  b.tick(0.05);
+  assert.equal(small.hp, small.maxHp - 30);
+  assert.equal(fighter.hp, fighter.maxHp);
+  ship.hp -= 30;
+  assert(b.requestRepair(ship, port));
+});
+test("a sustained northern shipyard builds and deploys its heavy coastal unit", () => {
+  const b = game("tidewater");
+  b.hq.hp = b.hq.maxHp = 100000;
+  let monitor;
+  for (let i = 0; i < 13500 && !monitor; i++) {
+    b.tick(0.1);
+    monitor = b.units.find(
+      (u) => u.team === "enemy" && u.type === "monitor" && u.raiding,
+    );
+  }
+  assert(
+    monitor,
+    "the northern navy fields its monitor from delivered resources",
+  );
+  assert(b.nav.waterCost[b.nav.cell(monitor)]);
+  assert(b.stats.enemy.oilDelivered >= 85);
+});
