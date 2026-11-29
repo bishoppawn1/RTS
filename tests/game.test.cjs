@@ -1343,59 +1343,211 @@ test("new specialists acquire their counters and fleet tenders spend metal only 
   assert.equal(b.metal, 0);
 });
 
-test("research is paid, timed and shared by friendly producers; a saved project resumes and its unlock survives lab loss", () => {
+test("specialist buildings run separate paid projects and restore active research", () => {
   let b = game("tidewater");
   b.nextDecision = 1e8;
   b.metal = 6000;
   b.oil = 2000;
-  const one = b.build(plot(b, "lab"), "lab"),
-    two = b.build(plot(b, "lab"), "lab"),
+  const bureau = b.build(plot(b, "navalBureau"), "navalBureau"),
+    armory = b.build(plot(b, "armory"), "armory"),
     port = b.build(b.berths[0], "shipyard");
-  assert(!b.startResearch(one, "heavyHulls"));
+  assert(!b.startResearch(bureau, "heavyHulls"));
   b.updateBuildings(14);
   assert(
     !b.train(port, "destroyer") &&
       !b.train(port, "battleship") &&
       b.train(port, "frigate"),
   );
+  assert(
+    !b.startResearch(armory, "heavyHulls") &&
+      !b.startResearch(bureau, "advancedChassis"),
+  );
+  assert(!b.startResearch(armory, "advancedChassis", "enemy"));
   const stock = [b.metal, b.oil];
-  assert(b.startResearch(one, "heavyHulls"));
-  assert(!b.startResearch(two, "heavyHulls"));
-  assert(!b.startResearch(one, "fieldSystems"));
-  assert(!b.startResearch(two, "fieldSystems", "enemy"));
-  assert.deepEqual([b.metal, b.oil], [stock[0] - 175, stock[1] - 55]);
-  assert(b.startResearch(two, "fieldSystems"));
+  assert(b.startResearch(bureau, "heavyHulls"));
+  assert(b.startResearch(armory, "advancedChassis"));
+  assert(!b.startResearch(armory, "vehiclePlating"));
+  assert.deepEqual([b.metal, b.oil], [stock[0] - 310, stock[1] - 90]);
   b.updateBuildings(8);
   b = unpackCheckpoint(
-    packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [one] }),
+    packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [armory] }),
   ).battle;
-  const lab = b.facilities.find((x) => x.id === one.id),
-    other = b.facilities.find((x) => x.id === two.id),
-    yard = b.berths[0];
-  assert.equal(lab.project.left, 16);
-  other.hp = 0;
+  const naval = b.facilities.find((x) => x.id === bureau.id),
+    ground = b.facilities.find((x) => x.id === armory.id);
+  assert.equal(naval.project.left, 16);
+  assert.equal(ground.project.left, 10);
+  ground.hp = 0;
   b.removeDestroyedStructures();
   b.updateBuildings(15);
-  assert(!b.train(yard, "destroyer"));
+  assert(!b.train(b.berths[0], "destroyer"));
   b.updateBuildings(1);
-  assert(b.hasResearch("ally", "heavyHulls"));
-  assert(!b.hasResearch("enemy", "heavyHulls"));
-  assert(!b.hasResearch("ally", "fieldSystems"));
-  assert(!b.startResearch(lab, "heavyHulls"));
-  assert(b.startResearch(lab, "fieldSystems"));
-  b.updateBuildings(18);
-  lab.hp = 0;
+  assert(
+    b.hasResearch("ally", "heavyHulls") &&
+      !b.hasResearch("enemy", "heavyHulls"),
+  );
+  assert(!b.hasResearch("ally", "advancedChassis"));
+  assert(!b.startResearch(naval, "heavyHulls"));
+  naval.hp = 0;
   b.removeDestroyedStructures();
-  assert(b.train(yard, "destroyer") && b.train(yard, "battleship"));
-  for (const [producer, type] of [
-    ["barracks", "marksman"],
-    ["factory", "siegeGun"],
-    ["helipad", "gunship"],
+  assert(b.train(b.berths[0], "battleship"));
+});
+
+test("vehicle weapons and plating stack in combat, respect ownership and include newly produced vehicles", () => {
+  const b = game();
+  b.metal = 6000;
+  b.oil = 2000;
+  const armory = b.build(plot(b, "armory"), "armory"),
+    second = b.build(plot(b, "armory"), "armory");
+  const tank = b.spawn("tank", { x: -20, y: -20 }),
+    enemy = b.spawn("tank", { x: -19, y: -20 }, "enemy");
+  const shot = (attacker, target) => {
+    const before = target.hp;
+    attacker.order = target;
+    attacker.cool = 0;
+    b.fight(attacker, { ally: [], enemy: [] }, 0.05);
+    const damage = before - target.hp;
+    target.hp = before;
+    return damage;
+  };
+  b.updateBuildings(12);
+  assert(!b.startResearch(armory, "vehicleWeapons2"));
+  assert(!b.startResearch(second, "vehiclePlating2"));
+  assert(b.startResearch(armory, "vehicleWeapons"));
+  assert(!b.startResearch(second, "vehicleWeapons"));
+  assert(b.startResearch(second, "vehiclePlating"));
+  b.updateBuildings(13);
+  assert.equal(shot(tank, enemy), 32);
+  b.updateBuildings(1);
+  assert.equal(shot(tank, enemy), 35);
+  assert.equal(shot(enemy, tank), 30);
+  assert(b.startResearch(armory, "vehicleWeapons2"));
+  assert(b.startResearch(second, "vehiclePlating2"));
+  b.updateBuildings(20);
+  assert.equal(shot(tank, enemy), 38);
+  assert.equal(shot(enemy, tank), 28);
+  const factory = b.build(plot(b, "factory"), "factory");
+  b.updateBuildings(14);
+  assert(b.train(factory, "tank"));
+  b.updateBuildings(8);
+  const replacement = b.units.at(-1);
+  Object.assign(replacement, { x: tank.x, y: tank.y });
+  assert.equal(shot(replacement, enemy), 38);
+  const soldier = b.spawn("infantry", tank),
+    air = b.spawn("helicopter", tank),
+    boat = b.spawn("patrolBoat", tank);
+  for (const other of [soldier, air, boat])
+    assert.equal(
+      b.researchBonus(other, "attack") + b.researchBonus(other, "protection"),
+      0,
+    );
+  assert.equal(shot(enemy, b.spawn("truck", tank)), 28);
+  enemy.order = null;
+  b.enemy.designs = ["vehiclePlating", "vehiclePlating2"];
+  assert.equal(shot(tank, enemy), 34);
+});
+
+test("each discipline unlocks the correct producer and restricts upgrades to its own unit class", () => {
+  for (const [facility, key, producer, type, upgrade, stat, amount] of [
+    [
+      "armory",
+      "advancedChassis",
+      "factory",
+      "tankDestroyer",
+      "vehicleWeapons",
+      "attack",
+      3,
+    ],
+    [
+      "infantrySchool",
+      "precisionTraining",
+      "barracks",
+      "marksman",
+      "bodyArmor",
+      "protection",
+      1,
+    ],
+    [
+      "avionicsLab",
+      "assaultAviation",
+      "helipad",
+      "gunship",
+      "airWeapons",
+      "attack",
+      3,
+    ],
+    [
+      "navalBureau",
+      "heavyHulls",
+      "shipyard",
+      "destroyer",
+      "hullPlating",
+      "protection",
+      3,
+    ],
   ]) {
-    const station = b.build(plot(b, producer), producer);
-    b.updateBuildings(15);
-    assert(b.train(station, type));
+    const b = game("tidewater");
+    b.metal = 2000;
+    b.oil = 1000;
+    const site = b.build(plot(b, facility), facility),
+      base = b.build(
+        producer === "shipyard" ? b.berths[0] : plot(b, producer),
+        producer,
+      );
+    b.updateBuildings(16);
+    assert(!b.train(base, type));
+    assert(b.startResearch(site, key));
+    b.updateBuildings(25);
+    assert(b.train(base, type));
+    if (facility === "armory") assert(b.train(base, "siegeGun"));
+    b.updateBuildings(20);
+    const unit = b.units.find((u) => u.type === type);
+    assert(b.startResearch(site, upgrade));
+    b.updateBuildings(20);
+    assert.equal(b.researchBonus(unit, stat), amount);
+    assert.equal(b.researchBonus(b.hq, stat), 0);
   }
+  const inland = game();
+  inland.metal = 1000;
+  inland.oil = 300;
+  assert.equal(inland.build(plot(inland, "navalBureau"), "navalBureau"), null);
+});
+
+test("old labs and field systems saves preserve paid progress and completed unlocks", () => {
+  const b = game("tidewater");
+  b.metal = 1800;
+  b.oil = 500;
+  const one = b.build(plot(b, "armory"), "armory"),
+    two = b.build(plot(b, "navalBureau"), "navalBureau");
+  b.updateBuildings(12);
+  b.startResearch(two, "heavyHulls");
+  const raw = JSON.parse(
+    packCheckpoint(b, {
+      camera: { x: 0, y: 0, zoom: 1 },
+      selection: [one, two],
+    }),
+  );
+  for (const id of [one.id, two.id])
+    raw.records.find((o) => o.id === id).type = "lab";
+  raw.records.find((o) => o.id === one.id).project = {
+    key: "fieldSystems",
+    left: 7,
+  };
+  raw.records.find((o) => o.type === "enemyHQ").designs = ["fieldSystems"];
+  const restored = unpackCheckpoint(JSON.stringify(raw)),
+    [armory, bureau] = restored.selection,
+    loaded = restored.battle;
+  assert.equal(armory.type, "armory");
+  assert.equal(bureau.type, "navalBureau");
+  assert.equal(bureau.project.left, 24);
+  for (const k of ["advancedChassis", "precisionTraining", "assaultAviation"])
+    assert(loaded.hasResearch("enemy", k));
+  loaded.updateBuildings(6);
+  assert(!loaded.hasResearch("ally", "advancedChassis"));
+  loaded.updateBuildings(1);
+  for (const k of ["advancedChassis", "precisionTraining", "assaultAviation"])
+    assert(loaded.hasResearch("ally", k));
+  assert(!loaded.startResearch(armory, "fieldSystems"));
+  assert(!loaded.hasResearch("ally", "vehicleWeapons"));
 });
 test("unfinished or destroyed turrets cannot fire; operational turrets engage only hostile ground units", () => {
   const b = game();

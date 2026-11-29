@@ -91,6 +91,16 @@ function unpackCheckpoint(text) {
         obj.remaining =
           (obj.remaining / (pool ? 10 : 15)) * TYPES[obj.type].buildTime;
     }
+    if (obj?.type === "lab")
+      obj.type = obj.project?.key === "heavyHulls" ? "navalBureau" : "armory";
+    if (Array.isArray(obj?.designs) && obj.designs.includes("fieldSystems"))
+      obj.designs = [
+        ...new Set(
+          obj.designs.flatMap((key) =>
+            key === "fieldSystems" ? PROJECTS.fieldSystems.grants : [key],
+          ),
+        ),
+      ];
     if (
       obj?.savedTiles &&
       !(
@@ -102,8 +112,8 @@ function unpackCheckpoint(text) {
       invalid();
     if (
       obj?.project &&
-      (obj.type !== "lab" ||
-        !Object.hasOwn(PROJECTS, obj.project.key) ||
+      (!Object.hasOwn(PROJECTS, obj.project.key) ||
+        PROJECTS[obj.project.key].facility !== obj.type ||
         !Number.isFinite(obj.project.left) ||
         obj.project.left <= 0)
     )

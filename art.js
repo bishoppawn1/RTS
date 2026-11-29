@@ -354,6 +354,19 @@ function tankModel(p, type, enemy, aim = p.rot) {
     p.rot = hull;
     return;
   }
+  if (type === "tankDestroyer") {
+    p.shadow(1.46, 0.83);
+    for (const y of [-0.39, 0.21])
+      p.box(-0.66, y, 0.065, 1.36, 0.18, 0.22, "#434e48");
+    p.box(-0.65, -0.31, 0.25, 1.31, 0.62, 0.19, col);
+    p.box(-0.57, -0.28, 0.44, 0.32, 0.56, 0.055, "#5d6b59");
+    p.rot = aim;
+    p.cyl(0, 0, 0.44, 0.32, 0.14, col, 6, 0.23);
+    p.line([0.12, 0, 0.54], [1.14, 0, 0.58], "#505e53", 0.083);
+    p.box(1.03, -0.075, 0.52, 0.24, 0.15, 0.13, col);
+    p.rot = hull;
+    return;
+  }
   if (type === "siegeGun") {
     p.shadow(1.56, 0.88);
     for (const y of [-0.44, 0.24])
@@ -863,7 +876,8 @@ function pine(p, height, seed) {
 }
 function facilityModel(p, type) {
   p.shadow(2.72, 2.08, 0.26);
-  p.box(-1.34, -1.02, 0, 2.68, 2.04, 0.12, "#a2a38d");
+  const width = type === "infantrySchool" ? 1.94 : 2.68;
+  p.box(-width / 2, -1.02, 0, width, 2.04, 0.12, "#a2a38d");
   if (type === "helipad") {
     p.cyl(0.15, 0, 0.13, 0.92, 0.055, "#626e66", 12);
     const stripe = "#e2dfae";
@@ -875,7 +889,40 @@ function facilityModel(p, type) {
     p.line([-1.06, -0.63, 0.75], [-1.06, -0.63, 1.31], "#57675e", 0.04);
     for (const x of [-1.15, 1.15])
       for (const y of [-0.8, 0.8]) p.cyl(x, y, 0.12, 0.065, 0.1, "#eac77b", 6);
-  } else if (type === "lab") {
+  } else if (type === "armory") {
+    p.box(-1.16, -0.77, 0.12, 2.12, 1.44, 0.66, "#717c6c");
+    p.box(-1.21, -0.83, 0.77, 2.22, 1.56, 0.14, "#a6a28a");
+    for (const x of [-0.94, -0.48, -0.02])
+      p.box(x, -0.67, 0.91, 0.28, 1.15, 0.1, "#879180");
+    p.box(0.96, -0.49, 0.13, 0.05, 0.87, 0.54, "#465549");
+    for (const y of [-0.59, 0.4])
+      p.box(1.04, y, 0.12, 0.2, 0.13, 0.22, "#c2a66d");
+    crate(p, -0.67, 0.78, 0.12);
+  } else if (type === "infantrySchool") {
+    p.box(-0.89, -0.85, 0.12, 1.63, 0.93, 0.56, "#8b927c");
+    p.box(-0.95, -0.91, 0.68, 1.75, 1.04, 0.095, "#62725d");
+    for (const x of [-0.64, -0.06, 0.46]) {
+      p.box(x, 0.43, 0.12, 0.07, 0.07, 0.35, "#625e49");
+      p.box(x - 0.1, 0.44, 0.43, 0.28, 0.055, 0.24, "#beae83");
+    }
+  } else if (type === "navalBureau") {
+    p.box(-1.21, -0.79, 0.12, 1.04, 1.45, 0.65, "#889898");
+    p.box(-1.26, -0.83, 0.76, 1.14, 1.54, 0.09, "#576e76");
+    p.box(-0.08, -0.7, 0.12, 1.3, 1.45, 0.15, "#b3baa5");
+    p.box(0.02, -0.61, 0.28, 1.1, 1.25, 0.035, "#5a878c");
+    p.poly(
+      [
+        [0.33, -0.38, 0.34],
+        [0.76, -0.38, 0.34],
+        [0.76, 0.2, 0.34],
+        [0.55, 0.43, 0.34],
+        [0.33, 0.2, 0.34],
+      ],
+      "#c9cfbb",
+    );
+    p.box(0.45, -0.21, 0.34, 0.19, 0.31, 0.11, "#8d9b93");
+    p.line([-0.89, 0, 0.85], [-0.89, 0, 1.39], "#56696a", 0.035);
+  } else if (type === "avionicsLab") {
     p.box(-1.19, -0.85, 0.12, 2.1, 1.42, 0.64, "#969f95");
     p.box(-1.22, -0.9, 0.76, 2.19, 1.52, 0.1, "#657b75");
     for (let i = 0; i < 5; i++)
@@ -975,7 +1022,10 @@ function model(p, type, opts = {}) {
     case "refinery":
     case "helipad":
     case "factory":
-    case "lab":
+    case "armory":
+    case "infantrySchool":
+    case "avionicsLab":
+    case "navalBureau":
     case "barracks":
       facilityModel(p, type);
       if (opts.team === "enemy")
@@ -1043,6 +1093,7 @@ function model(p, type, opts = {}) {
         type === "gunship",
       );
       break;
+    case "tankDestroyer":
     case "siegeGun":
     case "lightTank":
     case "heavyTank":

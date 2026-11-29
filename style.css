@@ -492,6 +492,16 @@ svg.icon {
   border: 1px solid #505b49;
   border-radius: 2px;
 }
+.research-effect {
+  position: absolute;
+  bottom: 2px;
+  right: 3px;
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: #263027;
+  color: #cee2ba;
+  font: 10px var(--mono);
+}
 .cardname {
   border-top: 1px solid #414d3c;
   font-size: 12px;
@@ -818,6 +828,8 @@ dialog ul {
   bottom: 58px;
   left: 17px;
   width: min(370px, calc(100% - 34px));
+  max-height: calc(100% - 65px);
+  overflow-y: auto;
   background: #283229;
   border: 1px solid #697760;
   border-radius: 6px;

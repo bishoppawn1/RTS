@@ -42,6 +42,7 @@ const TYPES = {
       "scoutCar",
       "flakCarrier",
       "siegeGun",
+      "tankDestroyer",
     ],
   },
   shipyard: {
@@ -117,13 +118,56 @@ const TYPES = {
     versusTank: 32,
     reload: 1.65,
   },
-  lab: {
-    name: "Research facility",
-    role: "Develops advanced unit designs",
+  armory: {
+    name: "Armory",
+    role: "Ground vehicle weapons, plating and chassis",
+    research: true,
     cost: [185, 30],
     hp: 480,
     buildTime: 12,
     tiles: [3, 2],
+  },
+  infantrySchool: {
+    name: "Infantry school",
+    role: "Infantry training and protection",
+    research: true,
+    cost: [105, 0],
+    hp: 390,
+    buildTime: 9,
+    tiles: [2, 2],
+  },
+  avionicsLab: {
+    name: "Avionics lab",
+    role: "Aircraft weapons and gunship designs",
+    research: true,
+    cost: [160, 35],
+    hp: 430,
+    buildTime: 12,
+    tiles: [3, 2],
+  },
+  navalBureau: {
+    name: "Naval bureau",
+    role: "Ship protection and capital ship designs",
+    research: true,
+    coastal: true,
+    cost: [160, 30],
+    hp: 460,
+    buildTime: 12,
+    tiles: [3, 2],
+  },
+  tankDestroyer: {
+    name: "Tank destroyer",
+    role: "Long-range anti-armor vehicle",
+    cost: [205, 60],
+    hp: 170,
+    trainTime: 11,
+    armor: true,
+    speed: 1.12,
+    range: 8.2,
+    damage: 14,
+    versusTank: 54,
+    reload: 2.55,
+    requires: "advancedChassis",
   },
   marksman: {
     name: "Marksman",
@@ -137,7 +181,7 @@ const TYPES = {
     damage: 9,
     versusInfantry: 28,
     reload: 2.1,
-    requires: "fieldSystems",
+    requires: "precisionTraining",
   },
   siegeGun: {
     name: "Siege gun",
@@ -151,7 +195,7 @@ const TYPES = {
     damage: 19,
     versusStructure: 60,
     reload: 3.1,
-    requires: "fieldSystems",
+    requires: "advancedChassis",
   },
   gunship: {
     name: "Assault gunship",
@@ -165,7 +209,7 @@ const TYPES = {
     damage: 18,
     versusInfantry: 29,
     reload: 1.05,
-    requires: "fieldSystems",
+    requires: "assaultAviation",
   },
   frigate: {
     name: "Escort frigate",
@@ -463,22 +507,122 @@ function inBuildZone(col, row, team) {
   );
 }
 const PROJECTS = {
-  fieldSystems: {
-    name: "Field systems",
+  vehicleWeapons: {
+    facility: "armory",
+    name: "Vehicle weapons I",
+    cost: [100, 20],
+    seconds: 14,
+    preview: "tank",
+    role: "+3 damage per ground vehicle hit",
+    attack: 3,
+  },
+  vehicleWeapons2: {
+    facility: "armory",
+    name: "Vehicle weapons II",
+    requires: "vehicleWeapons",
+    cost: [155, 40],
+    seconds: 20,
+    preview: "heavyTank",
+    role: "Another +3 damage per ground vehicle hit",
+    attack: 3,
+  },
+  vehiclePlating: {
+    facility: "armory",
+    name: "Vehicle plating I",
+    cost: [100, 20],
+    seconds: 14,
+    preview: "lightTank",
+    role: "Ground vehicles absorb 2 damage per hit",
+    protection: 2,
+  },
+  vehiclePlating2: {
+    facility: "armory",
+    name: "Vehicle plating II",
+    requires: "vehiclePlating",
+    cost: [155, 40],
+    seconds: 20,
+    preview: "flakCarrier",
+    role: "Ground vehicles absorb another 2 damage per hit",
+    protection: 2,
+  },
+  advancedChassis: {
+    facility: "armory",
+    name: "Advanced chassis",
     cost: [135, 35],
     seconds: 18,
-    preview: "siegeGun",
-    role: "Unlocks the marksman, siege gun and assault gunship",
+    preview: "tankDestroyer",
+    role: "Unlocks siege guns and tank destroyers at factories",
+  },
+  precisionTraining: {
+    facility: "infantrySchool",
+    name: "Precision training",
+    cost: [70, 10],
+    seconds: 12,
+    preview: "marksman",
+    role: "Unlocks marksmen at barracks",
+  },
+  bodyArmor: {
+    facility: "infantrySchool",
+    name: "Body armor",
+    cost: [80, 15],
+    seconds: 13,
+    preview: "gunner",
+    role: "Infantry absorb 1 damage per hit",
+    protection: 1,
+  },
+  assaultAviation: {
+    facility: "avionicsLab",
+    name: "Assault aviation",
+    cost: [125, 40],
+    seconds: 18,
+    preview: "gunship",
+    role: "Unlocks assault gunships at helipads",
+  },
+  airWeapons: {
+    facility: "avionicsLab",
+    name: "Aircraft weapons",
+    cost: [120, 35],
+    seconds: 16,
+    preview: "interceptor",
+    role: "+3 damage per aircraft hit",
+    attack: 3,
   },
   heavyHulls: {
+    facility: "navalBureau",
     name: "Heavy hulls",
     cost: [175, 55],
     seconds: 24,
     preview: "battleship",
-    role: "Unlocks the destroyer and battleship",
-    coastal: true,
+    role: "Unlocks destroyers and battleships at shipyards",
+  },
+  hullPlating: {
+    facility: "navalBureau",
+    name: "Hull reinforcement",
+    cost: [130, 35],
+    seconds: 17,
+    preview: "frigate",
+    role: "Ships absorb 3 damage per hit",
+    protection: 3,
+  },
+  // Restored games can finish an already paid project under its original terms.
+  fieldSystems: {
+    facility: "armory",
+    legacy: true,
+    name: "Field systems",
+    grants: ["advancedChassis", "precisionTraining", "assaultAviation"],
+    role: "Vehicle, infantry and aircraft designs unlocked",
   },
 };
+function requiredResearch(key) {
+  const project = PROJECTS[key];
+  return project.name + " at the " + TYPES[project.facility].name;
+}
+function unitResearchFacility(stats) {
+  if (!stats.trainTime) return null;
+  if (stats.infantry) return "infantrySchool";
+  if (stats.naval) return "navalBureau";
+  return stats.altitude ? "avionicsLab" : "armory";
+}
 const BASE = { x: -1.6, y: 1.2 };
 function distance(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -715,7 +859,7 @@ class Battle {
       // Keep an approach to each building exit and extractor loading bay.
       if (
         b.type !== "turret" &&
-        b.type !== "lab" &&
+        !TYPES[b.type].research &&
         b !== this.hq &&
         b !== this.enemy &&
         Math.abs(x - (b.x + w / 2 + 0.6)) < 1 &&
@@ -769,6 +913,7 @@ class Battle {
       this.end ||
       !site ||
       !TYPES[type]?.buildTime ||
+      (TYPES[type].coastal && !this.operation.coastal) ||
       !this.canBuy(type, team)
     )
       return null;
@@ -831,7 +976,7 @@ class Battle {
       !!o &&
       o.team === "ally" &&
       o.type !== "turret" &&
-      o.type !== "lab" &&
+      !TYPES[o.type].research &&
       (o === this.hq || o.built || o.remaining > 0)
     );
   }
@@ -926,19 +1071,26 @@ class Battle {
     if (
       this.end ||
       !project ||
-      lab?.type !== "lab" ||
+      project.legacy ||
+      !TYPES[lab?.type]?.research ||
       lab.team !== team ||
       !this.facilities.includes(lab) ||
       lab.hp <= 0
     )
       return "Select a friendly research facility";
     if (!lab.built) return "Construction in progress";
-    if (project.coastal && !this.operation.coastal)
-      return "Requires a coastal operation";
+    if (project.facility !== lab.type)
+      return "Requires the " + TYPES[project.facility].name;
+    if (project.requires && !this.hasResearch(team, project.requires))
+      return "Complete " + PROJECTS[project.requires].name + " first";
     if (this.hasResearch(team, key)) return "Research complete";
     if (
       this.facilities.some(
-        (b) => b.team === team && b.hp > 0 && b.project?.key === key,
+        (b) =>
+          b.team === team &&
+          b.hp > 0 &&
+          (b.project?.key === key ||
+            PROJECTS[b.project?.key]?.grants?.includes(key)),
       )
     )
       return "Research in progress";
@@ -966,7 +1118,7 @@ class Battle {
     }
     const required = TYPES[type].requires;
     if (required && !this.hasResearch(team, required))
-      return "Research " + PROJECTS[required].name + " at a research facility";
+      return "Research " + requiredResearch(required);
     return this.canBuy(type, team, buildings.length)
       ? ""
       : this.shortfall(type, team, buildings.length);
@@ -1122,7 +1274,12 @@ class Battle {
         if (b.project.left <= 0) {
           const key = b.project.key,
             hq = b.team === "ally" ? this.hq : this.enemy;
-          (hq.designs ||= []).push(key);
+          hq.designs = [
+            ...new Set([
+              ...(hq.designs || []),
+              ...(PROJECTS[key].grants || [key]),
+            ]),
+          ];
           b.project = null;
           if (b.team === "ally")
             this.notice(
@@ -1643,6 +1800,17 @@ class Battle {
     }
     this.nav?.rebuild();
   }
+  researchBonus(unit, stat) {
+    const designs = (unit.team === "ally" ? this.hq : this.enemy).designs;
+    if (!designs) return 0;
+    const facility = unitResearchFacility(TYPES[unit.type]);
+    return designs.reduce(
+      (total, key) =>
+        total +
+        (PROJECTS[key].facility === facility ? PROJECTS[key][stat] || 0 : 0),
+      0,
+    );
+  }
   fight(u, targets, dt) {
     const stats = TYPES[u.type],
       range = stats.range;
@@ -1677,7 +1845,12 @@ class Battle {
       if (stats.armor || stats.groundDefense) u.aimAngle = heading;
       else u.angle = heading;
       if (!u.cool) {
-        t.hp -= matchupDamage(stats, TYPES[t.type]);
+        t.hp -= Math.max(
+          1,
+          matchupDamage(stats, TYPES[t.type]) +
+            this.researchBonus(u, "attack") -
+            this.researchBonus(t, "protection"),
+        );
         if (t.team === "ally" && (t.angle === undefined || t.type === "truck"))
           this.warn(
             TYPES[t.type].name + " under attack",

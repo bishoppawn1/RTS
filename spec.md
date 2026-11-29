@@ -18,9 +18,12 @@ Construction spends the cost and reserves the site immediately. Scaffolding and 
 | --- | ---: | ---: | ---: | --- |
 | Refinery | 150 | 0 | 10 s | 3 × 2 tiles. Receives both resources. Each completed refinery supplies one hauler. |
 | Barracks | 110 | 0 | 8 s | 3 × 2 tiles. Trains infantry. |
-| Vehicle factory | 190 | 0 | 14 s | 3 × 3 tiles. Builds haulers, tanks, scout cars, flak carriers, and researched siege guns. |
+| Vehicle factory | 190 | 0 | 14 s | 3 × 3 tiles. Builds haulers, tanks, scout cars, flak carriers, and advanced chassis designs. |
 | Defense turret | 135 | 0 | 9 s | 2 × 2 tiles. Automatically guards against hostile ground units within 7.4 tiles. |
-| Research facility | 185 | 30 | 12 s | 3 × 2 tiles. Develops one project at a time for the whole side. |
+| Armory | 185 | 30 | 12 s | 3 × 2 tiles. Ground vehicle weapons, plating and chassis. |
+| Infantry school | 105 | 0 | 9 s | 2 × 2 tiles. Infantry training and protection. |
+| Avionics lab | 160 | 35 | 12 s | 3 × 2 tiles. Aircraft weapons and gunship designs. |
+| Naval bureau | 160 | 30 | 12 s | 3 × 2 land tiles on Tidewater. Ship designs and hull protection. |
 | Metal mine | 140 | 0 | 7 s | Metal deposit. Extracts 4.2 metal per second. |
 | Oil well | 160 | 0 | 8 s | Oil field. Extracts 3.2 oil per second. |
 | Helipad | 200 | 25 | 12 s | 3 × 2 tiles. Produces helicopters, interceptors, and strike aircraft. |
@@ -52,13 +55,30 @@ The in-game field manual compares cost, production time, HP, reach, speed, and d
 | Escort frigate | Shipyard | 255 | 75 | 15 s |
 | Destroyer | Shipyard · Heavy hulls | 345 | 105 | 19 s |
 | Battleship | Shipyard · Heavy hulls | 490 | 165 | 27 s |
-| Marksman | Barracks · Field systems | 90 | 5 | 7 s |
-| Siege gun | Vehicle factory · Field systems | 235 | 65 | 13 s |
-| Assault gunship | Helipad · Field systems | 245 | 95 | 15 s |
+| Tank destroyer | Vehicle factory · Advanced chassis | 205 | 60 | 11 s |
+| Marksman | Barracks · Precision training | 90 | 5 | 7 s |
+| Siege gun | Vehicle factory · Advanced chassis | 235 | 65 | 13 s |
+| Assault gunship | Helipad · Assault aviation | 245 | 95 | 15 s |
 
-Select a completed research facility and buy **Field systems** (135 metal, 35 oil, 18 seconds) to unlock the marksman, siege gun and assault gunship. On Tidewater, **Heavy hulls** (175 metal, 55 oil, 24 seconds) unlocks the destroyer and battleship. Each side pays once per project. Losing the facility interrupts its active project and loses the investment. Completed designs remain available at all matching producers, including ones built later.
+## Research
 
-The escort frigate is available at any completed Tidewater shipyard and provides air defense. The destroyer specializes against other ships. The battleship has 790 HP and can bombard buildings from 10.4 tiles away, but needs an escort against aircraft. All three use deeper water, deploy offshore, and spread out in formation. The three Field systems units specialize against infantry at long range, buildings at long range, and infantry from the air, respectively.
+Each specialist facility runs one paid project at a time. Multiple facilities can research different projects concurrently. Completed research belongs to the whole side for the rest of the match and applies to existing and future units. Losing a facility interrupts its active project and loses the investment. Losing it after completion preserves the upgrade and access to the designs.
+
+| Facility | Project | Metal / oil | Time | Effect |
+| --- | --- | ---: | ---: | --- |
+| Armory | Vehicle weapons I / II | 100 / 20, then 155 / 40 | 14 s, then 20 s | Each tier adds 3 damage per hit for armed ground vehicles. |
+| Armory | Vehicle plating I / II | 100 / 20, then 155 / 40 | 14 s, then 20 s | Each tier absorbs 2 damage per incoming hit on ground vehicles, including haulers. |
+| Armory | Advanced chassis | 135 / 35 | 18 s | Factories can build siege guns and tank destroyers. |
+| Infantry school | Precision training | 70 / 10 | 12 s | Barracks can train marksmen. |
+| Infantry school | Body armor | 80 / 15 | 13 s | Infantry absorb 1 damage per incoming hit. |
+| Avionics lab | Assault aviation | 125 / 40 | 18 s | Helipads can build assault gunships. |
+| Avionics lab | Aircraft weapons | 120 / 35 | 16 s | Armed aircraft deal 3 more damage per hit. |
+| Naval bureau | Heavy hulls | 175 / 55 | 24 s | Shipyards can launch destroyers and battleships. |
+| Naval bureau | Hull reinforcement | 130 / 35 | 17 s | Ships absorb 3 damage per incoming hit. |
+
+Each Armory upgrade track requires its own first tier before its second. Attack bonuses add to the damage against the chosen target. Armor then subtracts from that hit, down to a minimum of 1 damage. Structures receive neither bonus. The tank destroyer has 170 HP, reaches 8.2 tiles and deals 54 damage against armor or 14 against other surface targets before upgrades.
+
+The escort frigate is available at any completed Tidewater shipyard and provides air defense. The destroyer specializes against other ships. The battleship has 790 HP and can bombard buildings from 10.4 tiles away, but needs an escort against aircraft. All three use deeper water, deploy offshore, and spread out in formation.
 
 A finished ground turret automatically engages enemy infantry and vehicles. Each hit deals 22 damage, or 32 against armor. It reloads in 1.65 seconds. Aircraft, ships and buildings are outside its target set.
 

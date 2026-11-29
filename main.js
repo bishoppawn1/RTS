@@ -66,7 +66,8 @@ function notify(s) {
 function buildTypes() {
   const types = ["refinery", "barracks", "factory", "metal", "oil", "helipad"];
   if (sim.operation.coastal) types.push("shipyard");
-  types.push("turret", "lab");
+  types.push("turret", "armory", "infantrySchool", "avionicsLab");
+  if (sim.operation.coastal) types.push("navalBureau");
   return types;
 }
 const orders = {
@@ -118,9 +119,9 @@ const orders = {
 };
 function contextTypes() {
   const o = selected[0];
-  if (o?.team === "ally" && o.type === "lab")
+  if (o?.team === "ally" && TYPES[o.type].research)
     return Object.keys(PROJECTS).filter(
-      (k) => !PROJECTS[k].coastal || sim.operation.coastal,
+      (k) => PROJECTS[k].facility === o.type && !PROJECTS[k].legacy,
     );
   if (sim.canRally(o) && o.type === "refinery") return ["dispatch", "rally"];
   if (sim.canRally(o)) return [...(TYPES[o.type].produces || []), "rally"];
@@ -191,6 +192,7 @@ function thumbnail(cv, type, opts = {}) {
   if (TYPES[type].hullLength) p.scale *= 2.4 / TYPES[type].hullLength;
   model(p, type, opts);
 }
+const cardKeys = "1234567890-=";
 function drawCards(host, types) {
   host.replaceChildren();
   for (const [i, type] of types.entries()) {
@@ -221,7 +223,7 @@ function drawCards(host, types) {
       const [m, o] = item.cost.map((cost) => cost * count);
       b.innerHTML =
         '<div class="cardart"><canvas></canvas><span>' +
-        (i + 1) +
+        cardKeys[i] +
         '</span></div><div class="cardname">' +
         item.name +
         (count > 1 ? " ×" + count : "") +
@@ -241,6 +243,14 @@ function drawCards(host, types) {
         (o ? ", " + o + " oil" : "") +
         (item.role ? " · " + item.role : "");
     }
+    if (PROJECTS[type]?.attack || PROJECTS[type]?.protection) {
+      const effect = document.createElement("small");
+      effect.className = "research-effect";
+      effect.textContent = PROJECTS[type].attack
+        ? "+" + PROJECTS[type].attack + " attack"
+        : "+" + PROJECTS[type].protection + " armor";
+      b.querySelector(".cardart").append(effect);
+    }
     if (TYPES[type]?.trainTime) {
       const u = TYPES[type];
       b.title +=
@@ -254,7 +264,7 @@ function drawCards(host, types) {
     if (type === "dispatch")
       b.title = "Manage this refinery’s hauler routes (L)";
     if (TYPES[type]?.requires)
-      b.title += " · Requires " + PROJECTS[TYPES[type].requires].name;
+      b.title += " · Requires " + requiredResearch(TYPES[type].requires);
     b.dataset.hint = b.title;
     b.onclick = () => action(type);
     host.append(b);
@@ -454,8 +464,8 @@ function cards() {
     sim.canRally(selected[0]) && TYPES[selected[0].type].produces;
   $("commandTitle").textContent = producer
     ? TYPES[selected[0].type].panel.toUpperCase() + " PRODUCTION"
-    : selected[0]?.type === "lab"
-      ? "RESEARCH"
+    : TYPES[selected[0]?.type]?.research
+      ? TYPES[selected[0].type].name.toUpperCase() + " RESEARCH"
       : "ORDERS";
   $("selectProducers").hidden = !producer;
   $("openQueue").hidden = !producer;
@@ -732,13 +742,13 @@ function ui() {
   else if (o?.remaining) detail = "Under construction";
   else if (o === sim.hq) detail = "Sets the default rally point";
   else if (o?.type === "refinery") detail = "Receives metal and oil shipments";
-  else if (o?.type === "lab")
+  else if (TYPES[o?.type]?.research)
     detail = o.project
       ? PROJECTS[o.project.key].name +
         " · " +
         Math.ceil(o.project.left) +
         "s remaining"
-      : "Select a project to unlock new units";
+      : TYPES[o.type].role;
   else if (o?.type === "turret") detail = "Automatic ground defense";
   else if (o?.built && TYPES[o.type].produces)
     detail = o.queue.length
@@ -808,6 +818,12 @@ function ui() {
       " range " +
       TYPES[o.type].range +
       " tiles";
+  if (selected.length === 1 && TYPES[o?.type]?.trainTime) {
+    const attack = TYPES[o.type].damage && sim.researchBonus(o, "attack"),
+      plating = sim.researchBonus(o, "protection");
+    if (attack) detail += " · +" + attack + " attack";
+    if (plating) detail += " · " + plating + " armor";
+  }
   $("detail").textContent = detail;
   updateQueue();
   updateRoutes();
@@ -833,12 +849,15 @@ function ui() {
     b.title = b.dataset.hint + (reason ? " · " + reason : "");
     const required = TYPES[b.dataset.type]?.requires;
     if (required)
-      b.querySelector("small").textContent = sim.hasResearch("ally", required)
+      b.querySelector(".cardcost small").textContent = sim.hasResearch(
+        "ally",
+        required,
+      )
         ? TYPES[b.dataset.type].trainTime + "s"
         : "Locked";
     if (PROJECTS[b.dataset.type]) {
       const project = selected[0]?.project;
-      b.querySelector("small").textContent = sim.hasResearch(
+      b.querySelector(".cardcost small").textContent = sim.hasResearch(
         "ally",
         b.dataset.type,
       )
@@ -1638,7 +1657,7 @@ function manual() {
       label.textContent = u.name + " · ";
       let description = u.role + ". " + u.speed + " tiles/s.";
       if (u.requires)
-        description += " Requires " + PROJECTS[u.requires].name + " research.";
+        description += " Requires " + requiredResearch(u.requires) + ".";
       if (u.damage)
         description += " " + u.damage + " damage every " + u.reload + "s.";
       if (u.versusTank) description += " " + u.versusTank + " vs armor.";
@@ -1703,7 +1722,10 @@ addEventListener("keydown", (e) => {
     const slot = +number[1] - 1;
     const fieldShortcut =
       $("buildMenu").hidden &&
-      !(selected[0] && TYPES[selected[0].type].produces);
+      !(
+        selected[0] &&
+        (TYPES[selected[0].type].produces || TYPES[selected[0].type].research)
+      );
     if (
       e.ctrlKey ||
       e.altKey ||
@@ -1740,8 +1762,10 @@ addEventListener("keydown", (e) => {
     (type) => orders[type].key.toLowerCase() === k,
   );
   if (command && contextTypes().includes(command)) action(command);
-  if (/^[1-9]$/.test(k)) {
-    let type = ($("buildMenu").hidden ? contextTypes() : buildTypes())[+k - 1];
+  if (k.length === 1 && cardKeys.includes(k)) {
+    let type = ($("buildMenu").hidden ? contextTypes() : buildTypes())[
+      cardKeys.indexOf(k)
+    ];
     if (type) action(type);
   }
 });

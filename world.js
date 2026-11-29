@@ -168,6 +168,7 @@ const gunMuzzles = {
   monitor: [1.61, 0.43],
   turret: [1, 0.67],
   siegeGun: [1.26, 1.02],
+  tankDestroyer: [1.27, 0.58],
   frigate: [1.45, 0.49],
   destroyer: [1.78, 0.49],
   battleship: [2.42, 0.49],
