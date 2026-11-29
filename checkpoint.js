@@ -1,0 +1,210 @@
+"use strict";
+
+// Entity references are saved as IDs so a restored hauler, loading bay, and
+// control group all refer to the same objects. Terrain is regenerated from the map.
+const CHECKPOINT_VERSION = 1;
+const matchFields = [
+  "time",
+  "metal",
+  "oil",
+  "enemyStock",
+  "id",
+  "orderId",
+  "nextDecision",
+  "nextRaid",
+  "recruitIndex",
+  "oilDelivered",
+  "stats",
+  "alert",
+  "shots",
+];
+function packCheckpoint(battle, view) {
+  if (battle.end) throw new Error("This operation has ended");
+  const entities = [...battle.structures, ...battle.units];
+  const byId = new Map(entities.map((o) => [o.id, o]));
+  const records = entities.map((o) => {
+    const { labelRect, ...record } = o;
+    return record;
+  });
+  const state = Object.fromEntries(matchFields.map((k) => [k, battle[k]]));
+  const payload = {
+    version: CHECKPOINT_VERSION,
+    operation: battle.operationId,
+    pressure: battle.pressure,
+    state,
+    units: battle.units,
+    facilities: battle.facilities,
+    sites: battle.sites,
+    berths: battle.berths,
+    hq: battle.hq,
+    enemy: battle.enemy,
+    groups: battle.groups.map((_, i) => battle.groupMembers(i)),
+    navVersion: battle.nav?.version || 1,
+    records,
+    view,
+  };
+  return JSON.stringify(payload, (key, value) => {
+    if (value && typeof value === "object" && byId.get(value.id) === value)
+      return { ref: value.id };
+    // An order targeting a removed unit is equivalent to a completed attack.
+    if (
+      value &&
+      typeof value === "object" &&
+      Number.isInteger(value.id) &&
+      value.team &&
+      value.hp <= 0 &&
+      byId.get(value.id) !== value
+    )
+      return null;
+    return value;
+  });
+}
+function unpackCheckpoint(text) {
+  const raw = JSON.parse(text);
+  const invalid = () => {
+    throw new Error("Checkpoint data is incomplete or incompatible");
+  };
+  if (
+    !raw ||
+    raw.version !== CHECKPOINT_VERSION ||
+    !Object.hasOwn(OPERATIONS, raw.operation) ||
+    !Object.hasOwn(PRESSURES, raw.pressure) ||
+    !raw.state ||
+    !Array.isArray(raw.records) ||
+    !Array.isArray(raw.units) ||
+    !Array.isArray(raw.facilities) ||
+    !Array.isArray(raw.sites) ||
+    !Array.isArray(raw.berths) ||
+    !Array.isArray(raw.groups) ||
+    raw.groups.length !== 4
+  )
+    invalid();
+  const byId = new Map();
+  for (const obj of raw.records) {
+    if (
+      !obj ||
+      !Number.isSafeInteger(obj.id) ||
+      obj.id < 1 ||
+      byId.has(obj.id) ||
+      !Object.hasOwn(TYPES, obj.type) ||
+      !["ally", "enemy"].includes(obj.team) ||
+      ![obj.x, obj.y, obj.hp, obj.maxHp].every(Number.isFinite) ||
+      obj.maxHp <= 0
+    )
+      invalid();
+    if (
+      obj.queue &&
+      (!Array.isArray(obj.queue) ||
+        !obj.queue.every(
+          (job) =>
+            job &&
+            TYPES[obj.type].produces?.includes(job.type) &&
+            Number.isFinite(job.left),
+        ))
+    )
+      invalid();
+    byId.set(obj.id, {});
+  }
+  function resolve(value) {
+    if (!value || typeof value !== "object") return value;
+    if (Array.isArray(value)) return value.map(resolve);
+    if (Object.hasOwn(value, "ref")) {
+      if (!byId.has(value.ref)) invalid();
+      return byId.get(value.ref);
+    }
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, resolve(v)]),
+    );
+  }
+  for (const obj of raw.records) {
+    const restored = byId.get(obj.id);
+    for (const [key, value] of Object.entries(obj)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype")
+        invalid();
+      restored[key] = resolve(value);
+    }
+    if (restored.path?.length) restored.pathEnd = restored.path.at(-1);
+  }
+  const b = new Battle(raw.operation, raw.pressure);
+  const terrain = generateTerrain(b);
+  for (const k of matchFields) {
+    if (!Object.hasOwn(raw.state, k)) invalid();
+    b[k] = resolve(raw.state[k]);
+  }
+  for (const k of [
+    "time",
+    "metal",
+    "oil",
+    "id",
+    "orderId",
+    "nextDecision",
+    "nextRaid",
+    "recruitIndex",
+  ])
+    if (!Number.isFinite(b[k]) || b[k] < 0) invalid();
+  if (
+    b.id < Math.max(...byId.keys()) ||
+    !b.enemyStock ||
+    ![b.enemyStock.metal, b.enemyStock.oil].every(
+      (n) => Number.isFinite(n) && n >= 0,
+    ) ||
+    !Array.isArray(b.shots)
+  )
+    invalid();
+  for (const team of ["ally", "enemy"])
+    if (
+      !["metalDelivered", "oilDelivered", "produced", "lost"].every(
+        (k) => Number.isFinite(b.stats?.[team]?.[k]) && b.stats[team][k] >= 0,
+      )
+    )
+      invalid();
+  const entityLists = ["units", "facilities", "sites", "berths"];
+  for (const k of entityLists) {
+    b[k] = resolve(raw[k]);
+    if (!b[k].every((o) => o && byId.get(o.id) === o)) invalid();
+  }
+  b.groups = resolve(raw.groups);
+  if (
+    !b.groups.every(
+      (group) =>
+        Array.isArray(group) && group.every((o) => o && byId.get(o.id) === o),
+    )
+  )
+    invalid();
+  b.hq = resolve(raw.hq);
+  b.enemy = resolve(raw.enemy);
+  if (
+    b.hq?.type !== "hq" ||
+    b.enemy?.type !== "enemyHQ" ||
+    !b.berths.every((o) => b.facilities.includes(o)) ||
+    !b.units.every((o) => TYPES[o.type].trainTime) ||
+    !b.facilities.every(
+      (o) =>
+        Array.isArray(o.queue) &&
+        (TYPES[o.type].tiles || o.type === "shipyard"),
+    ) ||
+    !b.sites.every((o) => o.type === "metal" || o.type === "oil")
+  )
+    invalid();
+  b.nav = new Navigation(b, terrain.things);
+  if (!Number.isSafeInteger(raw.navVersion) || raw.navVersion < 1) invalid();
+  b.nav.version = raw.navVersion;
+  const camera = raw.view?.camera;
+  const selection = resolve(raw.view?.selection || []);
+  if (
+    !camera ||
+    ![camera.x, camera.y, camera.zoom].every(Number.isFinite) ||
+    !Array.isArray(selection)
+  )
+    invalid();
+  return {
+    battle: b,
+    terrain,
+    camera: {
+      x: bound(camera.x, -19, 19),
+      y: bound(camera.y, -19, 19),
+      zoom: bound(camera.zoom, 0.65, 1.8),
+    },
+    selection: selection.filter((o) => o && byId.get(o.id) === o && o.hp > 0),
+  };
+}

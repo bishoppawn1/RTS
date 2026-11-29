@@ -502,12 +502,7 @@ function ui() {
   $("metal").textContent = Math.floor(sim.metal);
   $("oil").textContent = Math.floor(sim.oil);
   $("units").textContent = sim.units.filter((u) => u.team === "ally").length;
-  $("clock").textContent = [
-    Math.floor(sim.time / 60),
-    Math.floor(sim.time % 60),
-  ]
-    .map((n) => String(n).padStart(2, "0"))
-    .join(":");
+  $("clock").textContent = matchClock(sim.time);
   $("objective").textContent = sim.objective();
   $("threat").hidden = !sim.alert;
   $("threatLabel").textContent = sim.alert?.label || "";
@@ -1050,14 +1045,78 @@ function stop() {
   $("pause").setAttribute("aria-label", "Resume game");
   ui();
 }
+function checkpointKey(id) {
+  return "iron-basin.checkpoint.v1." + id;
+}
+function checkpointNote(message) {
+  let note = $("checkpointNote");
+  if (!note) {
+    note = document.createElement("p");
+    note.id = "checkpointNote";
+    note.setAttribute("role", "status");
+    $("dialogbody").append(note);
+  }
+  note.textContent = message;
+}
+function saveCheckpoint() {
+  try {
+    const text = packCheckpoint(sim, {
+      camera: { x: field.cx, y: field.cy, zoom: field.zoom },
+      selection: selected,
+    });
+    localStorage.setItem(checkpointKey(sim.operationId), text);
+    pauseMenu();
+    checkpointNote("Checkpoint saved on this device.");
+  } catch {
+    checkpointNote(
+      "This browser could not save the checkpoint. Your operation is still paused.",
+    );
+  }
+}
+function loadCheckpoint(id) {
+  let saved;
+  try {
+    saved = unpackCheckpoint(localStorage.getItem(checkpointKey(id)));
+    if (saved.battle.operationId !== id) throw new Error("Operation mismatch");
+  } catch {
+    checkpointNote(
+      "This checkpoint could not be read. You can resume your current operation.",
+    );
+    return;
+  }
+  enterOperation(saved.battle, saved.terrain, saved.camera, saved.selection);
+  notify(saved.battle.operation.name + " checkpoint loaded");
+}
+function checkpointAction(id) {
+  try {
+    const text = localStorage.getItem(checkpointKey(id));
+    if (!text) return null;
+    const raw = JSON.parse(text);
+    if (raw.operation !== id || !Number.isFinite(raw.state?.time))
+      throw new Error();
+    return [
+      "Continue " + OPERATIONS[id].name + " · " + matchClock(raw.state.time),
+      () => loadCheckpoint(id),
+    ];
+  } catch {
+    return null;
+  }
+}
+function matchClock(seconds) {
+  return [Math.floor(seconds / 60), Math.floor(seconds % 60)]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+}
 function pauseMenu() {
   if (sim.end) return;
   stop();
   dialog(
     "Operation paused",
-    "<p>Your units and extraction sites are holding position.</p>",
+    "<p>Save one checkpoint per operation on this device. Saving again replaces that operation’s checkpoint.</p>",
     [
       ["Resume", resume],
+      ["Save checkpoint", saveCheckpoint],
+      ...[checkpointAction(sim.operationId)].filter(Boolean),
       ["Restart operation", confirmRestart],
       ["Choose operation", operationMenu],
     ],
@@ -1119,7 +1178,7 @@ function operationMenu() {
   dialog(
     "Choose operation",
     "<p>Deploying starts a fresh operation with one working mine, one refinery, and one hauler per side.</p>",
-    [],
+    Object.keys(OPERATIONS).map(checkpointAction).filter(Boolean),
   );
   const pressure = document.createElement("div");
   pressure.className = "pressure-setting";
@@ -1177,10 +1236,17 @@ function restart() {
   startOperation(sim.operationId);
 }
 function startOperation(id, pressure = sim.pressure) {
-  sim = new Battle(id, pressure);
+  const battle = new Battle(id, pressure);
+  const terrain = generateTerrain(battle);
+  battle.nav = new Navigation(battle, terrain.things);
+  enterOperation(battle, terrain, { x: -0.18, y: -1.33, zoom: 1 }, [battle.hq]);
+  notify(sim.operation.name + " underway");
+}
+function enterOperation(battle, terrain, camera, selection) {
+  sim = battle;
+  const id = sim.operationId;
   field.sim = sim;
-  field.map = generateTerrain(sim);
-  sim.nav = new Navigation(sim, field.map.things);
+  field.map = terrain;
   const url = new URL(location.href);
   if (id === "foothold") url.searchParams.delete("operation");
   else url.searchParams.set("operation", id);
@@ -1188,19 +1254,18 @@ function startOperation(id, pressure = sim.pressure) {
   else url.searchParams.set("pressure", sim.pressure);
   history.replaceState(null, "", url);
   updateMission();
-  field.cx = -0.18;
-  field.cy = -1.33;
-  field.zoom = 1;
+  field.cx = camera.x;
+  field.cy = camera.y;
+  field.zoom = camera.zoom;
   field.dirty = true;
   field.labels = [];
-  selected = [sim.hq];
+  point = cursor = drag = box = null;
   ended = false;
   cancelMode();
   showBuild(false);
   lastPick = lastGroup = null;
-  choose([sim.hq]);
+  choose(selection);
   resume();
-  notify(sim.operation.name + " underway");
 }
 function updateMission() {
   $("operationNumber").textContent = "OPERATION " + sim.operation.number;
@@ -1215,7 +1280,7 @@ function manual() {
   stop();
   dialog(
     "Field manual",
-    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Open <b>Queue</b> to cancel an individual order. Waiting units refund their full price. An active order refunds the unbuilt portion. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter. On <b>Tidewater</b>, construct a shipyard on your marked berth to launch patrol boats for coastal combat and air defense. Choose a map and enemy pressure from the operation selector at the top left. Click an attack alert to center the camera on the threatened site.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Save a selection with Ctrl+1–4 or an empty group button. Click the group or press its number on the field to recall it. Alt+number recalls from production menus. Double recall centers the camera. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Shift-right-click adds waypoints. <b>Patrol (T)</b> repeats a route from the current position to the point you choose. <b>Stop (X)</b> clears orders and holds position. Right-click an enemy to focus fire. Select a damaged vehicle and use <b>Repair (V)</b> or right-click its factory, helipad, or shipyard. One bay at each building restores up to 8 HP per metal every half second. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses.</li></ul>",
+    "<p>Both sides start with a working mine, refinery and truck. The northern base collects its own resources, builds production facilities, and sends attack waves. Open <b>Build (B)</b> to expand on clear tiles. Green footprints fit. On touchscreens, tap once to preview and again to place. Add an oil well to supply your tanks.</p><ul><li>Select a truck and use <b>Assign route</b>, or right-click an operating mine or well. Trucks carry up to 35 from a site’s 160-unit reserve and unload at a refinery.</li><li>Build and select a <b>barracks</b> for infantry or a <b>vehicle factory</b> for haulers and tanks. Shift-click matching producers, or use Select factories or Select barracks. Each unit click queues one at every selected building and charges the displayed group cost. Open <b>Queue</b> to cancel an individual order. Waiting units refund their full price. An active order refunds the unbuilt portion. Light tanks are quick and inexpensive. Heavy tanks take longer to arrive and hit harder. Rocketeers counter all three tank classes, machine gunners counter infantry, and unarmed field medics heal wounded infantry. Build a <b>helipad</b> to train scout helicopters. They fly over terrain and can strike land and air targets. Armed infantry can fire back, with rocketeers the strongest counter. On <b>Tidewater</b>, construct a shipyard on your marked berth to launch patrol boats for coastal combat and air defense. Choose a map and enemy pressure from the operation selector at the top left. Click an attack alert to center the camera on the threatened site.</li><li>Click or drag to select. Double-click a friendly unit or building to select friendly units within five tiles. Save a selection with Ctrl+1–4 or an empty group button. Click the group or press its number on the field to recall it. Alt+number recalls from production menus. Double recall centers the camera. Right-click terrain with a building selected to set its rally point. Choose <b>Move (M)</b> or <b>Attack Move (A)</b>, then click the destination. Shift-right-click adds waypoints. <b>Patrol (T)</b> repeats a route from the current position to the point you choose. <b>Stop (X)</b> clears orders and holds position. Right-click an enemy to focus fire. Select a damaged vehicle and use <b>Repair (V)</b> or right-click its factory, helipad, or shipyard. One bay at each building restores up to 8 HP per metal every half second. Selecting one combat unit shows its firing radius on the ground. A medic’s ring shows treatment reach.</li><li>Pan with the tac map, arrow keys, middle-drag, or touch drag. Scroll to zoom. H centers HQ and Space pauses. Save a checkpoint in the pause menu. Continue it from the pause or operation menu on the same device.</li></ul>",
     [["Return to field", resume]],
   );
 }

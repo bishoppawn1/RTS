@@ -74,6 +74,10 @@ Choose **Repair (V)** on damaged vehicles to send each to its nearest compatible
 - The tactical map uses the battlefield’s isometric projection for terrain, units, structures, the viewport outline, and click-to-center.
 - On touchscreens, tap a destination to give an order. For grid construction, tap once to preview a footprint and tap it again to build.
 
+## Local checkpoints
+
+The pause menu saves one manual checkpoint per operation in the browser on the current device. Saving again replaces that map’s slot. Continue from the pause or operation menu, including after a reload. The checkpoint preserves resources, units, active routes, production and repairs, construction, control groups, enemy plans, mission time, camera, and selection. Deploy starts a fresh game and leaves the saved checkpoint available.
+
 ## Hosting
 
 GitHub Pages serves the static game from the root of the repository’s main branch. The game uses HTML, CSS, JavaScript, and the Canvas API. It runs locally by serving the same files over HTTP.

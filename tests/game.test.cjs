@@ -3,11 +3,19 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const sources = ["maps", "sim", "art", "world", "navigation"].map((name) =>
-  fs.readFileSync(path.join(__dirname, "..", name + ".js"), "utf8"),
+const sources = ["maps", "sim", "art", "world", "navigation", "checkpoint"].map(
+  (name) => fs.readFileSync(path.join(__dirname, "..", name + ".js"), "utf8"),
 );
-const { Battle, Navigation, generateTerrain, Painter } = vm.runInNewContext(
-  sources.join("\n") + ";({Battle, Navigation, generateTerrain, Painter})",
+const {
+  Battle,
+  Navigation,
+  generateTerrain,
+  Painter,
+  packCheckpoint,
+  unpackCheckpoint,
+} = vm.runInNewContext(
+  sources.join("\n") +
+    ";({Battle, Navigation, generateTerrain, Painter, packCheckpoint, unpackCheckpoint})",
 );
 function game(operation) {
   const b = new Battle(operation);
@@ -844,4 +852,71 @@ test("a barracks opening can win either operation on standard pressure with earn
     assert(b.stats.ally.produced >= 4);
     assert(b.stats.ally.metalDelivered > 0);
   }
+});
+
+test("checkpoints keep both maps, entity references and future economy in sync", () => {
+  for (const id of ["foothold", "tidewater"]) {
+    const b = game(id);
+    advance(b, 67);
+    const truck = b.units.find((u) => u.team === "ally" && u.type === "truck");
+    b.saveGroup(0, [truck]);
+    const view = { camera: { x: 3, y: -4, zoom: 1.4 }, selection: [truck] };
+    const packed = packCheckpoint(b, view);
+    const { battle: loaded, camera, selection } = unpackCheckpoint(packed);
+    assert.equal(loaded.groupMembers(0)[0], selection[0]);
+    assert.equal(
+      selection[0].job,
+      loaded.sites.find((s) => s.id === truck.job.id),
+    );
+    assert.equal(packCheckpoint(loaded, { camera, selection }), packed);
+    advance(b, 75);
+    advance(loaded, 75);
+    assert.equal(
+      packCheckpoint(loaded, { camera, selection }),
+      packCheckpoint(b, view),
+    );
+  }
+});
+test("incompatible checkpoints and missing entity references are rejected", () => {
+  const b = game(),
+    view = { camera: { x: 0, y: 0, zoom: 1 }, selection: [] };
+  const raw = JSON.parse(packCheckpoint(b, view));
+  assert.throws(() => unpackCheckpoint("broken"));
+  assert.throws(() => unpackCheckpoint(JSON.stringify({ ...raw, version: 0 })));
+  assert.throws(() =>
+    unpackCheckpoint(JSON.stringify({ ...raw, units: [{ ref: 999999 }] })),
+  );
+});
+
+test("restoring a serviced tank reconnects the bay and preserves paid factory orders", () => {
+  const b = game();
+  b.metal = 1200;
+  b.oil = 300;
+  const factory = b.build(plot(b, "factory"), "factory");
+  advance(b, 14.1);
+  const tank = b.spawn("heavyTank", b.exitPoint(factory));
+  tank.hp = 170;
+  assert(b.requestRepair(tank, factory));
+  assert(b.train(factory, "lightTank"));
+  assert(b.train(factory, "tank"));
+  advance(b, 1.3);
+  const saved = unpackCheckpoint(
+    packCheckpoint(b, {
+      camera: { x: 0, y: 0, zoom: 1 },
+      selection: [factory, tank],
+    }),
+  );
+  const [station, heavy] = saved.selection;
+  assert.equal(heavy.service, station);
+  assert.equal(station.repairLine[0], heavy);
+  assert.equal(station.queue[0].left, factory.queue[0].left);
+  const expected = b.cancelProduction(factory, factory.queue[1]);
+  assert.deepEqual(
+    saved.battle.cancelProduction(station, station.queue[1]),
+    expected,
+  );
+  advance(saved.battle, 20);
+  assert.equal(heavy.hp, heavy.maxHp);
+  assert.equal(station.queue.length, 0);
+  assert.equal(station.repairLine.length, 0);
 });
