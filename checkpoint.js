@@ -37,7 +37,6 @@ function packCheckpoint(battle, view) {
     units: battle.units,
     facilities: battle.facilities,
     sites: battle.sites,
-    berths: battle.berths,
     hq: battle.hq,
     enemy: battle.enemy,
     groups: battle.groups.map((_, i) => battle.groupMembers(i, true)),
@@ -77,13 +76,26 @@ function unpackCheckpoint(text) {
     !Array.isArray(raw.units) ||
     !Array.isArray(raw.facilities) ||
     !Array.isArray(raw.sites) ||
-    !Array.isArray(raw.berths) ||
+    (raw.berths !== undefined && !Array.isArray(raw.berths)) ||
     !Array.isArray(raw.groups) ||
     raw.groups.length !== 4
   )
     invalid();
   const byId = new Map();
+  const oldFootprints = {
+    factory: [3, 3],
+    helipad: [3, 2],
+    shipyard: [3, 2],
+    turret: [2, 2],
+  };
   for (const obj of raw.records) {
+    if (
+      raw.berths &&
+      obj &&
+      !obj.savedTiles &&
+      Object.hasOwn(oldFootprints, obj.type)
+    )
+      obj.savedTiles = oldFootprints[obj.type];
     // Preserve older facilities in place, including paid orders, repairs and occupied cells.
     if (obj?.type === "motorPool" || obj?.type === "airfield") {
       const pool = obj.type === "motorPool";
@@ -212,10 +224,20 @@ function unpackCheckpoint(text) {
       )
     )
       invalid();
-  const entityLists = ["units", "facilities", "sites", "berths"];
+  const entityLists = ["units", "facilities", "sites"];
   for (const k of entityLists) {
     b[k] = resolve(raw[k]);
     if (!b[k].every((o) => o && byId.get(o.id) === o)) invalid();
+  }
+  // Old coastal saves contain permanent shipyard plots. Keep paid construction
+  // and operational yards in place and retire unused map markers.
+  for (const marker of resolve(raw.berths || [])) {
+    if (marker?.type !== "shipyard" || !b.facilities.includes(marker))
+      invalid();
+    if (!marker.built && !marker.remaining) {
+      marker.hp = 0;
+      b.facilities = b.facilities.filter((b) => b !== marker);
+    }
   }
   const embarked = new Set();
   for (const carrier of b.units) {
@@ -273,13 +295,8 @@ function unpackCheckpoint(text) {
   if (
     b.hq?.type !== "hq" ||
     b.enemy?.type !== "enemyHQ" ||
-    !b.berths.every((o) => b.facilities.includes(o)) ||
     !b.units.every((o) => TYPES[o.type].trainTime) ||
-    !b.facilities.every(
-      (o) =>
-        Array.isArray(o.queue) &&
-        (TYPES[o.type].tiles || o.type === "shipyard"),
-    ) ||
+    !b.facilities.every((o) => Array.isArray(o.queue) && TYPES[o.type].tiles) ||
     !b.sites.every((o) => o.type === "metal" || o.type === "oil")
   )
     invalid();
@@ -287,7 +304,7 @@ function unpackCheckpoint(text) {
   if (!Number.isSafeInteger(raw.navVersion) || raw.navVersion < 1) invalid();
   b.nav.version = raw.navVersion;
   // Earlier checkpoints used a smaller navigation mesh. Replan in-flight paths.
-  if (Object.hasOwn(raw.state, "nextRaid"))
+  if (raw.berths || Object.hasOwn(raw.state, "nextRaid"))
     for (const u of b.units) delete u.pathKey;
   const camera = raw.view?.camera;
   const selection = resolve(raw.view?.selection || []);

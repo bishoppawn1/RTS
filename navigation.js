@@ -8,6 +8,8 @@ class Navigation {
     this.waterCost = new Uint8Array(this.size ** 2);
     this.deepWaterCost = new Uint8Array(this.size ** 2);
     this.terrainCost = this.makeTerrainCost();
+    this.waterTerrain = this.waterCost.slice();
+    this.deepWaterTerrain = this.deepWaterCost.slice();
     this.cost = new Float32Array(this.terrainCost.length);
     this.version = 0;
     this.rebuild();
@@ -61,6 +63,8 @@ class Navigation {
   }
   rebuild() {
     this.version++;
+    this.waterCost.set(this.waterTerrain);
+    this.deepWaterCost.set(this.deepWaterTerrain);
     this.cost.set(this.terrainCost);
     for (const s of this.sim.structures) {
       const base = s === this.sim.hq || s === this.sim.enemy;
@@ -69,20 +73,21 @@ class Navigation {
         s.savedTiles ||
         TYPES[s.type].tiles ||
         (base ? [3.4, 2.84] : [2.76, 2.06]);
-      // Cells precisely on the footprint boundary remain traversable.
-      const left = Math.max(0, Math.floor((s.x - w / 2 - MAP.left) * 2) + 1);
-      const right = Math.min(
-        this.size,
-        Math.ceil((s.x + w / 2 - MAP.left) * 2),
-      );
-      const top = Math.max(0, Math.floor((s.y - d / 2 - MAP.top) * 2) + 1);
-      const bottom = Math.min(
-        this.size,
-        Math.ceil((s.y + d / 2 - MAP.top) * 2),
-      );
-      for (let y = top; y < bottom; y++)
-        this.cost.fill(0, this.index(left, y), this.index(right, y));
+      this.blockFootprint(this.cost, s, w, d);
+      if (s.type === "shipyard") {
+        this.blockFootprint(this.waterCost, s, w + 1, d + 1);
+        this.blockFootprint(this.deepWaterCost, s, w + 5.8, d + 5.8);
+      }
     }
+  }
+  blockFootprint(grid, s, w, d) {
+    // Cells precisely on the footprint boundary remain traversable.
+    const left = Math.max(0, Math.floor((s.x - w / 2 - MAP.left) * 2) + 1);
+    const right = Math.min(this.size, Math.ceil((s.x + w / 2 - MAP.left) * 2));
+    const top = Math.max(0, Math.floor((s.y - d / 2 - MAP.top) * 2) + 1);
+    const bottom = Math.min(this.size, Math.ceil((s.y + d / 2 - MAP.top) * 2));
+    for (let y = top; y < bottom; y++)
+      grid.fill(0, this.index(left, y), this.index(right, y));
   }
   nearest(i, cost = this.cost) {
     if (cost[i]) return i;

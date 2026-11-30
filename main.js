@@ -243,6 +243,8 @@ function thumbnail(cv, type, opts = {}) {
     r.width * 0.5,
     r.height * (large || TYPES[type].altitude ? 0.74 : 0.65),
   );
+  const tiles = opts.savedTiles || TYPES[type].tiles;
+  if (tiles) p.scale *= Math.min(1.55, 5 / (tiles[0] + tiles[1]));
   if (TYPES[type].infantry) p.scale *= 1.55;
   if (TYPES[type].altitude || TYPES[type].naval || type === "heavyTank")
     p.scale *= 0.78;
@@ -302,6 +304,13 @@ function drawCards(host, types) {
         " metal" +
         (o ? ", " + o + " oil" : "") +
         (item.role ? " · " + item.role : "");
+    }
+    if (TYPES[type]?.tiles) {
+      const size = document.createElement("small");
+      size.className = "footprint-size";
+      size.textContent = TYPES[type].tiles.join(" × ");
+      b.querySelector(".cardart").append(size);
+      b.title += " · " + size.textContent + " tiles";
     }
     if (PROJECTS[type]?.attack || PROJECTS[type]?.protection) {
       const effect = document.createElement("small");
@@ -430,6 +439,37 @@ function updateRoutes() {
   }
 }
 $("closeRoutes").onclick = () => showRoutes(false);
+let constructionRows = [];
+function updateConstruction() {
+  if ($("buildMenu").hidden) return;
+  const builds = sim.structures.filter(
+    (b) => b.team === "ally" && b.remaining > 0,
+  );
+  const host = $("activeBuilds");
+  host.hidden = !builds.length;
+  if (
+    constructionRows.length !== builds.length ||
+    builds.some((b, i) => constructionRows[i]?.building !== b)
+  ) {
+    host.replaceChildren();
+    if (builds.length) {
+      const title = document.createElement("h3");
+      title.textContent = "Under construction";
+      host.append(title);
+    }
+    constructionRows = builds.map((building) => {
+      const row = document.createElement("div"),
+        cv = document.createElement("canvas"),
+        time = document.createElement("small");
+      row.append(cv, document.createTextNode(TYPES[building.type].name), time);
+      host.append(row);
+      thumbnail(cv, building.type, { built: true });
+      return { building, time };
+    });
+  }
+  for (const { building, time } of constructionRows)
+    time.textContent = Math.ceil(building.remaining) + "s left";
+}
 let queueSignature = "",
   queueJobs = [];
 function showQueue(open) {
@@ -465,6 +505,9 @@ function updateQueue() {
       const section = document.createElement("section");
       const heading = document.createElement("h3");
       heading.textContent = name + " · " + b.queue.length + "/5";
+      const portrait = document.createElement("canvas");
+      portrait.dataset.model = b.type;
+      heading.prepend(portrait);
       section.append(heading);
       if (!b.queue.length) {
         const empty = document.createElement("p");
@@ -475,7 +518,9 @@ function updateQueue() {
         const row = document.createElement("div");
         row.className = "queue-job";
         row.innerHTML =
-          '<span class="queue-unit">' +
+          '<canvas data-model="' +
+          job.type +
+          '"></canvas><span class="queue-unit">' +
           TYPES[job.type].name +
           '<small class="queue-refund"></small></span><span class="queue-stage"></span><button type="button">Cancel</button>';
         const cancel = row.querySelector("button");
@@ -500,6 +545,8 @@ function updateQueue() {
         section.append(row);
       }
       host.append(section);
+      for (const cv of section.querySelectorAll("canvas"))
+        thumbnail(cv, cv.dataset.model);
     }
   }
   for (const { job, index, row, cancel } of queueJobs) {
@@ -662,9 +709,11 @@ function action(type) {
         TYPES[type].name +
         " · " +
         dims.join(" × ") +
-        " · Place on open grid tiles";
+        (type === "shipyard"
+          ? " · Open water within build range"
+          : " · Clear tiles within build range");
     } else {
-      const options = (type === "shipyard" ? sim.berths : sim.sites)
+      const options = sim.sites
         .filter((s) => sim.canPlace(s, type))
         .sort((a, b) => distance(a, sim.hq) - distance(b, sim.hq));
       if (!options.length) {
@@ -943,6 +992,7 @@ function ui() {
     if (plating) detail += " · " + plating + " armor";
   }
   $("detail").textContent = detail;
+  updateConstruction();
   updateQueue();
   updateRoutes();
   updateGroups();
@@ -1161,6 +1211,7 @@ function pick(p) {
     let [x, y, w, h] = o.labelRect || [];
     if (p.x >= x && p.x < x + w && p.y >= y && p.y < y + h) return o;
   }
+  const ground = field.inverse(p.x, p.y + field.scale * 0.3);
   let best = null,
     score = 1;
   for (let o of [...sim.structures, ...sim.units]) {
@@ -1198,6 +1249,14 @@ function pick(p) {
       ((x - p.x) / Math.max(8, w * field.scale)) ** 2 +
       ((y - p.y) / Math.max(9, h * field.scale)) ** 2 +
       hullOffset;
+    const dims = o.savedTiles || TYPES[o.type].tiles;
+    if (dims) {
+      const baseHit = Math.max(
+        Math.abs(ground.x - o.x) / (dims[0] / 2),
+        Math.abs(ground.y - o.y) / (dims[1] / 2),
+      );
+      v = Math.min(baseHit, (v * 6) / (dims[0] * dims[1]));
+    }
     if (v < score) {
       best = o;
       score = v;
@@ -1382,9 +1441,11 @@ function click(p, e) {
         choose([built]);
       } else
         notify(
-          onGrid
-            ? "Keep the footprint on clear tiles with an open exit"
-            : "Select the marked " + TYPES[mode].siteName.toLowerCase(),
+          mode === "shipyard"
+            ? "Place the entire shipyard on clear water within 10 tiles of a friendly building"
+            : onGrid
+              ? "Use clear tiles within 10 tiles of a completed friendly building and leave the exit open"
+              : "Select the marked " + TYPES[mode].siteName.toLowerCase(),
         );
     }
     return;

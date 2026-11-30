@@ -50,6 +50,11 @@ class Painter {
   }
   point(x, y, z = 0) {
     const a = this.rot;
+    if (this.modelSize) {
+      x *= this.modelSize.x;
+      y *= this.modelSize.y;
+      z *= this.modelSize.z;
+    }
     if (this.bank) {
       const height = z - 0.3;
       const side = y * this.bank.cos + height * this.bank.sin;
@@ -1192,6 +1197,18 @@ function constructionModel(p, o) {
   crate(p, 0.73, 0.56, 0.14);
 }
 function model(p, type, opts = {}) {
+  const tiles = opts.savedTiles || TYPES[type].tiles;
+  if (!tiles) return drawModel(p, type, opts);
+  // Facility models are authored on a 3 × 2 pad; the small school and turret use 2 × 2.
+  const baseWidth =
+    !opts.remaining && (type === "infantrySchool" || type === "turret") ? 2 : 3;
+  const sx = tiles[0] / baseWidth,
+    sy = tiles[1] / 2;
+  p.modelSize = { x: sx, y: sy, z: Math.sqrt(Math.min(sx, sy)) };
+  drawModel(p, type, opts);
+  p.modelSize = null;
+}
+function drawModel(p, type, opts) {
   if (opts.remaining > 0) {
     constructionModel(p, opts);
     return;

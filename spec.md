@@ -4,13 +4,13 @@ Iron Basin is a single-player, modern-setting real-time strategy game played on 
 
 ## Operations
 
-Both operations cover 80 × 80 tiles. The two headquarters are approximately 45–47 tiles apart, with two forward construction clearings and unclaimed metal and oil in between. Either side can build an extractor on an unclaimed deposit. Destroying that extractor opens the deposit for either side again.
+Both operations cover 80 × 80 tiles. The two headquarters are approximately 45–47 tiles apart, with two forward clearings and unclaimed metal and oil in between. Either side can build an extractor on an unclaimed deposit. Destroying that extractor opens the deposit for either side again.
 
-**Foothold** is the inland opening map with a winding river and a road bridge. **Tidewater** is fought along a bay with a beach on each side and a fixed shipyard berth for each base. Each operation uses the same starting economy and HQ victory condition. Open the operation selector at the top left or from the pause menu. Deploying starts a fresh match. The Tidewater map can also be opened directly through [its Pages link](https://bishoppawn1.github.io/RTS/?operation=tidewater).
+**Foothold** is the inland opening map with a winding river and a road bridge. **Tidewater** is fought along a bay with a beach on each side and open water for shipyards. Each operation uses the same starting economy and HQ victory condition. Open the operation selector at the top left or from the pause menu. Deploying starts a fresh match. The Tidewater map can also be opened directly through [its Pages link](https://bishoppawn1.github.io/RTS/?operation=tidewater).
 
 ## Construction and production
 
-Open **Build** from anywhere on the map. Place facilities on the highlighted construction grid in the clearings around HQ. Each footprint snaps to whole tiles. Roads, water, occupied tiles, deposits, loading areas, and units constrain placement. Metal mines and oil wells go directly on their matching deposits.
+Open **Build** from anywhere on the map. Place facilities on the highlighted grid. Every tile must be within ten tiles of the center of a completed friendly building or HQ. Buildings under construction begin extending that reach when they finish. Completed extractors and offshore shipyards can support further expansion. Each footprint snaps to whole tiles. Roads, water, occupied tiles, deposits, loading areas, and units constrain placement. Metal mines and oil wells go directly on their matching deposits.
 
 Construction spends the cost and reserves the site immediately. Scaffolding and a percentage show progress. Extraction, the refinery’s free hauler, and unit production become available when construction finishes. Timers use game time and stop when paused.
 
@@ -18,18 +18,18 @@ Construction spends the cost and reserves the site immediately. Scaffolding and 
 | --- | ---: | ---: | ---: | --- |
 | Refinery | 150 | 0 | 10 s | 3 × 2 tiles. Receives both resources. Each completed refinery supplies one hauler. |
 | Barracks | 110 | 0 | 8 s | 3 × 2 tiles. Trains infantry. |
-| Vehicle factory | 190 | 0 | 14 s | 3 × 3 tiles. Builds haulers, tanks, scout cars, flak carriers, and advanced chassis designs. |
-| Defense turret | 135 | 0 | 9 s | 2 × 2 tiles. Automatically guards against hostile ground units within 7.4 tiles. |
+| Vehicle factory | 190 | 0 | 14 s | 4 × 3 tiles. Builds haulers, tanks, scout cars, flak carriers, and advanced chassis designs. |
+| Defense turret | 135 | 0 | 9 s | 1 × 1 tiles. Automatically guards against hostile ground units within 7.4 tiles. |
 | Armory | 185 | 30 | 12 s | 3 × 2 tiles. Ground vehicle weapons, plating and chassis. |
 | Infantry school | 105 | 0 | 9 s | 2 × 2 tiles. Infantry training and protection. |
 | Avionics lab | 160 | 35 | 12 s | 3 × 2 tiles. Aircraft weapons and gunship designs. |
 | Naval bureau | 160 | 30 | 12 s | 3 × 2 land tiles on Tidewater. Ship designs and hull protection. |
 | Metal mine | 140 | 0 | 7 s | Metal deposit. Extracts 4.2 metal per second. |
 | Oil well | 160 | 0 | 8 s | Oil field. Extracts 3.2 oil per second. |
-| Helipad | 200 | 25 | 12 s | 3 × 2 tiles. Produces helicopters, interceptors, and strike aircraft. |
-| Shipyard | 175 | 20 | 12 s | Marked friendly berth on Tidewater. Launches patrol boats, coastal monitors, torpedo boats, fleet tenders, and larger warships. |
+| Helipad | 200 | 25 | 12 s | 3 × 3 tiles. Produces helicopters, interceptors, and strike aircraft. |
+| Shipyard | 175 | 20 | 12 s | 4 × 3 clear tiles entirely in Tidewater bay, within friendly build range. Launches patrol boats, coastal monitors, torpedo boats, fleet tenders, and larger warships. |
 
-The in-game field manual compares cost, production time, HP, reach, speed, and damage by producer. Select a factory or barracks to open its production panel. Shift-click matching buildings for a group, or use **Select factories** or **Select barracks** to select every completed producer of that type. Each click orders one unit at every selected building. Two Tank clicks with two factories queue four tanks for 720 metal and 220 oil. If any selected queue is full or the combined cost exceeds the stockpile, the entire order waits for a new click. Each barracks or factory processes one unit at a time and can hold five orders, including the active order. Separate buildings can produce concurrently. **Queue** shows the orders for each selected producer. Canceling a waiting unit refunds its full metal and oil. Canceling an active unit refunds the fraction of each resource corresponding to remaining build time, rounded down. Other producers continue independently.
+The in-game field manual compares cost, production time, HP, reach, speed, and damage by producer. Select a factory or barracks to open its production panel. Shift-click matching buildings for a group, or use **Select factories** or **Select barracks** to select every completed producer of that type. Each click orders one unit at every selected building. Two Tank clicks with two factories queue four tanks for 720 metal and 220 oil. If any selected queue is full or the combined cost exceeds the stockpile, the entire order waits for a new click. Each barracks or factory processes one unit at a time and can hold five orders, including the active order. Separate buildings can produce concurrently. The Build menu shows pictures and remaining times for structures under construction. **Queue** shows each selected producer and its orders with model thumbnails. Canceling a waiting unit refunds its full metal and oil. Canceling an active unit refunds the fraction of each resource corresponding to remaining build time, rounded down. Other producers continue independently.
 
 | Unit | Producer | Metal | Oil | Production time |
 | --- | --- | ---: | ---: | ---: |
@@ -115,7 +115,7 @@ Rocketeers deal 42 damage per hit against tanks and 12 against other targets. Ma
 
 Scout helicopters have 145 HP, travel 2.25 tiles per second, and hit air or ground targets for 16 within 5.7 tiles. They fly over terrain and buildings. Armed infantry and other helicopters can engage them. Rocketeers deal 32 damage to aircraft. Helipads launch aircraft at the pad and accept rally points over water. The northern base adds a helipad after fielding its first mixed armor force.
 
-Patrol boats have 210 HP, move at 1.65 tiles per second, and deal 20 damage every 1.65 seconds within 7.2 tiles. They can engage shore units, buildings, aircraft, and other boats. Ships stay in navigable water. Inland move orders and shipyard rallies resolve to the closest navigable water cell. Destroyed shipyards leave their berth available for reconstruction. On Tidewater the enemy also constructs a shipyard, pays for boats, and attacks along the coast.
+Patrol boats have 210 HP, move at 1.65 tiles per second, and deal 20 damage every 1.65 seconds within 7.2 tiles. They can engage shore units, buildings, aircraft, and other boats. Ships stay in navigable water. Inland move orders and shipyard rallies resolve to the closest navigable water cell. Destroying a shipyard frees its water tiles. Older checkpoints keep existing structures at their original sizes and locations, including shipyards and their production queues. On Tidewater the enemy also constructs a shipyard, pays for boats, and attacks along the coast.
 
 Coastal monitors have 325 HP, travel at 0.82 tiles per second, and reach 8.8 tiles. They hit structures for 70 and surface units for 30 every 3.4 seconds. They favor buildings within reach and need an escort against aircraft. The northern shipyard can build monitors later in its production cycle.
 

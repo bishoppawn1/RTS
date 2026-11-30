@@ -492,7 +492,8 @@ svg.icon {
   border: 1px solid #505b49;
   border-radius: 2px;
 }
-.research-effect {
+.research-effect,
+.footprint-size {
   position: absolute;
   bottom: 2px;
   right: 3px;
@@ -1026,7 +1027,7 @@ dialog ul {
 }
 .queue-job {
   display: grid;
-  grid-template-columns: minmax(85px, 1fr) auto auto;
+  grid-template-columns: 34px minmax(65px, 1fr) auto auto;
   align-items: center;
   border-bottom: 1px solid #495647;
   padding: 5px 6px;
@@ -1372,3 +1373,24 @@ dialog:has(.manual-sections) {
   font-size: 13px;
   line-height: 1.45;
 }
+
+#queueRows h3, #activeBuilds > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#activeBuilds:not([hidden]) {
+  padding: 2px 8px 6px;
+  border-bottom: 1px solid #495647;
+}
+#activeBuilds > div { font-size: 13px; }
+#activeBuilds small { margin-left: auto; color: #c3d4b8; }
+#activeBuilds canvas, #queueRows canvas {
+  width: 34px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 3px;
+  background: #465148;
+}
+
+#activeBuilds h3 { margin: 4px 0; font: 11px var(--mono); color: #c3d9b1; }

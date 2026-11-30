@@ -91,6 +91,7 @@
               aria-label="Close construction menu"
             ></button>
           </div>
+          <section id="activeBuilds" aria-label="Under construction" hidden></section>
           <div id="buildCards"></div>
         </section>
         <div class="map-tools">
@@ -237,9 +238,8 @@
             <li>
               Open <b>Build (B)</b> and choose a barracks for infantry, or an
               oil well for a vehicle opening. Mines and wells fit their marked
-              deposits. Both sides can claim the midfield deposits and build in
-              the forward clearings. Place other facilities on clear grid tiles.
-              On touchscreens, tap to preview and tap again to build.
+              deposits. Both sides can claim midfield deposits. Place facilities within ten tiles of any completed friendly building. On Tidewater, place the entire 4 × 3 shipyard in open water.
+              Build cards show how many tiles each facility occupies. The Build menu also shows a picture and countdown for each structure under construction. On touchscreens, tap to preview and tap again to build.
             </li>
             <li>
               Select a completed military building to open its production menu.
@@ -290,7 +290,7 @@
           <p>
             Shift-click matching producers or use <b>Select factories</b>. Each
             unit click queues one at every selected building. Two factories and
-            two tank clicks produce four tanks. Open <b>Queue</b> to cancel one
+            two tank clicks produce four tanks. Open <b>Queue</b> to see each producer and unit or cancel one
             order. Waiting orders refund the full cost. Active orders refund
             their unfinished share.
           </p>

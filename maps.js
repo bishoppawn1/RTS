@@ -82,7 +82,7 @@ const OPERATIONS = {
     coastal: true,
     eastShore: true,
     brief:
-      "Establish a shipyard at your marked berth. Escort coastal monitors up the bay to bombard the northern outpost.",
+      "Build a shipyard in the bay. Escort coastal monitors up the bay to bombard the northern outpost.",
     enemy: { x: -1.2, y: -45.4 },
     oil: { x: -5.6, y: 6.1 },
     roads: [
@@ -122,6 +122,23 @@ function waterBanks(y, operation) {
 function inWater(x, y, operation, inset = 0) {
   const [left, right] = waterBanks(y, operation);
   return x >= left + inset && x <= right - inset;
+}
+function waterTile(col, row, operation) {
+  if (
+    !Number.isInteger(col) ||
+    !Number.isInteger(row) ||
+    col < MAP.left ||
+    col >= MAP.right ||
+    row < MAP.top ||
+    row >= MAP.bottom
+  )
+    return false;
+  // Check both sides along the entire tile. The inset covers shoreline curvature between samples.
+  for (let i = 0; i <= 4; i++) {
+    const [left, right] = waterBanks(row + i / 4, operation);
+    if (col < left + 0.06 || col + 1 > right - 0.06) return false;
+  }
+  return true;
 }
 function waterOutline(operation, inset = 0) {
   const left = [],

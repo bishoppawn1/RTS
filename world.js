@@ -1,12 +1,12 @@
 "use strict";
-function clearLand(x, y, b) {
+function clearLand(x, y, b, clearings) {
   if (
     inWater(x, y, b.operation, -0.38) ||
     [...BUILD_ZONES, ...FORWARD_ZONES, ...ENEMY_ZONES].some(
       ([left, top, right, bottom]) =>
         x > left - 0.65 && x < right + 1 && y > top - 0.65 && y < bottom + 0.65,
     ) ||
-    [...b.structures, { x: 2, y: 2 }].some(
+    clearings.some(
       (o) =>
         Math.hypot(x - o.x, y - o.y) < (o.type?.includes("hq") ? 3.4 : 2.45),
     )
@@ -17,6 +17,11 @@ function clearLand(x, y, b) {
   );
 }
 function generateTerrain(b) {
+  const clearings = [...b.structures, { x: 2, y: 2 }];
+  // Preserve the seeded scenery around the two coastal bases across checkpoints.
+  if (b.operation.coastal)
+    for (const y of [-0.5, -42.8]) clearings.push({ x: shore(y) - 0.25, y });
+
   const r = random(b.operation.seed),
     things = [],
     tufts = [],
@@ -101,7 +106,7 @@ function generateTerrain(b) {
         d = Math.sqrt(r()) * radius,
         x = cx + Math.cos(a) * d,
         y = cy + Math.sin(a) * d;
-      if (clearLand(x, y, b))
+      if (clearLand(x, y, b, clearings))
         things.push({
           type: "pine",
           x,
@@ -116,7 +121,7 @@ function generateTerrain(b) {
     for (let j = 0; j < 3 + r() * 4; j++) {
       let x = cx + (r() - 0.5) * 1.7,
         y = cy + (r() - 0.5) * 1.5;
-      if (clearLand(x, y, b))
+      if (clearLand(x, y, b, clearings))
         things.push({
           type: "rock",
           x,
@@ -138,7 +143,7 @@ function generateTerrain(b) {
     for (let i = 0; i < len * 6; i++) {
       let xx = x + (r() - 0.5) * len,
         yy = y + (r() - 0.5) * len * 0.7;
-      if (clearLand(xx, yy, b))
+      if (clearLand(xx, yy, b, clearings))
         things.push({
           type: "rock",
           x: xx,
@@ -414,23 +419,26 @@ class Field {
       p.x = o.x;
       p.y = o.y;
       let w = o.type === "hq" || o.type === "enemyHQ" ? 2.05 : 1.49;
+      const dims = o.savedTiles || TYPES[o.type].tiles;
+      const depth = dims ? dims[1] / 2 : w * 0.8;
+      if (dims) w = dims[0] / 2;
       p.poly(
         [
-          [-w, -w * 0.59],
-          [-w * 0.84, -w * 0.83],
-          [w * 0.65, -w * 0.87],
-          [w, -w * 0.6],
-          [w * 1.13, w * 0.46],
-          [w * 0.79, w * 0.87],
-          [-w * 0.67, w * 0.82],
-          [-w, w * 0.57],
+          [-w, -depth * 0.74],
+          [-w * 0.84, -depth * 1.04],
+          [w * 0.65, -depth * 1.09],
+          [w, -depth * 0.75],
+          [w * 1.13, depth * 0.58],
+          [w * 0.79, depth * 1.09],
+          [-w * 0.67, depth * 1.03],
+          [-w, depth * 0.71],
         ],
         o.type === "oil" ? "#9e9b7b" : "#b6ae8e",
       );
       for (let i = 0; i < 34; i++) {
         const r = random(i * 933 + o.id);
         let x = (r() - 0.5) * w * 1.76,
-          y = (r() - 0.5) * w * 1.28;
+          y = (r() - 0.5) * depth * 1.6;
         p.line([x, y], [x + 0.03 + r() * 0.1, y], "#a49d7e", 0.025);
       }
       p.x = 0;
@@ -448,13 +456,14 @@ class Field {
     this.dirty = false;
   }
   paintBuilding(p, building) {
-    const key = building.type + ":" + building.team + ":" + building.built;
+    const tiles = building.savedTiles || TYPES[building.type].tiles;
+    const key = [building.type, building.team, building.built, tiles].join(":");
     let sprite = this.buildingSprites.get(key);
     // Shared by buildings of the same appearance at every camera position.
     const resolution = 70,
-      left = 3.0,
+      width = tiles ? Math.max(6, (tiles[0] + tiles[1]) * 0.95 + 0.8) : 6,
+      left = width / 2,
       top = 3.65,
-      width = 6.0,
       height = 5.55;
     if (!sprite) {
       sprite = document.createElement("canvas");
@@ -576,16 +585,19 @@ class Field {
     p.c.drawImage(s, x - 72 * f, y - 115 * f, 144 * f, 144 * f);
   }
   ring(p, o, col, fill) {
-    const w = TYPES[o.type].hullLength
-      ? TYPES[o.type].hullLength / 2
-      : o.type === "hq" || o.type === "enemyHQ"
-        ? 1.72
-        : o.built !== undefined
-          ? 1.39
-          : TYPES[o.type].infantry
-            ? 0.27
-            : 0.69;
-    const d = w * (TYPES[o.type].hullLength ? 0.32 : 0.81);
+    const dims = o.savedTiles || TYPES[o.type].tiles;
+    const w = dims
+      ? dims[0] / 2
+      : TYPES[o.type].hullLength
+        ? TYPES[o.type].hullLength / 2
+        : o.type === "hq" || o.type === "enemyHQ"
+          ? 1.72
+          : o.built !== undefined
+            ? 1.39
+            : TYPES[o.type].infantry
+              ? 0.27
+              : 0.69;
+    const d = dims ? dims[1] / 2 : w * (TYPES[o.type].hullLength ? 0.32 : 0.81);
     const heading = p.rot;
     if (TYPES[o.type].hullLength) p.rot = o.angle;
     p.poly(
@@ -695,8 +707,8 @@ class Field {
     c.restore();
   }
   buildGrid(p, type, cursor) {
-    const facility = TYPES[type].tiles;
-    const cells = new Set();
+    if (!TYPES[type].tiles) return;
+    const structures = this.sim.structures;
     const tile = (x, y) =>
       [
         [x, y],
@@ -704,25 +716,58 @@ class Field {
         [x + 1, y + 1],
         [x, y + 1],
       ].map((v) => p.screen(...v, 0.025));
-    for (const [left, top, right, bottom] of [
-      ...BUILD_ZONES,
-      ...FORWARD_ZONES,
-    ]) {
-      for (let x = left; x < right; x++)
-        for (let y = top; y < bottom; y++) {
-          const key = x + ":" + y;
-          if (cells.has(key) || !this.visible(x, y)) continue;
-          cells.add(key);
-          const free = this.sim.tileAvailable(x, y);
-          p.shape(
-            tile(x, y),
-            free ? "rgba(71,124,92,.21)" : "rgba(66,69,58,.10)",
-            free ? "rgba(219,239,197,.77)" : "rgba(82,87,71,.36)",
-            0.9,
-          );
-        }
+    const water = type === "shipyard";
+    // Ground, range and building occupancy change less often than the pointer or camera.
+    const nav = this.sim.nav;
+    const signature = [
+      nav.version,
+      water,
+      structures.filter((b) => b.team === "ally" && b.built).length,
+    ].join("/");
+    if (this.gridNav !== nav || this.gridSignature !== signature) {
+      this.gridNav = nav;
+      this.gridSignature = signature;
+      this.buildTiles = new Int8Array(MAP.size ** 2);
     }
-    if (!facility || !cursor) return;
+    const view = [
+      [0, 0],
+      [this.w, 0],
+      [0, this.h],
+      [this.w, this.h],
+    ].map(([x, y]) => this.inverse(x, y));
+    const xs = view.map((p) => p.x),
+      ys = view.map((p) => p.y);
+    const left = Math.max(MAP.left, Math.floor(Math.min(...xs)) - 1),
+      top = Math.max(MAP.top, Math.floor(Math.min(...ys)) - 1),
+      right = Math.min(MAP.right, Math.ceil(Math.max(...xs)) + 1),
+      bottom = Math.min(MAP.bottom, Math.ceil(Math.max(...ys)) + 1);
+    for (let x = left; x < right; x++)
+      for (let y = top; y < bottom; y++) {
+        if (!this.visible(x, y)) continue;
+        const index = (y - MAP.top) * MAP.size + x - MAP.left;
+        let state = this.buildTiles[index];
+        if (!state) {
+          if (
+            water !== inWater(x + 0.5, y + 0.5, this.sim.operation) ||
+            !this.sim.inBuildReach(x + 0.5, y + 0.5, "ally", structures)
+          )
+            state = -1;
+          else
+            state = this.sim.tileAvailable(x, y, "ally", type, structures)
+              ? 2
+              : 1;
+          this.buildTiles[index] = state;
+        }
+        if (state < 0) continue;
+        const free = state === 2;
+        p.shape(
+          tile(x, y),
+          free ? "rgba(71,124,92,.21)" : "rgba(66,69,58,.10)",
+          free ? "rgba(219,239,197,.77)" : "rgba(82,87,71,.36)",
+          0.9,
+        );
+      }
+    if (!cursor) return;
     const fp = this.sim.footprint(type, this.inverse(cursor.x, cursor.y)),
       color = fp.valid ? "#d4f9ac" : "#ffb096";
     for (let x = fp.col; x < fp.col + fp.w; x++)

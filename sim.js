@@ -35,7 +35,7 @@ const TYPES = {
     cost: [190, 0],
     hp: 760,
     buildTime: 14,
-    tiles: [3, 3],
+    tiles: [4, 3],
     plural: "factories",
     panel: "Factory",
     produces: [
@@ -53,7 +53,8 @@ const TYPES = {
   },
   shipyard: {
     name: "Shipyard",
-    siteName: "Shipyard berth",
+    tiles: [4, 3],
+    coastal: true,
     cost: [175, 20],
     hp: 660,
     buildTime: 12,
@@ -131,7 +132,7 @@ const TYPES = {
     cost: [200, 25],
     hp: 540,
     buildTime: 12,
-    tiles: [3, 2],
+    tiles: [3, 3],
     plural: "helipads",
     panel: "Helipad",
     produces: [
@@ -317,7 +318,7 @@ const TYPES = {
     cost: [135, 0],
     hp: 390,
     buildTime: 9,
-    tiles: [2, 2],
+    tiles: [1, 1],
     groundDefense: true,
     range: 7.4,
     damage: 22,
@@ -706,15 +707,7 @@ const FORWARD_ZONES = [
   [-7, -25, 0, -18],
 ];
 const ENEMY_ZONES = [[-17, -49, 1, -39]];
-function inBuildZone(col, row, team) {
-  return [
-    ...(team === "enemy" ? ENEMY_ZONES : BUILD_ZONES),
-    ...FORWARD_ZONES,
-  ].some(
-    ([left, top, right, bottom]) =>
-      col >= left && col < right && row >= top && row < bottom,
-  );
-}
+const BUILD_RADIUS = 10;
 const PROJECTS = {
   vehicleWeapons: {
     facility: "armory",
@@ -1103,18 +1096,6 @@ class Battle {
         loader: null,
       });
     }
-    this.berths = this.operation.coastal
-      ? [
-          ["ally", -0.5],
-          ["enemy", -42.8],
-        ].map(([team, y]) => ({
-          ...this.make("shipyard", { x: shore(y) - 0.25, y }, team),
-          built: false,
-          remaining: 0,
-          queue: [],
-        }))
-      : [];
-    this.facilities.push(...this.berths);
     this.spawn("tank", { x: 2.2, y: 3.9 });
     this.spawn("tank", { x: -4.5, y: -42.3 }, "enemy");
     for (const [team, x, y] of [
@@ -1217,24 +1198,49 @@ class Battle {
       (p) => p.type === "refinery" && p.team === team && p.built && p.hp > 0,
     );
   }
-  tileAvailable(col, row, team = "ally") {
-    const layoutOffset =
-      team === "enemy" ? this.enemy.y - this.operation.enemy.y : 0;
-    if (
-      !inBuildZone(col, row - layoutOffset, team) &&
-      !(layoutOffset && inBuildZone(col, row, team))
-    )
-      return false;
-    const x = col + 0.5,
+  inBuildReach(x, y, team, structures) {
+    return structures.some(
+      (b) =>
+        b.team === team &&
+        b.hp > 0 &&
+        (b.built || b === this.hq || b === this.enemy) &&
+        (x - b.x) ** 2 + (y - b.y) ** 2 <= BUILD_RADIUS ** 2,
+    );
+  }
+  tileAvailable(col, row, team = "ally", type, structures = this.structures) {
+    const water = type === "shipyard",
+      x = col + 0.5,
       y = row + 0.5;
     if (
+      !Number.isInteger(col) ||
+      !Number.isInteger(row) ||
+      col < MAP.left ||
+      col >= MAP.right ||
+      row < MAP.top ||
+      row >= MAP.bottom ||
+      !this.inBuildReach(x, y, team, structures) ||
+      (water && !this.operation.coastal)
+    )
+      return false;
+    if (water) {
+      if (!waterTile(col, row, this.operation)) return false;
+    } else if (
       inWater(x, y, this.operation, -0.38) ||
       this.operation.roads.some((path) =>
         path.slice(1).some((b, i) => segmentDistance(x, y, path[i], b) < 0.83),
       )
     )
       return false;
-    for (const b of this.structures) {
+    if (!water && this.nav) {
+      // The half-tile terrain grid includes impassable trees and rock outcrops.
+      for (let dx = 0; dx <= 1; dx += 0.5)
+        for (let dy = 0; dy <= 1; dy += 0.5)
+          if (
+            !this.nav.terrainCost[this.nav.cell({ x: col + dx, y: row + dy })]
+          )
+            return false;
+    }
+    for (const b of structures) {
       const [w, d] =
         b.savedTiles ||
         TYPES[b.type].tiles ||
@@ -1243,6 +1249,7 @@ class Battle {
         return false;
       // Keep an approach to each building exit and extractor loading bay.
       if (
+        b.type !== "shipyard" &&
         b.type !== "turret" &&
         !TYPES[b.type].research &&
         b !== this.hq &&
@@ -1260,25 +1267,40 @@ class Battle {
       row = Math.round(point.y - d / 2);
     const x = col + w / 2,
       y = row + d / 2;
+    if (
+      !(
+        col >= MAP.left &&
+        col + w <= MAP.right &&
+        row >= MAP.top &&
+        row + d <= MAP.bottom
+      )
+    )
+      return { x, y, col, row, w, d, valid: false };
     let valid = true;
+    const structures = this.structures;
     for (let tx = col; tx < col + w; tx++)
       for (let ty = row; ty < row + d; ty++)
-        if (!this.tileAvailable(tx, ty, team)) valid = false;
+        if (!this.tileAvailable(tx, ty, team, type, structures)) valid = false;
     if (
-      this.units.some(
-        (u) =>
-          !TYPES[u.type].altitude &&
-          Math.abs(x - u.x) < w / 2 + 0.24 &&
-          Math.abs(y - u.y) < d / 2 + 0.24,
-      )
+      this.units.some((u) => {
+        const stats = TYPES[u.type];
+        if (stats.altitude || u.hp <= 0) return false;
+        const hull = type === "shipyard" && stats.naval;
+        const length = hull ? (stats.hullLength || 2.4) / 2 : 0;
+        const padX = hull ? 0.5 + length * Math.abs(Math.cos(u.angle)) : 0.24;
+        const padY = hull ? 0.5 + length * Math.abs(Math.sin(u.angle)) : 0.24;
+        return (
+          Math.abs(x - u.x) < w / 2 + padX && Math.abs(y - u.y) < d / 2 + padY
+        );
+      })
     )
       valid = false;
     // The exit belongs to this building's truck or production queue.
-    const exit = this.exitPoint({ x, y });
     if (
+      type !== "shipyard" &&
       (TYPES[type].produces || type === "refinery") &&
       this.nav &&
-      !this.nav.cost[this.nav.cell(exit)]
+      !this.landingGround(this.exitPoint({ x, y, type }))
     )
       valid = false;
     return { x, y, col, row, w, d, valid };
@@ -1286,7 +1308,7 @@ class Battle {
   canPlace(site, type, team = "ally") {
     return (
       !!site &&
-      (this.sites.includes(site) || this.berths.includes(site)) &&
+      this.sites.includes(site) &&
       site.type === type &&
       (site.team === team || (site.contested && site.team === "neutral")) &&
       !site.built &&
@@ -1319,12 +1341,20 @@ class Battle {
     return site;
   }
   exitPoint(building, type) {
-    if (building.type === "shipyard")
-      return {
-        x: building.x + (TYPES[type]?.hullLength ? 4.5 : 2.1),
-        y: building.y,
-      };
-    return { x: building.x + 2, y: building.y + 0.5 };
+    const width =
+      (building.savedTiles || TYPES[building.type]?.tiles)?.[0] || 3;
+    if (building.type === "shipyard") {
+      const large = TYPES[type]?.hullLength;
+      const point = mapPoint(
+        building.x + width / 2 + (large ? 3.25 : 1),
+        building.y,
+      );
+      if (!this.nav) return point;
+      const grid = large ? this.nav.deepWaterCost : this.nav.waterCost;
+      if (grid[this.nav.cell(point)]) return point;
+      return { ...this.nav.snap(building, grid) };
+    }
+    return { x: building.x + width / 2 + 0.5, y: building.y + 0.5 };
   }
   nearbyUnits(o) {
     return this.units.filter(
@@ -2220,8 +2250,7 @@ class Battle {
   enemyConstruction(type) {
     if (!this.canBuy(type, "enemy")) return;
     if (!TYPES[type].tiles) {
-      const plots = type === "shipyard" ? this.berths : this.sites;
-      const site = plots.find((s) => this.canPlace(s, type, "enemy"));
+      const site = this.sites.find((s) => this.canPlace(s, type, "enemy"));
       if (site) this.build(site, type, "enemy");
       return;
     }
@@ -2231,6 +2260,7 @@ class Battle {
       barracks: [-4.5, -18],
       factory: [-2.5, -11],
       helipad: [-6.5, -11],
+      shipyard: [shore(this.enemy.y) + 3.5, -13],
     };
     const [x, originalY] = anchors[type];
     const y = originalY - 30 + (this.enemy.y - this.operation.enemy.y);
@@ -2371,9 +2401,7 @@ class Battle {
   removeDestroyedStructures() {
     const lost = [...this.facilities, ...this.sites].filter((b) => b.hp <= 0);
     if (!lost.length) return;
-    this.facilities = this.facilities.filter(
-      (b) => b.hp > 0 || this.berths.includes(b),
-    );
+    this.facilities = this.facilities.filter((b) => b.hp > 0);
     for (const b of lost) {
       for (const u of this.units) {
         if (u.order === b) u.order = null;
@@ -2392,7 +2420,7 @@ class Battle {
       b.built = false;
       b.remaining = 0;
       b.queue = [];
-      if (this.sites.includes(b) || this.berths.includes(b)) {
+      if (this.sites.includes(b)) {
         b.hp = b.maxHp;
         if (b.contested) b.team = "neutral";
         b.reserve = 0;

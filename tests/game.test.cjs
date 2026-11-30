@@ -529,22 +529,24 @@ test("a hauler must reach the loading bay, and a blocked route cannot complete r
   assert(Math.hypot(truck.x - 2.19, truck.y - 3.44) < 0.05);
 });
 
-test("Tidewater shipyards use marked berths and deploy paid boats into navigable water", () => {
+test("shipyards require twelve clear water tiles within reach and deploy paid boats into navigable water", () => {
   const inland = game();
-  assert.equal(inland.berths.length, 0);
-  assert.equal(inland.build(inland.hq, "shipyard"), null);
+  inland.oil = 100;
+  assert.equal(inland.build({ x: 13, y: 0 }, "shipyard"), null);
   const b = game("tidewater");
   b.nextDecision = Infinity;
-  assert.equal(b.berths.length, 2);
+  assert(!b.facilities.some((b) => b.type === "shipyard"));
   for (const team of ["ally", "enemy"]) {
-    const port = b.berths.find((p) => p.team === team),
-      other = b.berths.find((p) => p.team !== team);
     const account = b.stock(team);
     account.metal = 1000;
     account.oil = 200;
-    assert.equal(b.build(other, "shipyard", team), null);
-    assert.equal(b.build({ x: 8, y: 8 }, "shipyard", team), null);
-    assert.equal(b.build(port, "shipyard", team), port);
+    const y = team === "ally" ? -3 : -46;
+    assert.equal(b.build({ x: 3.5, y }, "shipyard", team), null);
+    assert.equal(b.build({ x: 17.5, y }, "shipyard", team), null);
+    const port = b.build({ x: 7, y }, "shipyard", team);
+    assert(port);
+    assert.equal(b.build(port, "shipyard", team), null);
+    assert(!b.nav.waterCost[b.nav.cell(port)]);
     assert(!b.train(port, "patrolBoat", team));
     b.updateBuildings(12);
     assert(!b.train(port, "tank", team));
@@ -570,9 +572,11 @@ test("Tidewater shipyards use marked berths and deploy paid boats into navigable
     assert(boat.x > 2);
     port.hp = 0;
     b.removeDestroyedStructures();
-    assert(b.facilities.includes(port));
-    assert.equal(port.built, false);
-    assert(b.canPlace(port, "shipyard", team));
+    assert(!b.facilities.includes(port));
+    assert(b.nav.waterCost[b.nav.cell(port)]);
+    b.command([boat], { x: port.x + 8, y: port.y }, null, "move");
+    for (let i = 0; i < 1000 && boat.goal; i++) b.tick(0.05);
+    assert(b.footprint("shipyard", port, team).valid);
   }
 });
 test("both coastal starting economies function and northern patrol boats reach firing distance of HQ", () => {
@@ -670,7 +674,7 @@ test("air, sea, and cargo repairs use compatible stations, preserve loads and re
   b.metal = 2000;
   b.oil = 500;
   const pad = b.build(plot(b, "helipad"), "helipad"),
-    port = b.build(b.berths[0], "shipyard");
+    port = b.build(plot(b, "shipyard"), "shipyard");
   const f = b.build(plot(b, "factory"), "factory");
   b.updateBuildings(14);
   const air = b.spawn("helicopter", pad),
@@ -1070,7 +1074,7 @@ test("coastal monitors are paid shipyard units, prefer structures, and require a
   b.nextDecision = 1e9;
   b.metal = 1000;
   b.oil = 400;
-  const port = b.build(b.berths[0], "shipyard");
+  const port = b.build(plot(b, "shipyard"), "shipyard");
   b.updateBuildings(12);
   const m = b.metal,
     o = b.oil;
@@ -1116,7 +1120,7 @@ test("a sustained northern shipyard builds and deploys its heavy coastal unit", 
   assert(b.stats.enemy.oilDelivered >= 85);
 });
 
-test("the expanded theater has distant bases, two-sided forward plots, and claimable resources", () => {
+test("a captured midfield extractor extends nearby construction only for its current owner", () => {
   for (const id of ["foothold", "tidewater"]) {
     const b = game(id);
     assert(
@@ -1144,12 +1148,13 @@ test("the expanded theater has distant bases, two-sided forward plots, and claim
     assert.equal(site.team, "neutral");
     assert(b.build(site, "metal", "enemy"));
     assert.equal(site.team, "enemy");
+    b.updateBuildings(7);
     for (const team of ["ally", "enemy"]) {
       let available = false;
       for (let x = -20; x < -14 && !available; x++)
         for (let y = -27; y < -21 && !available; y++)
           available = b.footprint("barracks", { x, y }, team).valid;
-      assert(available);
+      assert.equal(available, team === "enemy");
     }
   }
 });
@@ -1282,10 +1287,7 @@ test("existing producers train their expanded paid roster and launch in the corr
     const b = game("tidewater");
     b.metal = 2000;
     b.oil = 1000;
-    const site = b.build(
-      building === "shipyard" ? b.berths[0] : plot(b, building),
-      building,
-    );
+    const site = b.build(plot(b, building), building);
     assert(site && !b.train(site, roster[0][0]));
     b.updateBuildings(15);
     for (const [type, metal, oil, seconds] of roster) {
@@ -1350,7 +1352,7 @@ test("specialist buildings run separate paid projects and restore active researc
   b.oil = 2000;
   const bureau = b.build(plot(b, "navalBureau"), "navalBureau"),
     armory = b.build(plot(b, "armory"), "armory"),
-    port = b.build(b.berths[0], "shipyard");
+    port = b.build(plot(b, "shipyard"), "shipyard");
   assert(!b.startResearch(bureau, "heavyHulls"));
   b.updateBuildings(14);
   assert(
@@ -1379,7 +1381,12 @@ test("specialist buildings run separate paid projects and restore active researc
   ground.hp = 0;
   b.removeDestroyedStructures();
   b.updateBuildings(15);
-  assert(!b.train(b.berths[0], "destroyer"));
+  assert(
+    !b.train(
+      b.facilities.find((p) => p.id === port.id),
+      "destroyer",
+    ),
+  );
   b.updateBuildings(1);
   assert(
     b.hasResearch("ally", "heavyHulls") &&
@@ -1389,7 +1396,12 @@ test("specialist buildings run separate paid projects and restore active researc
   assert(!b.startResearch(naval, "heavyHulls"));
   naval.hp = 0;
   b.removeDestroyedStructures();
-  assert(b.train(b.berths[0], "battleship"));
+  assert(
+    b.train(
+      b.facilities.find((p) => p.id === port.id),
+      "battleship",
+    ),
+  );
 });
 
 test("vehicle weapons and plating stack in combat, respect ownership and include newly produced vehicles", () => {
@@ -1489,10 +1501,7 @@ test("each discipline unlocks the correct producer and restricts upgrades to its
     b.metal = 2000;
     b.oil = 1000;
     const site = b.build(plot(b, facility), facility),
-      base = b.build(
-        producer === "shipyard" ? b.berths[0] : plot(b, producer),
-        producer,
-      );
+      base = b.build(plot(b, producer), producer);
     b.updateBuildings(16);
     assert(!b.train(base, type));
     assert(b.startResearch(site, key));
@@ -1585,7 +1594,7 @@ test("large ships leave the berth, follow deep-water orders and reach the shipya
   b.metal = 5000;
   b.oil = 1500;
   b.nextDecision = 1e8;
-  const port = b.build(b.berths[0], "shipyard");
+  const port = b.build(plot(b, "shipyard"), "shipyard");
   b.updateBuildings(12);
   b.hq.designs = ["heavyHulls"];
   for (const type of ["frigate", "destroyer", "battleship"]) {
@@ -1735,10 +1744,7 @@ test("the expanded roster uses its own producer, price, design and completion ti
     const b = game("tidewater");
     b.metal = 5000;
     b.oil = 1500;
-    const station = b.build(
-      producer === "shipyard" ? b.berths[0] : plot(b, producer),
-      producer,
-    );
+    const station = b.build(plot(b, producer), producer);
     const lab = facility && b.build(plot(b, facility), facility);
     b.updateBuildings(15);
     if (lab) {
@@ -1847,7 +1853,7 @@ test("independent Naval bureau projects unlock timed carrier and landing ship co
   b.metal = 3000;
   b.oil = 1200;
   const bureau = b.build(plot(b, "navalBureau"), "navalBureau"),
-    yard = b.build(b.berths[0], "shipyard");
+    yard = b.build(plot(b, "shipyard"), "shipyard");
   b.updateBuildings(15);
   assert(!b.train(yard, "carrier") && !b.train(yard, "landingShip"));
   for (const [project, type, price, fuel, time, cost, oil, buildTime] of [
@@ -1883,7 +1889,8 @@ test("independent Naval bureau projects unlock timed carrier and landing ship co
 test("carrier aircraft retain identity in flight, recall to a moving deck, and survive its loss while airborne", () => {
   const b = game("tidewater");
   b.nextDecision = 1e8;
-  const carrier = b.deploy(b.berths[0], "carrier"),
+  b.oil = 200;
+  const carrier = b.deploy(b.build(plot(b, "shipyard"), "shipyard"), "carrier"),
     [fighter, bomber] = carrier.passengers;
   fighter.hp -= 11;
   assert.equal(b.launchWing(carrier, { x: 21, y: -14 }), 2);
@@ -2072,7 +2079,8 @@ test("fighter orders interrupt pursuit, hold in an orbit, and keep both twin-tai
 test("carrier air cover scrambles fighters for surface contacts, intercepts aircraft and recovers when clear", () => {
   const b = game("tidewater");
   b.nextDecision = 1e8;
-  const deck = b.deploy(b.berths[0], "carrier");
+  b.oil = 200;
+  const deck = b.deploy(b.build(plot(b, "shipyard"), "shipyard"), "carrier");
   Object.assign(deck, { x: 19, y: -19 });
   const [fighter, strike] = deck.passengers;
   const ship = b.spawn("landingShip", { x: 31, y: -19 }, "enemy");
@@ -2120,5 +2128,90 @@ test("carrier air cover scrambles fighters for surface contacts, intercepts airc
     !savedFighter.returningToDeck &&
       !savedFighter.carrierDefense &&
       savedFighter.goal,
+  );
+});
+
+test("completed outposts extend the grid beyond HQ and losing the only nearby building removes that reach", () => {
+  const b = game("tidewater");
+  b.metal = 2500;
+  const site = { x: -20.5, y: -7 };
+  assert(!b.footprint("barracks", site).valid);
+  const tower = b.build({ x: -12.5, y: -4.5 }, "turret");
+  assert(tower);
+  assert(!b.build(site, "barracks"));
+  b.updateBuildings(9);
+  assert(b.footprint("barracks", site).valid);
+  tower.hp = 0;
+  b.removeDestroyedStructures();
+  assert(!b.footprint("barracks", site).valid);
+});
+
+test("shipyards extend construction across water and restore occupied water cells after destruction", () => {
+  const b = game("tidewater");
+  b.metal = 2000;
+  b.oil = 500;
+  const first = b.build({ x: 7, y: -3.5 }, "shipyard"),
+    next = { x: 13, y: -3.5 };
+  assert(first && !b.footprint("shipyard", next).valid);
+  b.updateBuildings(12);
+  const sub = b.spawn("patrolBoat", next);
+  assert(!b.footprint("shipyard", next).valid);
+  sub.y += 5;
+  const second = b.build(next, "shipyard");
+  assert(second && !b.nav.waterCost[b.nav.cell(next)]);
+  assert(!b.footprint("shipyard", { x: 13, y: -3.5 }, "enemy").valid);
+  second.hp = 0;
+  b.removeDestroyedStructures();
+  assert(b.nav.waterCost[b.nav.cell(next)]);
+  assert(b.footprint("shipyard", next).valid);
+});
+
+test("old coastal checkpoints retire empty markers and preserve paid shipyards and earlier building sizes", () => {
+  const b = game("tidewater");
+  b.metal = 2200;
+  b.oil = 600;
+  const port = b.build(plot(b, "shipyard"), "shipyard"),
+    factory = b.build(plot(b, "factory"), "factory");
+  b.updateBuildings(14);
+  assert(b.train(port, "frigate"));
+  b.updateBuildings(4);
+  const marker = {
+    ...b.make("shipyard", { x: 3, y: -43 }, "enemy"),
+    built: false,
+    remaining: 0,
+    queue: [],
+  };
+  b.facilities.push(marker);
+  const raw = JSON.parse(
+    packCheckpoint(b, {
+      camera: { x: 0, y: 0, zoom: 1 },
+      selection: [marker, port],
+    }),
+  );
+  raw.berths = [{ ref: port.id }, { ref: marker.id }];
+  const legacyRecord = raw.records.find((o) => o.id === port.id);
+  legacyRecord.x = 3.1;
+  legacyRecord.y = -0.5;
+  const restored = unpackCheckpoint(JSON.stringify(raw)),
+    loaded = restored.battle;
+  assert.equal(restored.selection.length, 1);
+  const yard = restored.selection[0];
+  assert.equal(yard.id, port.id);
+  assert.equal(yard.queue[0].left, 11);
+  assert.equal(yard.savedTiles.join(","), "3,2");
+  assert.equal(
+    loaded.facilities.find((f) => f.id === factory.id).savedTiles.join(","),
+    "3,3",
+  );
+  assert(!loaded.facilities.some((f) => f.id === marker.id));
+  loaded.updateBuildings(11);
+  const ship = loaded.units.find((u) => u.type === "frigate");
+  assert(ship && loaded.nav.gridFor(ship)[loaded.nav.cell(ship)]);
+  const view = { camera: { x: 0, y: 0, zoom: 1 }, selection: [yard] };
+  assert.equal(
+    unpackCheckpoint(packCheckpoint(loaded, view)).selection[0].savedTiles.join(
+      ",",
+    ),
+    "3,2",
   );
 });
