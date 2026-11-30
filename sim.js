@@ -3063,7 +3063,7 @@ class Battle {
     const reinforcements = troops.filter(
       (u) =>
         u.type !== "truck" && u.type !== "scoutCar" &&
-        !u.retaliation && !u.raiding &&
+        !u.aboard && !u.onPad && !u.retaliation && !u.raiding &&
         !u.service &&
         !u.carrierDefense &&
         !u.returningToDeck,
@@ -3116,8 +3116,24 @@ class Battle {
     const wave = guard
       ? reinforcements.filter((u) => u !== guard)
       : reinforcements;
-    const launching =
-      wave.length >= PRESSURES[this.pressure].forceSize ? wave : [];
+    // Armor can spearhead a smaller raid. Unarmed support accompanies it.
+    const strength = wave.reduce((sum, u) => {
+      const stats = TYPES[u.type];
+      if (!stats.damage) return sum;
+      const weight = stats.infantry ? 1 : Math.min(2.5, 1 + stats.hp / 300);
+      return sum + weight * (u.hp / u.maxHp);
+    }, 0);
+    const seed = this.enemy.raidSeed;
+    const variation = seed === undefined ? 0 : [-1, 0, 2, 4][seed >>> 30];
+    const target = Math.max(
+      2,
+      PRESSURES[this.pressure].raidStrength + variation - (outposts.length ? 1 : 0),
+    );
+    const launching = wave.length >= 2 && strength >= target ? wave : [];
+    if (launching.length) {
+      // Draw once per departure so waiting and reloading preserve the next raid.
+      this.enemy.raidSeed = (Math.imul(seed ?? this.operation.seed, 1664525) + 1013904223) >>> 0;
+    }
     const orders = new Map();
     for (const u of troops) {
       const joining = launching.includes(u);

@@ -65,9 +65,21 @@ function shore(y) {
   return 3.6 + Math.sin(y * 0.25) * 0.83 + Math.sin(y * 0.58) * 0.36;
 }
 const PRESSURES = {
-  relaxed: { name: "Build-up", forceSize: 6 },
-  standard: { name: "Standard", forceSize: 4 },
-  veteran: { name: "Veteran", forceSize: 3 },
+  relaxed: {
+    name: "Build-up",
+    raidStrength: 6,
+    description: "The enemy gathers larger forces before attacking.",
+  },
+  standard: {
+    name: "Standard",
+    raidStrength: 4,
+    description: "Expect a mix of small raids and larger assaults.",
+  },
+  veteran: {
+    name: "Veteran",
+    raidStrength: 3,
+    description: "The enemy sets out with smaller forces and can attack sooner.",
+  },
 };
 const OPERATIONS = {
   foothold: {

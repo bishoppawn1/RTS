@@ -858,7 +858,7 @@ test("a barracks opening can win either operation on standard pressure with earn
         const army = b.units.filter(
           (u) => u.team === "ally" && u.type !== "truck" && !sent.has(u.id),
         );
-        if (army.length >= 5 && b.time >= nextPush) {
+        if (army.length >= 8 && b.time >= nextPush) {
           army.forEach((u) => sent.add(u.id));
           b.command(army, b.enemy, null, "attackMove");
           nextPush = b.time + 55;
@@ -3011,4 +3011,39 @@ test("new starts expand headquarters separation while legacy saves retain the ol
   const old = unpackCheckpoint(JSON.stringify(raw)).battle;
   assert(!old.operation.lakes && old.enemy.y === b.enemy.y);
   assert(new Battle("longreach").operation.lakes.length === 3);
+});
+
+test("raid sizes vary with the available force and successive departures survive a checkpoint", () => {
+  function garrison() {
+    const b = new Battle("foothold", "standard");
+    b.units = b.units.filter(u => u.team !== "enemy" || u.type === "truck");
+    return b;
+  }
+  function muster(b, type) {
+    const recruits = [];
+    do {
+      recruits.push(b.spawn(type, b.enemy, "enemy"));
+      b.enemyTurn();
+      assert(recruits.length < 10);
+    } while (!recruits.some(u => u.raiding));
+    return recruits.length;
+  }
+  const armor = garrison();
+  for (let i = 0; i < 6; i++) armor.spawn("medic", armor.enemy, "enemy");
+  armor.enemyTurn();
+  assert(!armor.units.some(u => u.raiding));
+  assert.equal(muster(armor, "heavyTank"), 2);
+
+  const b = garrison();
+  assert.equal(muster(b, "infantry"), 4);
+  const saved = unpackCheckpoint(packCheckpoint(b, {
+    camera: { x: 0, y: 0, zoom: 1 }, selection: [],
+  })).battle;
+  const counts = [];
+  for (let i = 0; i < 6; i++) {
+    const size = muster(b, "infantry");
+    assert.equal(muster(saved, "infantry"), size);
+    counts.push(size);
+  }
+  assert(new Set(counts).size >= 2);
 });

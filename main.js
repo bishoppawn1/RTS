@@ -1852,7 +1852,7 @@ function operationMenu() {
   stop();
   dialog(
     "Choose operation",
-    "<p>Deploying starts a fresh operation with one working mine, one refinery, and one hauler per side. Gold dots mark the new resource districts.</p>",
+    "<p>Deploying starts a fresh operation with one working mine, one refinery, and one hauler per side. Gold dots mark contested resource deposits.</p>",
     Object.keys(OPERATIONS).map(checkpointAction).filter(Boolean),
   );
   const pressure = document.createElement("div");
@@ -1864,11 +1864,7 @@ function operationMenu() {
     select.add(new Option(difficulty.name, id));
   select.value = sim.pressure;
   const describe = () => {
-    const d = PRESSURES[select.value];
-    pressure.querySelector("small").textContent =
-      "Attacks when " +
-      d.forceSize +
-      " combat units are available. Losses and production affect when they leave.";
+    pressure.querySelector("small").textContent = PRESSURES[select.value].description;
   };
   select.onchange = describe;
   describe();
@@ -1893,7 +1889,7 @@ function operationMenu() {
       projection = radarProjection(preview.width, preview.height);
     paintMapTerrain(context, projection, preview.width, preview.height, op);
     context.fillStyle = "#e5ca76";
-    for (const [, wx, wy] of op.frontier) {
+    for (const [, wx, wy] of [...op.frontier, ...(op.deposits || [])]) {
       const [x, y] = projection.screen(wx, wy);
       context.fillRect(x - 1, y - 1, 2, 2);
     }
