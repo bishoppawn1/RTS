@@ -3074,6 +3074,152 @@ class Battle {
     ];
     return this.enemy.outposts;
   }
+  enemyHaulDistance(depot, site) {
+    const dock = this.exitPoint(depot),
+      bay = { x: site.x + 1.55, y: site.y + 0.55 };
+    if (
+      islandRegion(dock, this.operation) !== islandRegion(bay, this.operation)
+    )
+      return Infinity;
+    if (!this.nav) return distance(dock, bay);
+    if (this.haulMapVersion !== this.nav.version) {
+      this.haulMapVersion = this.nav.version;
+      this.haulDistances = new Map();
+    }
+    const key = depot.id + "/" + site.id;
+    if (!this.haulDistances.has(key)) {
+      const path = this.nav.route({ ...dock, type: "truck" }, bay);
+      let length = 0,
+        previous = dock;
+      for (const point of path) {
+        length += distance(previous, point);
+        previous = point;
+      }
+      this.haulDistances.set(
+        key,
+        path.length && distance(previous, bay) < 0.45 ? length : Infinity,
+      );
+    }
+    return this.haulDistances.get(key);
+  }
+  staffEnemyExtractors(buildings, trucks) {
+    const regions = new Map();
+    const regionAt = (point) => {
+      const id = this.nav
+        ? this.nav.groundRegion(point)
+        : islandRegion(point, this.operation);
+      if (id === null) return null;
+      if (!regions.has(id))
+        regions.set(id, {
+          depots: [],
+          factories: [],
+          trucks: [],
+          slots: [],
+          incoming: 0,
+        });
+      return regions.get(id);
+    };
+    for (const b of buildings) {
+      if (b.type !== "refinery" && b.type !== "factory") continue;
+      const region = regionAt(this.exitPoint(b));
+      if (!region) continue;
+      if (b.type === "refinery") {
+        if (b.built) region.depots.push(b);
+        else region.incoming++;
+      } else if (b.built) {
+        region.factories.push(b);
+        region.incoming += b.queue.filter((job) => job.type === "truck").length;
+      }
+    }
+    for (const truck of trucks) regionAt(truck)?.trucks.push(truck);
+    for (const site of this.sites) {
+      if (site.team !== "enemy" || !site.built || site.hp <= 0) continue;
+      const region = regionAt({ x: site.x + 1.55, y: site.y + 0.55 });
+      let depot,
+        shortest = Infinity;
+      for (const candidate of region?.depots || []) {
+        const length = this.enemyHaulDistance(candidate, site);
+        if (length < shortest) {
+          depot = candidate;
+          shortest = length;
+        }
+      }
+      if (!depot) continue;
+      const cycle = TYPES.truck.loadTime + (2 * shortest) / TYPES.truck.speed;
+      const needed = Math.ceil(
+        (cycle * TYPES[site.type].extractionRate) / TYPES.truck.loadSize,
+      );
+      for (let priority = 0; priority < needed; priority++)
+        region.slots.push({ site, depot, priority });
+    }
+    let ordered = false;
+    for (const region of regions.values()) {
+      const available = new Set(region.trucks);
+      region.slots.sort((a, b) => a.priority - b.priority);
+      for (const { site, depot } of region.slots) {
+        // Staff each extractor once before adding relief trucks to longer routes.
+        let best,
+          bestScore = Infinity;
+        for (const truck of available) {
+          if (truck.service && truck.job !== site) continue;
+          const score = truck.job === site ? -1 : distance(truck, site);
+          if (score < bestScore) {
+            best = truck;
+            bestScore = score;
+          }
+        }
+        if (!best) continue;
+        available.delete(best);
+        if (best.service) continue;
+        best.depot = depot;
+        if (best.job !== site || !best.manual) this.assign(best, site);
+      }
+      if (
+        !ordered &&
+        region.trucks.length + region.incoming < region.slots.length &&
+        region.factories.length
+      )
+        ordered = this.train(region.factories, "truck", "enemy");
+    }
+    return ordered;
+  }
+  expandEnemyHarvest() {
+    if (
+      this.recruitIndex < (this.enemy.nextExpansionRecruit ?? 5) ||
+      this.sites.some((s) => s.team === "enemy" && s.remaining > 0)
+    )
+      return false;
+    const depots = this.refineries("enemy");
+    const preferred =
+      this.enemyStock.oil > this.enemyStock.metal / 3 ? "metal" : "oil";
+    let expansion,
+      shortest = Infinity;
+    for (const site of this.sites) {
+      if (
+        !this.canPlace(site, site.type, "enemy") ||
+        this.enemyStock.metal < TYPES[site.type].cost[0] + TYPES.truck.cost[0]
+      )
+        continue;
+      for (const depot of depots) {
+        if (distance(depot, site) > BUILD_RADIUS) continue;
+        const length = this.enemyHaulDistance(depot, site);
+        if (length > 16) continue;
+        if (
+          !expansion ||
+          (site.type === expansion.type && length < shortest) ||
+          (site.type !== expansion.type && site.type === preferred)
+        ) {
+          expansion = site;
+          shortest = length;
+        }
+      }
+    }
+    if (!expansion || !this.build(expansion, expansion.type, "enemy"))
+      return false;
+    // Fund combat units between expansions and reserve enough metal for the next truck.
+    this.enemy.nextExpansionRecruit = this.recruitIndex + 4;
+    return true;
+  }
   enemyTurn() {
     const buildings = [...this.facilities, ...this.sites].filter(
       (b) => b.team === "enemy" && (b.built || b.remaining) && b.hp > 0,
@@ -3268,20 +3414,7 @@ class Battle {
     const trucks = troops.filter((u) => u.type === "truck");
     const mine = buildings.find((b) => b.type === "metal" && b.built);
     const well = buildings.find((b) => b.type === "oil" && b.built);
-    trucks.forEach((truck, i) => {
-      if (truck.service) return;
-      const site = i === 1 && well ? well : mine;
-      if (site && (truck.job !== site || !truck.manual))
-        this.assign(truck, site);
-    });
-    // Restore the supply line before spending income on reinforcements.
-    if (
-      factory &&
-      trucks.length < 2 &&
-      !factory.queue.some((j) => j.type === "truck") &&
-      this.train(factory, "truck", "enemy")
-    )
-      return;
+    if (this.staffEnemyExtractors(buildings, trucks)) return;
     for (const type of ["seaTurret", "airTurret"]) {
       const saving =
         !missing &&
@@ -3309,6 +3442,7 @@ class Battle {
       this.enemyConstruction(missing);
       return;
     }
+    if (!contact && this.expandEnemyHarvest()) return;
     if (reinforcements.length >= 9 || !factory || !barracks) return;
     if (
       !troops.some((u) => u.type === "scoutCar") &&

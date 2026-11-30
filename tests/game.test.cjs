@@ -860,6 +860,10 @@ test("a barracks opening can win the inland and legacy western coast fronts with
   for (const map of ["foothold", "tidewater"]) {
     const b = game(map, map === "tidewater" ? 4 : undefined);
     const barracks = b.build(plot(b, "barracks"), "barracks");
+    const mine = b.sites.find(s => s.type === "metal" && s.team === "ally" && !s.built);
+    assert(b.build(mine, "metal"));
+    assert(b.build(plot(b, "refinery", mine), "refinery"));
+    let fort, second;
     const sent = new Set(),
       lineup = ["rocketeer", "infantry", "gunner", "medic"];
     let produced = 0,
@@ -867,11 +871,15 @@ test("a barracks opening can win the inland and legacy western coast fronts with
     // Allow reinforcements time to cross the expanded front between pushes.
     for (let i = 0; b.time < 12 * 60 && !b.end; i++) {
       if (i % 30 === 0) {
-        if (b.train(barracks, lineup[produced % 4])) produced++;
+        if (!fort && b.canBuy("turret"))
+          fort = b.build(plot(b, "turret", b.sites[0]), "turret");
+        if (fort && !second && b.metal >= 170) second = b.build(plot(b, "barracks"), "barracks");
+        for (const producer of [barracks, second].filter(Boolean))
+          if (b.train(producer, lineup[produced % 4])) produced++;
         const army = b.units.filter(
           (u) => u.team === "ally" && u.type !== "truck" && !sent.has(u.id),
         );
-        if (army.length >= 8 && b.time >= nextPush) {
+        if (army.length >= 16 && b.time >= nextPush) {
           army.forEach((u) => sent.add(u.id));
           b.command(army, b.enemy, null, "attackMove");
           nextPush = b.time + 55;
@@ -3155,4 +3163,56 @@ test("both fleets can reach the opposing coast and armor can land near the easte
     assert.equal(saved.enemy.x, old.enemy.x);
     assert(saved.enemy.x < 0 && b.enemy.x > 0);
   }
+});
+
+test("the northern economy staffs every working island extractor and replaces a lost hauler only once", () => {
+  let b = game("brokenIsles");
+  const deliveredBy = new Set(),
+    prev = new Map();
+  for (let i = 0; i < 3600; i++) {
+    b.tick(0.05);
+    for (const u of b.units) {
+      if (u.type !== "truck" || u.team !== "enemy") continue;
+      if (u.cargo) prev.set(u.id, u.job.id);
+      else if (prev.has(u.id)) {
+        deliveredBy.add(prev.get(u.id));
+        prev.delete(u.id);
+      }
+    }
+  }
+  const sites = b.sites.filter((s) => s.team === "enemy" && s.built);
+  const trucks = () =>
+    b.units.filter((u) => u.type === "truck" && u.team === "enemy" && u.hp > 0);
+  assert(sites.length >= 3 && trucks().length > sites.length);
+  assert(sites.every((s) => deliveredBy.has(s.id)));
+  const isolated = b.sites.find((s) => s.x === -29 && s.y === 17);
+  b.enemyStock.metal = 140;
+  assert(b.build(isolated, "metal", "enemy"));
+  b.updateBuildings(8);
+  const staff = () =>
+    b.staffEnemyExtractors(
+      b.facilities.filter((f) => f.team === "enemy"),
+      trucks(),
+    );
+  const factory = () =>
+    b.facilities.find((f) => f.team === "enemy" && f.type === "factory");
+  assert(
+    !staff(),
+    "the isolated mine cannot be supplied from the home factory",
+  );
+  assert(trucks().every((u) => u.job !== isolated));
+  trucks()[0].hp = 0;
+  b.tick(0.05);
+  b.enemyStock.metal = 84;
+  assert(!staff());
+  b.enemyStock.metal++;
+  assert(staff());
+  assert.equal(b.enemyStock.metal, 0);
+  assert.equal(factory().queue.filter((j) => j.type === "truck").length, 1);
+  b = unpackCheckpoint(
+    packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [] }),
+  ).battle;
+  b.enemyStock.metal = 500;
+  assert(!staff(), "the paid replacement remains reserved after reloading");
+  assert.equal(b.enemyStock.metal, 500);
 });

@@ -76,6 +76,7 @@ class Navigation {
   }
   rebuild() {
     this.bridgeLanes = new Map();
+    this.groundRegions = null;
     this.version++;
     this.waterCost.set(this.waterTerrain);
     this.deepWaterCost.set(this.deepWaterTerrain);
@@ -93,6 +94,32 @@ class Navigation {
         this.blockFootprint(this.deepWaterCost, s, w + 5.8, d + 5.8);
       }
     }
+  }
+  groundRegion(point) {
+    const cell = this.cell(point);
+    if (!this.cost[cell]) return null;
+    this.groundRegions ||= new Int32Array(this.cost.length);
+    if (this.groundRegions[cell]) return this.groundRegions[cell];
+    // Diagonal movement cannot cut corners, so cardinal neighbors identify each landmass.
+    const label = cell + 1,
+      open = [cell],
+      width = this.size;
+    this.groundRegions[cell] = label;
+    for (let i = 0; i < open.length; i++) {
+      const at = open[i],
+        x = at % width;
+      for (const next of [
+        at - width,
+        at + width,
+        x ? at - 1 : -1,
+        x + 1 < width ? at + 1 : -1,
+      ]) {
+        if (!this.cost[next] || this.groundRegions[next]) continue;
+        this.groundRegions[next] = label;
+        open.push(next);
+      }
+    }
+    return label;
   }
   bridgeLane(dir) {
     if (!this.bridgeLanes.has(dir)) {
