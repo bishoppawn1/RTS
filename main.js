@@ -1839,7 +1839,7 @@ function operationMenu() {
   stop();
   dialog(
     "Choose operation",
-    "<p>Deploying starts a fresh operation with one working mine, one refinery, and one hauler per side.</p>",
+    "<p>Deploying starts a fresh operation with one working mine, one refinery, and one hauler per side. Gold dots mark the new resource districts.</p>",
     Object.keys(OPERATIONS).map(checkpointAction).filter(Boolean),
   );
   const pressure = document.createElement("div");
@@ -1879,6 +1879,11 @@ function operationMenu() {
     const context = preview.getContext("2d"),
       projection = radarProjection(preview.width, preview.height);
     paintMapTerrain(context, projection, preview.width, preview.height, op);
+    context.fillStyle = "#e5ca76";
+    for (const [, wx, wy] of op.frontier) {
+      const [x, y] = projection.screen(wx, wy);
+      context.fillRect(x - 1, y - 1, 2, 2);
+    }
     for (const [point, color] of [
       [BASE, "#cde8ac"],
       [op.enemy, "#efae8a"],

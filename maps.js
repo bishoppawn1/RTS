@@ -1,6 +1,7 @@
 "use strict";
 const ORIGINAL_MAP = { left: -40, right: 40, top: -56, bottom: 24, size: 80 };
-const MAP = { left: -56, right: 56, top: -72, bottom: 40, size: 112 };
+const PREVIOUS_MAP = { left: -56, right: 56, top: -72, bottom: 40, size: 112 };
+const MAP = { left: -72, right: 72, top: -88, bottom: 56, size: 144 };
 const OUTER_DEPOSITS = [["metal", -49, -17], ["oil", -18, -63]];
 function mapPoint(x, y) {
   return {
@@ -140,24 +141,48 @@ Object.assign(OPERATIONS, {
 for (const op of Object.values(OPERATIONS)) {
   op.outerRoads = [
     [[ORIGINAL_MAP.left, 2.7], [-47, 2.7], [-48, -19], [-46, -39], [-27, -54], [-16, -63]],
-    [[-2.6, ORIGINAL_MAP.bottom], [-2.6, 31], [-14, MAP.bottom]],
+    [[-2.6, ORIGINAL_MAP.bottom], [-2.6, 31], [-14, PREVIOUS_MAP.bottom]],
   ];
-  if (!op.coastal) op.outerRoads.push([[ORIGINAL_MAP.right, 2.65], [MAP.right, 2.65]]);
+  if (!op.coastal) op.outerRoads.push([[ORIGINAL_MAP.right, 2.65], [PREVIOUS_MAP.right, 2.65]]);
   op.roads = [...op.roads, ...op.outerRoads];
+}
+// Western, northern and southern districts have separate roadheads and resources.
+const districts = {
+  foothold: [[-61,-10], [-30,-78], [-17,47]],
+  tidewater: [[-62,-34], [-3,-79], [-5,48]],
+  switchback: [[-65,-25], [-48,-77], [-32,45]],
+  longreach: [[-61,12], [-11,-80], [53,48]],
+  narrows: [[-63,-51], [-12,-77], [-22,48]],
+  saltmarsh: [[-65,20], [-31,-80], [-7,46]],
+};
+for (const [id, op] of Object.entries(OPERATIONS)) {
+  op.frontier = [];
+  op.frontierRoads = districts[id].map(([x, y], i) => {
+    op.frontier.push(["metal", x - 3, y + 2], ["oil", x + 2, y - 3]);
+    const start = [[-47, 2.7], [-16, -63], [-14, 40]][i];
+    // Long Reach's southern road starts across the bridge, on the eastern bank.
+    const origin = x > 20 ? [56, 2.65] : start;
+    return [origin, [(origin[0] + x) / 2, y + (i === 1 ? 6 : -5)], [x, y]];
+  });
+  op.roads.push(...op.frontierRoads);
 }
 function waterBanks(y, operation) {
   // Blend into the original waterways around both bases and the inland bridge.
   const bend = operation.bend && y < -8 && y > -38
     ? operation.bend * Math.sin(Math.PI * (-y - 8) / 30) ** 2 : 0;
+  const beyond = Math.max(PREVIOUS_MAP.top - y, y - PREVIOUS_MAP.bottom, 0);
+  const widening = Math.min(1, beyond / 10) ** 2;
   if (operation.coastal)
     return [
       shore(y) + bend,
       operation.eastShore
-        ? 29 + 1.5 * Math.sin(y * 0.15) + 0.7 * Math.cos(y * 0.32)
+        ? 29 + 1.5 * Math.sin(y * 0.15) + 0.7 * Math.cos(y * 0.32) +
+          widening * (operation.bend || 7)
         : MAP.right + 10,
     ];
   const center = river(y) + bend;
-  return [center - 1.52, center + 1.52];
+  const width = 1.52 + widening * (operation.bend < 0 ? 2 : 4);
+  return [center - width, center + width];
 }
 function riverSide(point, operation) {
   const [west, east] = waterBanks(point.y, operation);

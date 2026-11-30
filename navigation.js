@@ -51,12 +51,22 @@ class Navigation {
           Math.abs(x - BRIDGE.x) > BRIDGE.halfLength)
       )
         continue;
-      const paved = this.sim.operation.roads.some((path) =>
-        path.some(
-          (end, j) => j > 0 && segmentDistance(x, y, path[j - 1], end) < 0.48,
-        ),
-      );
-      cost[i] = paved ? 1 : 1.35;
+      cost[i] = 1.35;
+    }
+    // Rasterize only the cells beside each road segment on the larger maps.
+    for (const path of this.sim.operation.roads) {
+      for (let j = 1; j < path.length; j++) {
+        const a = path[j - 1], b = path[j];
+        const left = Math.max(MAP.left * 2, Math.floor(Math.min(a[0], b[0]) * 2) - 1);
+        const right = Math.min(MAP.right * 2, Math.ceil(Math.max(a[0], b[0]) * 2) + 1);
+        const top = Math.max(MAP.top * 2, Math.floor(Math.min(a[1], b[1]) * 2) - 1);
+        const bottom = Math.min(MAP.bottom * 2, Math.ceil(Math.max(a[1], b[1]) * 2) + 1);
+        for (let y = top; y <= bottom; y++)
+          for (let x = left; x <= right; x++) {
+            const cell = this.index(x - MAP.left * 2, y - MAP.top * 2);
+            if (cost[cell] && segmentDistance(x / 2, y / 2, a, b) < 0.48) cost[cell] = 1;
+          }
+      }
     }
     for (const o of this.scenery)
       if (o.type === "pine" || (o.type === "rock" && o.h > 0.45))

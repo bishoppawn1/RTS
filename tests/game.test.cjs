@@ -1127,7 +1127,7 @@ test("a captured midfield extractor extends nearby construction only for its cur
   for (const id of ["foothold", "tidewater"]) {
     const b = game(id);
     assert(
-      b.nav.size === 225 &&
+      b.nav.size === 289 &&
         Math.hypot(b.hq.x - b.enemy.x, b.hq.y - b.enemy.y) > 45,
     );
     assert(
@@ -2559,11 +2559,12 @@ test("fixed-wing aircraft divert to surviving helipads, refuel, or run dry witho
 
 test("each new front connects both bases and its distinct forward deposits", () => {
   const layouts = new Set();
-  for (const id of ["switchback", "longreach", "narrows", "saltmarsh"]) {
+  for (const id of ["foothold", "tidewater", "switchback", "longreach", "narrows", "saltmarsh"]) {
     const b = game(id);
     assert.equal(b.operationId, id);
     const tank = b.units.find(u => u.type === "tank" && u.team === "ally");
     const deposits = b.sites.filter(s => s.contested);
+    assert.equal(deposits.length, 10);
     layouts.add(JSON.stringify(deposits.map(s => [s.x, s.y])));
     for (const objective of [...deposits, b.enemy])
       assert(b.nav.route(tank, objective).length, id + " route to " + objective.type);
@@ -2572,7 +2573,7 @@ test("each new front connects both bases and its distinct forward deposits", () 
       assert(b.nav.route(boat, {x: 9, y: -43}).length, id + " shipping lane");
     }
   }
-  assert.equal(layouts.size, 4);
+  assert.equal(layouts.size, 6);
 });
 
 test("scouting reveals contacts, remembers terrain and restores it from a checkpoint", () => {
@@ -2584,7 +2585,7 @@ test("scouting reveals contacts, remembers terrain and restores it from a checkp
   scout.x = b.hq.x;
   scout.y = b.hq.y;
   b.updateSight();
-  const i = (Math.floor(b.enemy.y) + 72) * 112 + Math.floor(b.enemy.x) + 56;
+  const i = (Math.floor(b.enemy.y) + 88) * 144 + Math.floor(b.enemy.x) + 72;
   assert(!b.spotted(b.enemy));
   assert.equal(b.explored[i], 1);
   const raw = packCheckpoint(b, {camera: {x: 0, y: 0, zoom: 1}, selection: []});
@@ -2743,4 +2744,92 @@ test("an assigned specialist is replaced by its current carrier only while that 
   assert(!b.units.includes(destination));
   assert.equal(b.stats.enemy.produced, 0);
   assert.equal(origin.passengers.length, 2);
+});
+
+test("repeat air sightings fund one local turret even across a save and a break between raids", () => {
+  const b = game("switchback");
+  b.enemyStock.metal = 145;
+  const plane = b.spawn("interceptor", {x: b.enemy.x + 8, y: b.enemy.y});
+  b.enemyTurn();
+  assert(!b.facilities.some(s => s.type === "airTurret"));
+  plane.hp = 0;
+  b.units = b.units.filter(u => u.hp > 0);
+  b.time += 6;
+  b.enemyTurn();
+  const saved = packCheckpoint(b, {camera:{x:0,y:0,zoom:1}, selection:[]});
+  const loaded = unpackCheckpoint(saved).battle;
+  const raid = loaded.spawn("strikeJet", {x: loaded.enemy.x + 8, y: loaded.enemy.y});
+  loaded.enemyStock.metal = 145;
+  loaded.enemyTurn();
+  const turret = loaded.facilities.find(s => s.type === "airTurret");
+  assert(turret && turret.team === "enemy" && turret.remaining === 10);
+  assert.equal(loaded.enemyStock.metal, 0);
+  assert(Math.hypot(turret.x - raid.x, turret.y - raid.y) <= 9.5);
+  loaded.enemyStock.metal = 600;
+  loaded.enemyTurn();
+  assert.equal(loaded.facilities.filter(s => s.type === "airTurret").length, 1);
+});
+
+test("a battleship approaching the northern shore triggers a paid in-range offshore battery", () => {
+  for (const id of ["tidewater", "narrows", "saltmarsh"]) {
+    const b = game(id);
+    const ship = b.spawn("battleship", {x: 12, y: 0});
+    b.enemyTurn();
+    assert(!b.enemy.defenseReports.seaTurret);
+    ship.y = b.enemy.y;
+    b.enemyStock = {metal:209, oil:35};
+    b.enemyTurn();
+    assert(!b.facilities.some(s => s.type === "seaTurret"));
+    b.enemyStock = {metal:210, oil:35};
+    b.enemyTurn();
+    const battery = b.facilities.find(s => s.type === "seaTurret");
+    assert(battery && battery.team === "enemy" && battery.remaining === 14);
+    assert.equal(b.enemyStock.oil + b.enemyStock.metal, 0);
+    assert(b.nav.waterTerrain[b.nav.cell(battery)]);
+    assert(Math.hypot(ship.x-battery.x, ship.y-battery.y) <= 14);
+    b.updateBuildings(14);
+    b.tick(0.05);
+    assert(ship.hp < ship.maxHp);
+  }
+});
+
+test("a searching scout discovers an outpost and redirects a raid using last-known intelligence", () => {
+  const b = game();
+  const site = b.sites.find(s => s.contested);
+  b.build(site, site.type);
+  b.updateBuildings(10);
+  const scout = b.spawn("scoutCar", b.enemy, "enemy");
+  const raider = b.units.find(u => u.type === "tank" && u.team === "enemy");
+  raider.raiding = true;
+  b.enemyTurn();
+  assert(scout.scouting && scout.goal && !scout.raiding);
+  assert.equal(b.enemy.outposts.length, 0);
+  for (let i = 0; i < 700 && !raider.raidSite; i++) b.tick(0.05);
+  assert.equal(raider.raidSite, site.id);
+  assert(Math.hypot(raider.goal.x-site.x, raider.goal.y-site.y) < 4);
+  scout.x = raider.x = b.enemy.x;
+  scout.y = raider.y = b.enemy.y;
+  site.hp = 0;
+  b.removeDestroyedStructures();
+  b.enemyTurn();
+  assert.equal(raider.raidSite, site.id);
+  Object.assign(scout, {x:site.x, y:site.y});
+  b.enemyTurn();
+  assert(!raider.raidSite);
+});
+
+test("112-tile saves retain exploration and gain all six frontier resources exactly once", () => {
+  const b = game("narrows");
+  const raw = JSON.parse(packCheckpoint(b, {camera:{x:0,y:0,zoom:1},selection:[]}));
+  raw.mapSize = 112;
+  const cells = new Array(112 ** 2).fill("0");
+  cells[113] = "1";
+  raw.explored = cells.join("");
+  const ids = new Set(b.sites.slice(-6).map(s => s.id));
+  raw.sites = raw.sites.filter(r => !ids.has(r.ref));
+  raw.records = raw.records.filter(r => !ids.has(r.id));
+  const migrated = unpackCheckpoint(JSON.stringify(raw)).battle;
+  assert(migrated.inSight(-55, -71, migrated.explored));
+  assert.equal(migrated.sites.length, b.sites.length);
+  assert.equal(unpackCheckpoint(packCheckpoint(migrated, raw.view)).battle.sites.length, b.sites.length);
 });

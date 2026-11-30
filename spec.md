@@ -4,7 +4,7 @@ Iron Basin is a single-player, modern-setting real-time strategy game played on 
 
 ## Operations
 
-All six operations cover 112 × 112 tiles. A western supply road leads to an outlying metal deposit and a northern oil field. The two headquarters are approximately 45–47 tiles apart, with two forward clearings and unclaimed metal and oil in between. Either side can build an extractor on an unclaimed deposit. Destroying that extractor opens the deposit for either side again.
+All six operations cover 144 × 144 tiles. Each operation adds three districts with a metal deposit and an oil field in each. Branch roads lead west, north and south to groves, rocky high ground and clearings. Coastal channels widen or narrow beyond the old shoreline, while inland rivers open into wider reaches. A western supply road leads to an outlying metal deposit and a northern oil field. The two headquarters are approximately 45–47 tiles apart, with two forward clearings and unclaimed metal and oil in between. Either side can build an extractor on an unclaimed deposit. Destroying that extractor opens the deposit for either side again.
 
 **Foothold** is the inland opening map with a winding river and a road bridge. **Tidewater** is fought along a bay with a beach on each side and open water for shipyards. Each operation uses the same starting economy and HQ victory condition. Open the operation selector at the top left or from the pause menu. Deploying starts a fresh match. The Tidewater map can also be opened directly through [its Pages link](https://bishoppawn1.github.io/RTS/?operation=tidewater).
 
@@ -12,7 +12,7 @@ All six operations cover 112 × 112 tiles. A western supply road leads to an out
 
 Friendly troops, HQ and completed structures reveal nearby terrain on the field and tactical map. Sight normally reaches at least 11 tiles. Scout cars and aircraft see 15. Explored ground stays dim after observers leave, while enemy markers and labels disappear. Checkpoints retain exploration. On older saves, sight starts around surviving friendly forces.
 
-Enemy reserves intercept armed threats near their supply trucks and facilities. Raiders divert toward nearby trucks, refineries and working extractors they encounter, then resume advancing on HQ when contact clears.
+Enemy reserves intercept armed threats near their supply trucks and facilities. Raiders divert toward nearby trucks, refineries and working extractors they encounter, then resume the march toward their current objective when contact clears.
 
 ## Construction and production
 
@@ -148,6 +148,10 @@ Scout cars are inexpensive, fast raiders that favor infantry. Flak carriers have
 The computer uses its own stockpile, mines, oil wells, refineries, trucks, construction timers, and production queues. It expands into the northern clearing, adds a second hauler, and assigns trucks to metal and oil. Completed troops assemble near their outpost and in the northern bay. An attack departs when enough available combat units have been produced: six on Build-up, four on Standard, and three on Veteran. Local defense can retain a specialist. Resource deliveries, production choices, and battlefield losses determine when forces are available. An alert announces each departure. Attacks on friendly haulers or buildings flag the location on the tactical map. Clicking the alert centers the camera, and HQ warnings take priority.
 
 When two armored units, one aircraft, or three armed infantry approach within ten tiles of the northern HQ, its barracks can spend metal on a rocketeer or gunner. The enemy holds one matching available specialist back from its next wave while the threat remains.
+
+The north pays for a scout car at its vehicle factory and sends it between contested deposits. Helicopter sorties sweep alternating flanks. Troops and completed enemy buildings report outlying player structures within their sight radius. Ground and air raiders can divert toward the last reported position. Ships target outposts within reach of navigable water. An empty site clears the report when observed again, and unconfirmed reports expire after three minutes.
+
+Two nearby aircraft, or air sightings on two decisions within 45 seconds, prompt the enemy to build one air-defense turret. A battleship approaching within 16 tiles of a completed northern building prompts an offshore sea-defense battery immediately. Other vessels trigger the same response after repeated sightings or in groups. Air contacts must be within 13 tiles. The enemy chooses a legal site covering the approach, pays normal prices and construction times, and can replace a destroyed defense.
 
 Attacking trucks, extractors, refineries, or producers interrupts the enemy’s supply chain. It can replace losses when its remaining stockpile permits. Destroying the enemy HQ wins the mission.
 

@@ -23,7 +23,8 @@ function generateTerrain(b) {
     for (const y of [-0.5, -42.8]) clearings.push({ x: shore(y) - 0.25, y });
 
   // Give the expansion its own random stream to preserve the original obstacle layout.
-  const outerRandom = random(b.operation.seed + MAP.size);
+  const outerRandom = random(b.operation.seed + PREVIOUS_MAP.size);
+  const frontierRandom = random(b.operation.seed + MAP.size);
   const r = random(b.operation.seed),
     things = [],
     tufts = [],
@@ -42,7 +43,9 @@ function generateTerrain(b) {
       let base = [red + noise * 13, green + noise * 7, blue + noise * 2];
       const original = i >= ORIGINAL_MAP.left - 6 && i <= ORIGINAL_MAP.right + 6 &&
         j >= ORIGINAL_MAP.top - 6 && j <= ORIGINAL_MAP.bottom + 6;
-      tiles.push([i, j, ...base.map(Math.round), original ? r() : outerRandom()]);
+      tiles.push([i, j, ...base.map(Math.round), original ? r() :
+        i >= PREVIOUS_MAP.left - 6 && i <= PREVIOUS_MAP.right + 6 &&
+        j >= PREVIOUS_MAP.top - 6 && j <= PREVIOUS_MAP.bottom + 6 ? outerRandom() : frontierRandom()]);
     }
   for (let i = 0; i < 31000; i++) {
     let x = r() * (MAP.size + 10) + MAP.left - 5,
@@ -72,7 +75,8 @@ function generateTerrain(b) {
       const a = path[i - 1],
         e = path[i],
         len = Math.hypot(a[0] - e[0], a[1] - e[1]);
-      const sample = b.operation.outerRoads.includes(path) ? outerRandom : r;
+      const sample = b.operation.frontierRoads.includes(path) ? frontierRandom :
+        b.operation.outerRoads.includes(path) ? outerRandom : r;
       for (let n = 0; n < len * 42; n++) {
         let t = sample(),
           d = sample() - 0.5;
@@ -176,6 +180,17 @@ function generateTerrain(b) {
       const x = cx + (outerRandom() - 0.5) * 8, y = cy + (outerRandom() - 0.5) * 6;
       if (clearLand(x, y, b, clearings)) things.push({
         type: "pine", x, y, h: 1.1 + outerRandom() * 1.5, k: i,
+      });
+    }
+  }
+  for (const [i, road] of b.operation.frontierRoads.entries()) {
+    const [x, y] = road.at(-1);
+    for (let n = 0; n < 95; n++) {
+      const xx = x + 8 * (frontierRandom() - 0.5) + (i === 1 ? -3 : 4);
+      const yy = y + (frontierRandom() - 0.5) * 12;
+      if (clearLand(xx, yy, b, clearings)) things.push({
+        type: i === 1 ? "rock" : "pine", x: xx, y: yy,
+        h: i === 1 ? 0.25 + frontierRandom() * 0.65 : 1.2 + frontierRandom(), k: n,
       });
     }
   }
