@@ -344,9 +344,9 @@ const TYPES = {
     defense: "air", range: 9.5, damage: 30, reload: 1.5,
   },
   seaTurret: {
-    name: "Sea-defense battery", role: "Engages ships from an offshore platform",
+    name: "Sea-defense battery", role: "Engages ships and aircraft from an offshore platform",
     tiles: [2, 2], coastal: true, offshore: true, cost: [210, 35], hp: 680,
-    buildTime: 14, defense: "sea", range: 14, damage: 65, reload: 2.4,
+    buildTime: 14, defense: "sea", range: 14, damage: 30, versusNaval: 65, reload: 2.4,
   },
   armory: {
     name: "Armory",
@@ -1122,7 +1122,7 @@ function activeOpponent(unit, target) {
 function weaponCanTarget(weapon, target) {
   if (weapon.defense === "ground") return !target.altitude && !target.naval;
   if (weapon.defense === "air") return !!target.altitude;
-  if (weapon.defense === "sea") return !!target.naval;
+  if (weapon.defense === "sea") return !!(target.naval || target.altitude);
   return (
     !!weapon.damage && (target.altitude ? !!weapon.antiAir : !weapon.airOnly)
   );
@@ -1550,21 +1550,21 @@ class Battle {
         o.hp > 0 &&
         (this.units.includes(o) ||
           (includePassengers && o.aboard) ||
-          (o.built && this.facilities.includes(o))),
+          (o.built && this.structures.includes(o))),
     );
   }
   saveGroup(slot, members) {
     if (!this.groups[slot] || !members.length) return false;
     const valid = members.every((o) => o.team === "ally" && o.hp > 0);
     const mobile = members.every((o) => this.units.includes(o));
-    const producers = members.every(
+    const structures = this.structures;
+    const matchingBuildings = members.every(
       (o) =>
         o.built &&
         o.type === members[0].type &&
-        TYPES[o.type].produces &&
-        this.facilities.includes(o),
+        structures.includes(o),
     );
-    if (!valid || (!mobile && !producers)) return false;
+    if (!valid || (!mobile && !matchingBuildings)) return false;
     this.groups[slot] = [...new Set(members)];
     return true;
   }
@@ -1730,24 +1730,30 @@ class Battle {
         !TYPES[b.type].produces?.includes(type)
       )
         return "Select a compatible producer";
-      if (!b.built) return "Construction in progress";
-      if (b.queue.length >= 5) return "A selected production queue is full";
     }
+    if (!buildings.some(b => b.built)) return "Construction in progress";
+    if (!buildings.some(b => b.built && b.queue.length < 5)) return "Production queues full";
     const required = TYPES[type].requires;
     if (required && !this.hasResearch(team, required))
       return "Research " + requiredResearch(required);
-    return this.canBuy(type, team, buildings.length)
-      ? ""
-      : this.shortfall(type, team, buildings.length);
+    return this.shortfall(type, team);
   }
   train(building, type, team = "ally") {
     const buildings = Array.isArray(building)
       ? [...new Set(building)]
       : [building];
     if (this.productionBlock(buildings, type, team)) return false;
-    this.pay(type, team, buildings.length);
-    for (const b of buildings)
-      b.queue.push({ id: ++this.orderId, type, left: TYPES[type].trainTime });
+    let producer, shortestWait = Infinity;
+    for (const b of buildings) {
+      if (!b.built || b.queue.length >= 5) continue;
+      const wait = b.queue.reduce((sum, job) => sum + job.left, 0);
+      if (wait < shortestWait) {
+        producer = b;
+        shortestWait = wait;
+      }
+    }
+    this.pay(type, team);
+    producer.queue.push({ id: ++this.orderId, type, left: TYPES[type].trainTime });
     return true;
   }
   refundFor(job) {

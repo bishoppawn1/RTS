@@ -232,32 +232,29 @@ test("both sides start with one working mine, one refinery and one assigned truc
   assert.equal(b.objective(), "Build an oil well");
 });
 
-test("two factories accept two group clicks as two tanks per factory, atomically", () => {
+test("group production buys one unit per click at the first available finish time", () => {
   const b = game();
-  b.metal = 2000;
-  b.oil = 220;
-  const a = b.build(plot(b, "factory"), "factory"),
-    c = b.build(plot(b, "factory"), "factory");
-  advance(b, 14.1);
+  b.metal = 2500;
+  const factories = Array.from({ length: 3 }, () => b.build(plot(b, "factory"), "factory"));
+  b.updateBuildings(14);
+  b.oil = 55;
   const before = b.metal;
-  for (let i = 0; i < 2; i++) assert(b.train([a, c], "tank"));
-  assert.equal(b.metal, before - 720);
+  assert(b.train(factories, "tank"));
+  assert.equal(b.metal, before - 180);
   assert.equal(b.oil, 0);
-  assert(!b.train([a, c], "tank"));
-  assert.equal(a.queue.length, 2);
-  assert.equal(c.queue.length, 2);
-  for (let i = 0; i < 3; i++) assert(b.train(a, "truck"));
-  assert(!b.train([a, c], "truck"));
-  assert.equal(c.queue.length, 2);
-  b.setRally(a, { x: 1, y: 2 });
-  b.setRally(c, { x: 2, y: 1 });
-  advance(b, 16.2);
-  assert.equal(
-    b.units.filter((u) => u.team === "ally" && u.type === "tank").length,
-    5,
-  );
-  assert.equal(c.queue.length, 0);
-  assert.equal(a.queue.length, 3);
+  assert(!b.train(factories, "tank"));
+  assert.deepEqual(factories.map(f => f.queue.length), [1, 0, 0]);
+  for (let i = 0; i < 2; i++) assert(b.train(factories, "truck"));
+  assert.deepEqual(factories.map(f => f.queue.length), [1, 1, 1]);
+  factories[2].queue[0].left = 0.5;
+  assert(b.train(factories, "truck"));
+  assert.equal(factories[2].queue.length, 2);
+  b.metal = 3000;
+  while (factories[0].queue.length < 5) assert(b.train(factories[0], "truck"));
+  while (factories.some(f => f.queue.length < 5)) assert(b.train(factories, "truck"));
+  const balance = b.metal;
+  assert(!b.train(factories, "truck"));
+  assert.equal(b.metal, balance);
 });
 
 test("northern base funds construction, delivers both resources and sends trained units to HQ", () => {
@@ -635,8 +632,10 @@ test("canceling a queued or active order refunds only the chosen producer and jo
   const a = b.build(plot(b, "factory"), "factory"),
     c = b.build(plot(b, "factory"), "factory");
   b.updateBuildings(14);
-  assert(b.train([a, c], "lightTank"));
-  assert(b.train([a, c], "heavyTank"));
+  for (const f of [a, c]) {
+    assert(b.train(f, "lightTank"));
+    assert(b.train(f, "heavyTank"));
+  }
   const [front, back] = a.queue,
     balance = [b.metal, b.oil];
   b.updateBuildings(3);
@@ -2668,7 +2667,7 @@ test("ground turrets hit hostile buildings and air turrets cover aircraft exclus
   assert(!b.canRally(aa));
 });
 
-test("offshore batteries block water, outrange battleships and ignore land and air", () => {
+test("offshore batteries block water, outrange battleships, engage aircraft and ignore land", () => {
   const b = game("tidewater");
   b.oil = 100;
   b.units = [];
@@ -2687,6 +2686,11 @@ test("offshore batteries block water, outrange battleships and ignore land and a
   assert.equal(ship.hp, ship.maxHp - 65);
   assert.equal(battery.hp, battery.maxHp);
   assert.equal(air.hp, air.maxHp);
+  assert.equal(land.hp, land.maxHp);
+  ship.hp = 0;
+  battery.cool = 0;
+  b.tick(0.05);
+  assert.equal(air.hp, air.maxHp - 30);
   assert.equal(land.hp, land.maxHp);
   battery.hp = 0;
   b.removeDestroyedStructures();

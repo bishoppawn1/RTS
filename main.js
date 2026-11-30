@@ -320,14 +320,12 @@ function drawCards(host, types) {
                   "), then click the battlefield";
     } else {
       const item = TYPES[type] || PROJECTS[type];
-      const count = item.trainTime ? selected.length : 1;
-      const [m, o] = item.cost.map((cost) => cost * count);
+      const [m, o] = item.cost;
       b.innerHTML =
         '<div class="cardart"><canvas></canvas><span>' +
         cardKeys[i] +
         '</span></div><div class="cardname">' +
         item.name +
-        (count > 1 ? " ×" + count : "") +
         '</div><div class="cardcost"><span>' +
         icon("metal") +
         m +
@@ -789,15 +787,8 @@ function action(type) {
     mode = type;
     touchFootprint = null;
   } else {
-    const b = selected[0];
-    if (sim.train(selected, type))
-      notify(
-        TYPES[type].name +
-          (selected.length > 1
-            ? " queued at each of " + selected.length + " buildings"
-            : " queued at " + TYPES[b.type].name.toLowerCase()),
-      );
-    else notify("Production queue full");
+    if (sim.train(selected, type)) notify(TYPES[type].name + " queued");
+    else notify(sim.productionBlock(selected, type));
     ui();
     return;
   }
@@ -812,7 +803,7 @@ function assignGroup(slot) {
   notify(
     sim.saveGroup(slot, selected)
       ? "Group " + (slot + 1) + " assigned"
-      : "Select friendly units or matching producers",
+      : "Select friendly units or matching buildings",
   );
   updateGroups();
 }
@@ -907,7 +898,7 @@ function ui() {
   if (o?.built === false && !o.remaining)
     label = (o.team === "neutral" ? "Unclaimed " : "") + TYPES[o.type].siteName;
   if (selected.length > 1) {
-    label = selected.length + " " + (TYPES[o.type].plural || "units");
+    label = selected.length + " " + (TYPES[o.type].plural || (o.built ? "buildings" : "units"));
     category = "CONTROL GROUP";
   }
   $("name").textContent = label;
@@ -930,8 +921,9 @@ function ui() {
   let detail = "";
   if (selected.length > 1 && TYPES[o.type].produces)
     detail =
-      "One per building · Queues " +
+      "One per click · Queues " +
       selected.map((b) => b.queue.length + "/5").join(" · ");
+  else if (selected.length > 1 && o.built) detail = TYPES[o.type].name;
   else if (selected.length > 1) {
     const marching = selected.filter((u) => u.march && u.goal);
     detail = selected.every(u => u.holdingPosition) ? "Holding position" : marching.length
@@ -1654,16 +1646,22 @@ canvas.onpointerup = (e) => {
   let p = coords(e);
   if (!drag.moved && e.button !== 1) click(p, e);
   else if (box && !mode) {
-    let group = sim.units.filter((u) => {
-      let [x, y] = field.p.screen(u.x, u.y, unitAltitude(u) + 0.2);
-      return (
-        u.team === "ally" &&
-        x >= box.x &&
-        x <= box.x + box.w &&
-        y >= box.y &&
-        y <= box.y + box.h
-      );
-    });
+    const inside = (o, height) => {
+      const [x, y] = field.p.screen(o.x, o.y, height);
+      return x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+    };
+    let group = sim.units.filter(u => u.team === "ally" && u.hp > 0 && !u.aboard &&
+      inside(u, unitAltitude(u) + 0.2));
+    if (!group.length) {
+      const byType = new Map();
+      for (const b of sim.structures) {
+        if (b.team !== "ally" || !b.built || b.hp <= 0 || !inside(b, 0)) continue;
+        if (!byType.has(b.type)) byType.set(b.type, []);
+        byType.get(b.type).push(b);
+      }
+      for (const matches of byType.values())
+        if (matches.length > group.length) group = matches;
+    }
     choose(group);
   }
   drag = null;
