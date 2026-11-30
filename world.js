@@ -29,6 +29,7 @@ function generateTerrain(b) {
     ground = [],
     water = [],
     marks = [];
+  const [red, green, blue] = b.operation.ground || [174, 177, 133];
   for (let i = MAP.left - 6; i <= MAP.right + 6; i++)
     for (let j = MAP.top - 6; j <= MAP.bottom + 6; j++) {
       let noise =
@@ -36,7 +37,7 @@ function generateTerrain(b) {
           Math.sin(j * 1.7 - i * 0.22) +
           Math.sin(j * 0.64 + i * 0.61)) /
         3;
-      let base = [174 + noise * 13, 177 + noise * 7, 133 + noise * 2];
+      let base = [red + noise * 13, green + noise * 7, blue + noise * 2];
       tiles.push([i, j, ...base.map(Math.round), r()]);
     }
   for (let i = 0; i < 31000; i++) {
@@ -154,9 +155,10 @@ function generateTerrain(b) {
     }
   for (let i = 0; i < 60; i++) {
     let y = r() * MAP.size + MAP.top,
+      banks = waterBanks(y, b.operation),
       x = b.operation.coastal
-        ? shore(y) - 0.28 + r() * 0.5
-        : river(y) + (r() < 0.5 ? -1 : 1) * (1.35 + r() * 0.31);
+        ? banks[0] - 0.28 + r() * 0.5
+        : banks[r() < 0.5 ? 0 : 1] + (r() - 0.5) * 0.31;
     things.push({ type: "rock", x, y, h: 0.11 + r() * 0.35, k: i });
   }
   for (let i = 0; i < 5; i++)
@@ -414,7 +416,7 @@ class Field {
       if (visible(x, y, 5))
         p.line([x, y], [x + s, y], "rgba(119,108,84,.27)", 0.015);
     for (const o of this.sim.structures) {
-      if (o.type === "shipyard") continue;
+      if (o.type === "shipyard" || o.team === "enemy") continue;
       if (!visible(o.x, o.y)) continue;
       p.x = o.x;
       p.y = o.y;
@@ -787,6 +789,34 @@ class Field {
       }
     return fp;
   }
+  drawFog(c, p) {
+    const sim = this.sim;
+    if (!this.fogCanvas) {
+      this.fogCanvas = document.createElement("canvas");
+      this.fogCanvas.width = this.fogCanvas.height = MAP.size;
+      this.fogContext = this.fogCanvas.getContext("2d");
+      this.fogPixels = this.fogContext.createImageData(MAP.size, MAP.size);
+    }
+    if (this.fogBattle !== sim || this.fogVersion !== sim.sightVersion) {
+      const pixels = this.fogPixels.data;
+      for (let i = 0; i < sim.explored.length; i++) {
+        pixels[i * 4] = 27;
+        pixels[i * 4 + 1] = 39;
+        pixels[i * 4 + 2] = 39;
+        pixels[i * 4 + 3] = sim.visibleTiles[i] ? 0 : sim.explored[i] ? 150 : 255;
+      }
+      this.fogContext.putImageData(this.fogPixels, 0, 0);
+      this.fogBattle = sim;
+      this.fogVersion = sim.sightVersion;
+    }
+    const [x, y] = p.screen(MAP.left, MAP.top);
+    const dx = 0.866 * p.scale, dy = 0.45 * p.scale;
+    c.save();
+    c.transform(dx, dy, -dx, dy, x, y);
+    c.imageSmoothingEnabled = false;
+    c.drawImage(this.fogCanvas, 0, 0);
+    c.restore();
+  }
   render(selected, mode, box, point, cursor) {
     this.size();
     const p = this.p,
@@ -816,6 +846,7 @@ class Field {
       this.terrain.height / this.dpr,
     );
     p.x = p.y = p.rot = 0;
+    this.drawFog(c, p);
     const footprint = TYPES[mode]?.buildTime
       ? this.buildGrid(p, mode, cursor)
       : null;
@@ -828,7 +859,8 @@ class Field {
       ...this.sim.structures,
       ...this.sim.units,
     ]
-      .filter((o) => !(o.hp <= 0) && this.visible(o.x, o.y, 145))
+      .filter((o) => !(o.hp <= 0) && this.visible(o.x, o.y, 145) &&
+        (o.id ? this.sim.spotted(o) : this.sim.inSight(o.x, o.y, this.sim.explored)))
       .sort(
         (a, b) => unitAltitude(a) - unitAltitude(b) || a.x + a.y - (b.x + b.y),
       );
@@ -840,7 +872,9 @@ class Field {
       p.y = o.y;
       p.rot = 0;
       if (!o.id) {
+        c.globalAlpha = this.sim.inSight(o.x, o.y) ? 1 : 0.32;
         this.scenery(p, o);
+        c.globalAlpha = 1;
         continue;
       }
       let sel = selected.includes(o);
@@ -917,7 +951,8 @@ class Field {
         "#e9cd83",
       );
     }
-    for (const shot of this.sim.shots) paintShot(p, shot);
+    for (const shot of this.sim.shots)
+      if (this.sim.inSight(shot.x, shot.y) && this.sim.inSight(shot.tx, shot.ty)) paintShot(p, shot);
     if (point && point.until > performance.now()) {
       let [x, y] = p.screen(point.x, point.y);
       c.strokeStyle = "#e4ffe5";

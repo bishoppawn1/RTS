@@ -2358,3 +2358,60 @@ test("strike aircraft circle back on focused armor and land heavier forward hits
   assert(crossed && reversed && tank.hp <= 0);
   assert.equal(hits, 4);
 });
+
+test("each new front connects both bases and its distinct forward deposits", () => {
+  const layouts = new Set();
+  for (const id of ["switchback", "longreach", "narrows", "saltmarsh"]) {
+    const b = game(id);
+    assert.equal(b.operationId, id);
+    const tank = b.units.find(u => u.type === "tank" && u.team === "ally");
+    const deposits = b.sites.filter(s => s.contested);
+    layouts.add(JSON.stringify(deposits.map(s => [s.x, s.y])));
+    for (const objective of [...deposits, b.enemy])
+      assert(b.nav.route(tank, objective).length, id + " route to " + objective.type);
+    if (b.operation.coastal) {
+      const boat = {type: "patrolBoat", x: 8, y: 1};
+      assert(b.nav.route(boat, {x: 9, y: -43}).length, id + " shipping lane");
+    }
+  }
+  assert.equal(layouts.size, 4);
+});
+
+test("scouting reveals contacts, remembers terrain and restores it from a checkpoint", () => {
+  const b = game("narrows");
+  assert(!b.spotted(b.enemy));
+  const scout = b.spawn("scoutCar", b.enemy);
+  b.updateSight();
+  assert(b.spotted(b.enemy));
+  scout.x = b.hq.x;
+  scout.y = b.hq.y;
+  b.updateSight();
+  const i = (Math.floor(b.enemy.y) + 56) * 80 + Math.floor(b.enemy.x) + 40;
+  assert(!b.spotted(b.enemy));
+  assert.equal(b.explored[i], 1);
+  const raw = packCheckpoint(b, {camera: {x: 0, y: 0, zoom: 1}, selection: []});
+  const restored = unpackCheckpoint(raw).battle;
+  assert.equal(restored.explored[i], 1);
+  assert(!restored.spotted(restored.enemy));
+  const legacy = JSON.parse(raw);
+  delete legacy.explored;
+  assert.equal(unpackCheckpoint(JSON.stringify(legacy)).battle.explored[i], 0);
+});
+
+test("reserves intercept supply threats and raiders resume their advance after contact", () => {
+  const b = new Battle();
+  const truck = b.units.find(u => u.type === "truck" && u.team === "enemy");
+  Object.assign(truck, {x: -18, y: -26});
+  const intruder = b.spawn("tank", {x: -17, y: -25});
+  const guard = b.units.find(u => u.type === "tank" && u.team === "enemy");
+  b.enemyTurn();
+  assert(Math.hypot(guard.goal.x-intruder.x, guard.goal.y-intruder.y) < 2);
+  const raider = b.spawn("lightTank", {x: -4, y: -6}, "enemy");
+  raider.raiding = true;
+  b.enemyTurn();
+  assert(raider.supplyRaid && raider.order.team === "ally");
+  Object.assign(raider, {x: -18, y: -19});
+  b.enemyTurn();
+  assert(!raider.supplyRaid && !raider.order);
+  assert(Math.hypot(raider.goal.x-b.hq.x, raider.goal.y-b.hq.y) < 2);
+});

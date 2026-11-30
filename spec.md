@@ -4,9 +4,15 @@ Iron Basin is a single-player, modern-setting real-time strategy game played on 
 
 ## Operations
 
-Both operations cover 80 × 80 tiles. The two headquarters are approximately 45–47 tiles apart, with two forward clearings and unclaimed metal and oil in between. Either side can build an extractor on an unclaimed deposit. Destroying that extractor opens the deposit for either side again.
+All six operations cover 80 × 80 tiles. The two headquarters are approximately 45–47 tiles apart, with two forward clearings and unclaimed metal and oil in between. Either side can build an extractor on an unclaimed deposit. Destroying that extractor opens the deposit for either side again.
 
 **Foothold** is the inland opening map with a winding river and a road bridge. **Tidewater** is fought along a bay with a beach on each side and open water for shipyards. Each operation uses the same starting economy and HQ victory condition. Open the operation selector at the top left or from the pause menu. Deploying starts a fresh match. The Tidewater map can also be opened directly through [its Pages link](https://bishoppawn1.github.io/RTS/?operation=tidewater).
+
+**Switchback** splits forward metal and oil between western hairpins and an eastern shortcut. **Long Reach** has an eastern highway beside a broad river bend. **The Narrows** has a peninsula and a pinched shipping channel. **Saltmarsh** sends the road around a deep inlet. Both coastal variants support shipyards and fleets.
+
+Friendly troops, HQ and completed structures reveal nearby terrain on the field and tactical map. Sight normally reaches at least 11 tiles. Scout cars and aircraft see 15. Explored ground stays dim after observers leave, while enemy markers and labels disappear. Checkpoints retain exploration. On older saves, sight starts around surviving friendly forces.
+
+Enemy reserves intercept armed threats near their supply trucks and facilities. Raiders divert toward nearby trucks, refineries and working extractors they encounter, then resume advancing on HQ when contact clears.
 
 ## Construction and production
 

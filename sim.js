@@ -1152,7 +1152,7 @@ class Battle {
       capacity: 160,
       loader: null,
     }));
-    for (const [type, x, y] of [
+    for (const [type, x, y] of this.operation.deposits || [
       ["metal", -18, -24],
       ["oil", -4, -21],
     ]) {
@@ -1183,6 +1183,38 @@ class Battle {
         (site) => site.team === team && site.type === "metal" && site.built,
       );
     }
+    this.visibleTiles = new Uint8Array(MAP.size ** 2);
+    this.explored = new Uint8Array(MAP.size ** 2);
+    this.updateSight();
+  }
+  updateSight() {
+    this.visibleTiles.fill(0);
+    for (const source of [...this.units, ...this.structures]) {
+      if (source.team !== "ally" || source.hp <= 0 || source.aboard ||
+          (source.angle === undefined && !source.built && source !== this.hq)) continue;
+      const stats = TYPES[source.type];
+      const radius = stats.altitude || source.type === "scoutCar" ? 15 :
+        Math.max(11, (stats.range || 0) + 3);
+      for (let y = Math.max(MAP.top, Math.ceil(source.y - radius - 0.5));
+           y <= Math.min(MAP.bottom - 1, source.y + radius - 0.5); y++) {
+        const width = Math.sqrt(Math.max(0, radius ** 2 - (y + 0.5 - source.y) ** 2));
+        const row = (y - MAP.top) * MAP.size - MAP.left;
+        const start = row + Math.max(MAP.left, Math.ceil(source.x - width - 0.5));
+        const end = row + Math.min(MAP.right, Math.floor(source.x + width - 0.5) + 1);
+        this.visibleTiles.fill(1, start, end);
+        this.explored.fill(1, start, end);
+      }
+    }
+    this.sightTime = this.time;
+    this.sightVersion = (this.sightVersion || 0) + 1;
+  }
+  inSight(x, y, tiles = this.visibleTiles) {
+    if (x < MAP.left || x >= MAP.right || y < MAP.top || y >= MAP.bottom) return false;
+    return !!tiles[(Math.floor(y) - MAP.top) * MAP.size + Math.floor(x) - MAP.left];
+  }
+  spotted(o) {
+    return (o.team === "ally" && (o.built || o.remaining || o === this.hq || o.angle !== undefined)) ||
+      this.inSight(o.x, o.y);
   }
   make(type, p, team = "ally") {
     return {
@@ -2516,7 +2548,15 @@ class Battle {
       counter = "gunner";
       contact = infantry[0];
     }
-    const guard = counter && reinforcements.find((u) => u.type === counter);
+    // Protect a threatened supply line even before a specialist has trained.
+    const supply = [...buildings, ...troops.filter((u) => u.type === "truck")];
+    contact ||= intruders[0] || this.units.find((u) =>
+      u.team === "ally" && u.hp > 0 && TYPES[u.type].damage &&
+      supply.some((asset) => distance(asset, u) <= 7));
+    const specialist = counter && reinforcements.find((u) => u.type === counter);
+    const guard = specialist || (contact && reinforcements
+      .filter((u) => canEngage(u, contact) && !TYPES[u.type].naval)
+      .sort((a, b) => distance(a, contact) - distance(b, contact))[0]);
     if (
       guard &&
       distance(guard, contact) > TYPES[guard.type].range &&
@@ -2529,8 +2569,24 @@ class Battle {
     if (wave.length >= PRESSURES[this.pressure].forceSize) {
       for (const u of wave) u.raiding = true;
       this.command(wave, this.hq, null, "attackMove");
-      this.warn("Enemy force approaching", wave[0], 1, 15);
+      this.warn("Enemy force approaching", this.hq, 1, 15);
       this.notice("Enemy force advancing on HQ");
+    }
+    // Raiders divert to economic targets they encounter, then resume their advance.
+    const assets = [...this.units, ...this.sites, ...this.facilities].filter((o) =>
+      o.team === "ally" && o.hp > 0 && (o.type === "truck" ||
+      (o.built && ["refinery", "metal", "oil"].includes(o.type))));
+    for (const u of troops) {
+      if (!u.raiding || u.service || TYPES[u.type].naval || TYPES[u.type].airOnly) continue;
+      const target = assets.filter((a) => distance(u, a) < 9 && canEngage(u, a))
+        .sort((a, b) => distance(u, a) - distance(u, b))[0];
+      if (target && u.order !== target) {
+        this.command([u], target, target);
+        u.supplyRaid = true;
+      } else if (!target && u.supplyRaid) {
+        delete u.supplyRaid;
+        this.command([u], this.hq, null, "attackMove");
+      }
     }
     const missing = ["metal", "refinery", "barracks", "factory", "oil"].find(
       (type) => !buildings.some((b) => b.type === type),
@@ -2557,7 +2613,7 @@ class Battle {
     // Fund one local specialist when a matching force enters the outpost perimeter.
     if (
       counter &&
-      !guard &&
+      !specialist &&
       barracks &&
       mine &&
       trucks.length &&
@@ -2849,6 +2905,14 @@ class Battle {
   tick(dt) {
     if (this.end) return;
     this.time += dt;
+    if (this.time - this.sightTime >= 0.25) {
+      this.updateSight();
+      for (const u of this.units) {
+        if (u.team !== "ally") continue;
+        if (u.order?.team === "enemy" && !this.spotted(u.order)) u.order = null;
+        if (u.airTarget && !this.spotted(u.airTarget)) delete u.airTarget;
+      }
+    }
     if (this.alert && this.alert.until <= this.time) this.alert = null;
     for (const s of this.sites)
       if (s.built)

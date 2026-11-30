@@ -108,15 +108,43 @@ const OPERATIONS = {
     ],
   },
 };
+// Each front keeps the starting supply routes and has its own contested corridor.
+function newFront(base, number, name, seed, brief, ground, bend, middleRoad, deposits) {
+  const trunk = base.roads[0];
+  return {
+    ...base, number, name, seed, brief, ground, bend, deposits,
+    roads: [
+      [...trunk.filter(([, y]) => y >= -10), ...middleRoad, ...trunk.filter(([, y]) => y <= -39)],
+      ...base.roads.slice(1),
+    ],
+  };
+}
+Object.assign(OPERATIONS, {
+  switchback: newFront(OPERATIONS.foothold, "03", "Switchback", 38717,
+    "Follow the western switchbacks to the metal field, or cut east for oil.", [165, 165, 132], -9,
+    [[-9, -15], [-23, -18], [-21, -27], [-7, -31]], [["metal", -25, -21], ["oil", -3, -30]]),
+  longreach: newFront(OPERATIONS.foothold, "04", "Long Reach", 81931,
+    "Race up the eastern highway. Both forward deposits lie along its exposed approach.", [193, 178, 134], 11,
+    [[8, -14], [14, -20], [12, -29], [1, -35]], [["metal", 10, -17], ["oil", 9, -28]]),
+  narrows: newFront(OPERATIONS.tidewater, "05", "The Narrows", 51209,
+    "Push armor along the peninsula or bring ships through the narrow central channel.", [156, 177, 146], 13,
+    [[5, -16], [12, -23], [6, -31], [-1, -34]], [["metal", 3, -17], ["oil", 9, -24]]),
+  saltmarsh: newFront(OPERATIONS.tidewater, "06", "Saltmarsh", 92681,
+    "A deep inlet divides the front. Take the long shore road to secure the western oil field.", [152, 164, 128], -14,
+    [[-10, -14], [-19, -21], [-20, -28], [-7, -34]], [["metal", -16, -17], ["oil", -23, -27]]),
+});
 function waterBanks(y, operation) {
+  // Blend into the original waterways around both bases and the inland bridge.
+  const bend = operation.bend && y < -8 && y > -38
+    ? operation.bend * Math.sin(Math.PI * (-y - 8) / 30) ** 2 : 0;
   if (operation.coastal)
     return [
-      shore(y),
+      shore(y) + bend,
       operation.eastShore
         ? 29 + 1.5 * Math.sin(y * 0.15) + 0.7 * Math.cos(y * 0.32)
         : MAP.right + 10,
     ];
-  const center = river(y);
+  const center = river(y) + bend;
   return [center - 1.52, center + 1.52];
 }
 function inWater(x, y, operation, inset = 0) {

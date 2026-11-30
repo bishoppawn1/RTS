@@ -31,6 +31,7 @@ function packCheckpoint(battle, view) {
   const payload = {
     version: CHECKPOINT_VERSION,
     operation: battle.operationId,
+    explored: battle.explored.join(""),
     eastShore: !!battle.operation.eastShore,
     pressure: battle.pressure,
     state,
@@ -321,6 +322,13 @@ function unpackCheckpoint(text) {
     !b.sites.every((o) => o.type === "metal" || o.type === "oil")
   )
     invalid();
+  b.explored.fill(0);
+  if (raw.explored !== undefined) {
+    if (typeof raw.explored !== "string" || raw.explored.length !== b.explored.length ||
+        /[^01]/.test(raw.explored)) invalid();
+    b.explored.set(Array.from(raw.explored, Number));
+  }
+  b.updateSight();
   b.nav = new Navigation(b, terrain.things);
   if (!Number.isSafeInteger(raw.navVersion) || raw.navVersion < 1) invalid();
   b.nav.version = raw.navVersion;

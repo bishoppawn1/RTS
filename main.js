@@ -722,7 +722,7 @@ function action(type) {
           : " · Clear tiles within build range");
     } else {
       const options = sim.sites
-        .filter((s) => sim.canPlace(s, type))
+        .filter((s) => sim.spotted(s) && sim.canPlace(s, type))
         .sort((a, b) => distance(a, sim.hq) - distance(b, sim.hq));
       if (!options.length) {
         notify("No available " + TYPES[type].siteName.toLowerCase());
@@ -824,8 +824,8 @@ function choose(arr) {
   ui();
 }
 function ui() {
-  if (selected.some((o) => o.hp <= 0 || o.aboard)) {
-    selected = selected.filter((o) => o.hp > 0 && !o.aboard);
+  if (selected.some((o) => o.hp <= 0 || o.aboard || !sim.spotted(o))) {
+    selected = selected.filter((o) => o.hp > 0 && !o.aboard && sim.spotted(o));
     cancelMode();
     cards();
   }
@@ -1114,8 +1114,9 @@ function minimap() {
   }
   c.setTransform(d, 0, 0, d, 0, 0);
   c.drawImage(radarBg, 0, 0, w, h);
+  field.drawFog(c, p);
   for (const o of [...sim.structures, ...sim.units]) {
-    if (o.hp <= 0) continue;
+    if (o.hp <= 0 || !sim.spotted(o)) continue;
     const [x, y] = p.screen(o.x, o.y),
       r = o.angle === undefined ? 2 : 1.5;
     c.fillStyle =
@@ -1224,6 +1225,7 @@ function coords(e) {
 }
 function pick(p) {
   for (const o of field.labels.slice().reverse()) {
+    if (!sim.spotted(o)) continue;
     let [x, y, w, h] = o.labelRect || [];
     if (p.x >= x && p.x < x + w && p.y >= y && p.y < y + h) return o;
   }
@@ -1231,7 +1233,7 @@ function pick(p) {
   let best = null,
     score = 1;
   for (let o of [...sim.structures, ...sim.units]) {
-    if (o.hp <= 0) continue;
+    if (o.hp <= 0 || !sim.spotted(o)) continue;
     let base = o.type === "hq" || o.type === "enemyHQ",
       unit = o.angle !== undefined;
     let [x, y] = field.p.screen(

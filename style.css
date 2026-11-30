@@ -921,6 +921,9 @@ dialog ul {
 #operations:hover {
   text-decoration: underline;
 }
+dialog:has(.operation-list) {
+  width: min(780px, 90vw);
+}
 .operation-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
