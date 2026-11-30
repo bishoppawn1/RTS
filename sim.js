@@ -54,6 +54,7 @@ const TYPES = {
   shipyard: {
     name: "Shipyard",
     tiles: [4, 3],
+    offshore: true,
     coastal: true,
     cost: [175, 20],
     hp: 660,
@@ -315,16 +316,26 @@ const TYPES = {
   },
   turret: {
     name: "Defense turret",
-    role: "Automatically guards against ground units",
+    role: "Engages ground units and buildings",
     cost: [135, 0],
     hp: 390,
     buildTime: 9,
     tiles: [1, 1],
-    groundDefense: true,
+    defense: "ground",
     range: 7.4,
     damage: 22,
     versusTank: 32,
     reload: 1.65,
+  },
+  airTurret: {
+    name: "Air-defense turret", role: "Engages aircraft",
+    tiles: [1, 1], cost: [145, 0], hp: 360, buildTime: 10,
+    defense: "air", range: 9.5, damage: 30, reload: 1.5,
+  },
+  seaTurret: {
+    name: "Sea-defense battery", role: "Engages ships from an offshore platform",
+    tiles: [2, 2], coastal: true, offshore: true, cost: [210, 35], hp: 680,
+    buildTime: 14, defense: "sea", range: 14, damage: 65, reload: 2.4,
   },
   armory: {
     name: "Armory",
@@ -1082,8 +1093,9 @@ function canEngage(unit, target) {
   return !target.aboard && weaponCanTarget(weapon, TYPES[target.type]);
 }
 function weaponCanTarget(weapon, target) {
-  if (weapon.groundDefense)
-    return target.trainTime && !target.altitude && !target.naval;
+  if (weapon.defense === "ground") return !target.altitude && !target.naval;
+  if (weapon.defense === "air") return !!target.altitude;
+  if (weapon.defense === "sea") return !!target.naval;
   return (
     !!weapon.damage && (target.altitude ? !!weapon.antiAir : !weapon.airOnly)
   );
@@ -1159,19 +1171,8 @@ class Battle {
       capacity: 160,
       loader: null,
     }));
-    for (const [type, x, y] of this.operation.deposits || [
-      ["metal", -18, -24],
-      ["oil", -4, -21],
-    ]) {
-      this.sites.push({
-        ...this.make(type, { x, y }, "neutral"),
-        contested: true,
-        built: false,
-        reserve: 0,
-        capacity: 160,
-        loader: null,
-      });
-    }
+    const midfield = this.operation.deposits || [["metal", -18, -24], ["oil", -4, -21]];
+    for (const deposit of [...midfield, ...OUTER_DEPOSITS]) this.addDeposit(...deposit);
     this.spawn("tank", { x: 2.2, y: 3.9 });
     this.spawn("tank", { x: -4.5, y: -42.3 }, "enemy");
     for (const [team, x, y] of [
@@ -1193,6 +1194,12 @@ class Battle {
     this.visibleTiles = new Uint8Array(MAP.size ** 2);
     this.explored = new Uint8Array(MAP.size ** 2);
     this.updateSight();
+  }
+  addDeposit(type, x, y) {
+    this.sites.push({
+      ...this.make(type, { x, y }, "neutral"),
+      contested: true, built: false, reserve: 0, capacity: 160, loader: null,
+    });
   }
   updateSight() {
     this.visibleTiles.fill(0);
@@ -1337,7 +1344,7 @@ class Battle {
     );
   }
   tileAvailable(col, row, team = "ally", type, structures = this.structures) {
-    const water = type === "shipyard",
+    const water = TYPES[type]?.offshore,
       x = col + 0.5,
       y = row + 0.5;
     if (
@@ -1379,7 +1386,7 @@ class Battle {
       // Keep an approach to each building exit and extractor loading bay.
       if (
         b.type !== "shipyard" &&
-        b.type !== "turret" &&
+        !TYPES[b.type].defense &&
         !TYPES[b.type].research &&
         b !== this.hq &&
         b !== this.enemy &&
@@ -1414,7 +1421,7 @@ class Battle {
       this.units.some((u) => {
         const stats = TYPES[u.type];
         if (stats.altitude || u.hp <= 0) return false;
-        const hull = type === "shipyard" && stats.naval;
+        const hull = TYPES[type].offshore && stats.naval;
         const length = hull ? (stats.hullLength || 2.4) / 2 : 0;
         const padX = hull ? 0.5 + length * Math.abs(Math.cos(u.angle)) : 0.24;
         const padY = hull ? 0.5 + length * Math.abs(Math.sin(u.angle)) : 0.24;
@@ -1519,7 +1526,7 @@ class Battle {
     return (
       !!o &&
       o.team === "ally" &&
-      o.type !== "turret" &&
+      !TYPES[o.type].defense &&
       !TYPES[o.type].research &&
       (o === this.hq || o.built || o.remaining > 0)
     );
@@ -3228,10 +3235,10 @@ class Battle {
     }
     if (t && distance(u, t) <= range) {
       const heading = Math.atan2(t.y - u.y, t.x - u.x);
-      if (stats.armor || stats.groundDefense) u.aimAngle = heading;
+      if (stats.armor || stats.defense) u.aimAngle = heading;
       else u.angle = heading;
       this.fireVolley(u, t, targets);
-    } else if (!stats.groundDefense && (t || u.goal)) {
+    } else if (!stats.defense && (t || u.goal)) {
       if (this.move(u, t || u.goal, dt, stats.speed) && !t) u.goal = null;
     }
   }
@@ -3305,7 +3312,7 @@ class Battle {
       if (b.built || b.remaining || b === this.hq || b === this.enemy)
         targets[b.team].push(b);
     for (const b of this.facilities) {
-      if (!TYPES[b.type].groundDefense || !b.built || b.hp <= 0) continue;
+      if (!TYPES[b.type].defense || !b.built || b.hp <= 0) continue;
       b.cool = Math.max(0, (b.cool || 0) - dt);
       this.fight(b, targets, dt);
     }

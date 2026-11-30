@@ -184,7 +184,8 @@ test("tactical map and field project, pick, and orient the same world points", (
     [1, 1],
     [3, -4],
     [14, -12],
-    [-38, -53],
+    [-55, -71],
+    [55, 39],
     [36, 22],
     [-6, -44],
   ]) {
@@ -1126,7 +1127,7 @@ test("a captured midfield extractor extends nearby construction only for its cur
   for (const id of ["foothold", "tidewater"]) {
     const b = game(id);
     assert(
-      b.nav.size === 161 &&
+      b.nav.size === 225 &&
         Math.hypot(b.hq.x - b.enemy.x, b.hq.y - b.enemy.y) > 45,
     );
     assert(
@@ -1561,7 +1562,7 @@ test("old labs and field systems saves preserve paid progress and completed unlo
   assert(!loaded.startResearch(armory, "fieldSystems"));
   assert(!loaded.hasResearch("ally", "vehicleWeapons"));
 });
-test("unfinished or destroyed turrets cannot fire; operational turrets engage only hostile ground units", () => {
+test("unfinished or destroyed turrets cannot fire; operational ground turrets ignore aircraft and ships", () => {
   const b = game();
   b.nextDecision = 1e8;
   b.units = [];
@@ -2583,7 +2584,7 @@ test("scouting reveals contacts, remembers terrain and restores it from a checkp
   scout.x = b.hq.x;
   scout.y = b.hq.y;
   b.updateSight();
-  const i = (Math.floor(b.enemy.y) + 56) * 80 + Math.floor(b.enemy.x) + 40;
+  const i = (Math.floor(b.enemy.y) + 72) * 112 + Math.floor(b.enemy.x) + 56;
   assert(!b.spotted(b.enemy));
   assert.equal(b.explored[i], 1);
   const raw = packCheckpoint(b, {camera: {x: 0, y: 0, zoom: 1}, selection: []});
@@ -2620,4 +2621,66 @@ test("mixed columns use the actual riverbanks on Switchback", () => {
   );
   b.command(group, {x: 8, y: -23}, null, "move");
   assert(group.every(u => u.march.crossing === 1));
+});
+
+test("ground turrets hit hostile buildings and air turrets cover aircraft exclusively", () => {
+  const b = game();
+  b.nextDecision = 1e8;
+  b.units = [];
+  const ground = b.build(plot(b, "turret"), "turret");
+  const target = {...b.make("barracks", {x: ground.x + 4, y: ground.y}, "enemy"), built: true, queue: []};
+  b.facilities.push(target);
+  b.updateBuildings(10);
+  b.tick(0.05);
+  assert.equal(target.hp, target.maxHp - 22);
+  const aa = b.build(plot(b, "airTurret"), "airTurret");
+  const air = b.spawn("transport", {x: aa.x + 9, y: aa.y}, "enemy");
+  const tank = b.spawn("tank", aa, "enemy");
+  ground.cool = tank.cool = 100;
+  b.tick(0.05);
+  assert.equal(air.hp, air.maxHp);
+  b.updateBuildings(10);
+  b.tick(0.05);
+  assert.equal(air.hp, air.maxHp - 30);
+  assert.equal(tank.hp, tank.maxHp);
+  assert(!b.canRally(aa));
+});
+
+test("offshore batteries block water, outrange battleships and ignore land and air", () => {
+  const b = game("tidewater");
+  b.oil = 100;
+  b.units = [];
+  assert(!b.build(b.hq, "seaTurret"));
+  const battery = b.build(plot(b, "seaTurret"), "seaTurret");
+  assert(battery && !b.canRally(battery));
+  const cell = b.nav.cell(battery);
+  assert.equal(b.nav.waterCost[cell], 0);
+  const ship = b.spawn("battleship", {x: battery.x, y: battery.y - 13}, "enemy");
+  const air = b.spawn("transport", battery, "enemy");
+  const land = b.spawn("medic", battery, "enemy");
+  b.tick(0.05);
+  assert.equal(ship.hp, ship.maxHp);
+  b.updateBuildings(14);
+  b.tick(0.05);
+  assert.equal(ship.hp, ship.maxHp - 65);
+  assert.equal(battery.hp, battery.maxHp);
+  assert.equal(air.hp, air.maxHp);
+  assert.equal(land.hp, land.maxHp);
+  battery.hp = 0;
+  b.removeDestroyedStructures();
+  assert(b.nav.waterCost[cell]);
+});
+
+test("80-tile checkpoints retain explored coordinates on the expanded battlefield", () => {
+  const b = game();
+  const raw = JSON.parse(packCheckpoint(b, {camera: {x: 0, y: 0, zoom: 1}, selection: []}));
+  delete raw.mapSize;
+  const cells = new Array(6400).fill("0");
+  cells[81] = "1";
+  raw.explored = cells.join("");
+  raw.sites = raw.sites.filter(ref => raw.records.find(o => o.id === ref.ref).x !== -49);
+  const loaded = unpackCheckpoint(JSON.stringify(raw)).battle;
+  assert(loaded.inSight(-39, -55, loaded.explored));
+  assert(!loaded.inSight(-55, -71, loaded.explored));
+  assert(loaded.sites.some(o => o.x === -49 && o.contested));
 });

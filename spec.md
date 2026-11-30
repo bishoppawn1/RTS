@@ -4,7 +4,7 @@ Iron Basin is a single-player, modern-setting real-time strategy game played on 
 
 ## Operations
 
-All six operations cover 80 × 80 tiles. The two headquarters are approximately 45–47 tiles apart, with two forward clearings and unclaimed metal and oil in between. Either side can build an extractor on an unclaimed deposit. Destroying that extractor opens the deposit for either side again.
+All six operations cover 112 × 112 tiles. A western supply road leads to an outlying metal deposit and a northern oil field. The two headquarters are approximately 45–47 tiles apart, with two forward clearings and unclaimed metal and oil in between. Either side can build an extractor on an unclaimed deposit. Destroying that extractor opens the deposit for either side again.
 
 **Foothold** is the inland opening map with a winding river and a road bridge. **Tidewater** is fought along a bay with a beach on each side and open water for shipyards. Each operation uses the same starting economy and HQ victory condition. Open the operation selector at the top left or from the pause menu. Deploying starts a fresh match. The Tidewater map can also be opened directly through [its Pages link](https://bishoppawn1.github.io/RTS/?operation=tidewater).
 
@@ -25,7 +25,9 @@ Construction spends the cost and reserves the site immediately. Scaffolding and 
 | Refinery | 150 | 0 | 10 s | 3 × 2 tiles. Receives both resources. Each completed refinery supplies one hauler. |
 | Barracks | 110 | 0 | 8 s | 3 × 2 tiles. Trains infantry. |
 | Vehicle factory | 190 | 0 | 14 s | 4 × 3 tiles. Builds haulers, tanks, scout cars, flak carriers, and advanced chassis designs. |
-| Defense turret | 135 | 0 | 9 s | 1 × 1 tiles. Automatically guards against hostile ground units within 7.4 tiles. |
+| Defense turret | 135 | 0 | 9 s | 1 × 1 tiles. Automatically guards against hostile ground units and buildings within 7.4 tiles. |
+| Air-defense turret | 145 | 0 | 10 s | 1 × 1 land tile. Engages aircraft within 9.5 tiles. |
+| Sea-defense battery | 210 | 35 | 14 s | 2 × 2 open-water tiles on coastal maps. Engages ships within 14 tiles. |
 | Armory | 185 | 30 | 12 s | 3 × 2 tiles. Ground vehicle weapons, plating and chassis. |
 | Infantry school | 105 | 0 | 9 s | 2 × 2 tiles. Infantry training and protection. |
 | Avionics lab | 160 | 35 | 12 s | 3 × 2 tiles. Aircraft weapons and gunship designs. |
@@ -111,7 +113,7 @@ Each attack and armor upgrade track requires its own first tier before its secon
 
 The escort frigate is available at any completed shipyard and provides air defense. The destroyer specializes against other ships. The battleship has 790 HP and can bombard buildings from 10.4 tiles away, but needs an escort against aircraft. All three use deeper water, deploy offshore, and spread out in formation.
 
-A finished ground turret automatically engages enemy infantry and vehicles. Each hit deals 22 damage, or 32 against armor. It reloads in 1.65 seconds. Aircraft, ships and buildings are outside its target set.
+A finished ground turret automatically engages enemy infantry, vehicles and buildings. Each hit deals 22 damage, or 32 against armor. It reloads in 1.65 seconds. Air-defense turrets hit aircraft for 30 every 1.5 seconds. Offshore sea-defense batteries hit ships for 65 every 2.4 seconds, reaching beyond a battleship’s 10.4-tile bombardment range.
 
 Light tanks have 155 HP, travel 1.50 tiles per second, and hit for 17. Battle tanks have 280 HP, travel 0.95 tiles per second, and hit for 32. Heavy tanks have 470 HP, travel 0.66 tiles per second, and hit for 55. Both armies pay the same costs and use the same queues. The northern base fields light, battle, and heavy tanks as its metal and oil deliveries allow.
 

@@ -1201,7 +1201,7 @@ function model(p, type, opts = {}) {
   if (!tiles) return drawModel(p, type, opts);
   // Facility models are authored on a 3 × 2 pad; the small school and turret use 2 × 2.
   const baseWidth =
-    !opts.remaining && (type === "infantrySchool" || type === "turret") ? 2 : 3;
+    !opts.remaining && (type === "infantrySchool" || TYPES[type]?.defense) ? 2 : 3;
   const sx = tiles[0] / baseWidth,
     sy = tiles[1] / 2;
   p.modelSize = { x: sx, y: sy, z: Math.sqrt(Math.min(sx, sy)) };
@@ -1226,6 +1226,8 @@ function drawModel(p, type, opts) {
       if (opts.team === "enemy")
         p.box(0.65, 0.9, 0.12, 0.52, 0.1, 0.18, "#b16e55");
       break;
+    case "airTurret":
+    case "seaTurret":
     case "turret": {
       const heading = p.rot,
         col = opts.team === "enemy" ? "#ab8269" : "#859680";
@@ -1234,7 +1236,15 @@ function drawModel(p, type, opts) {
       p.cyl(0, 0, 0.22, 0.6, 0.31, "#5e6d61", 8);
       p.rot = opts.aimAngle || 0;
       p.box(-0.4, -0.31, 0.52, 0.74, 0.62, 0.28, col);
-      for (const y of [-0.15, 0.15])
+      if (type === "seaTurret") {
+        p.box(0.2, -0.1, 0.62, 1.12, 0.2, 0.19, "#45545b");
+        p.cyl(-0.32, 0, 0.8, 0.24, 0.18, "#a1a9a1", 8);
+      } else if (type === "airTurret") {
+        for (const y of [-0.29, 0.12]) {
+          p.box(-0.26, y, 0.8, 0.65, 0.19, 0.22, "#566975");
+          p.box(0.27, y, 0.96, 0.24, 0.19, 0.15, "#c2c7aa");
+        }
+      } else for (const y of [-0.15, 0.15])
         p.box(0.24, y - 0.05, 0.62, 0.76, 0.1, 0.1, "#49594c");
       p.rot = heading;
       break;

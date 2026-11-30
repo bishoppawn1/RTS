@@ -68,6 +68,8 @@ function buildTypes() {
   if (sim.operation.coastal) types.push("shipyard");
   types.push("turret", "armory", "infantrySchool", "avionicsLab");
   if (sim.operation.coastal) types.push("navalBureau");
+  types.push("airTurret");
+  if (sim.operation.coastal) types.push("seaTurret");
   return types;
 }
 const orders = {
@@ -281,7 +283,7 @@ function thumbnail(cv, type, opts = {}) {
   if (TYPES[type].hullLength) p.scale *= 2.4 / TYPES[type].hullLength;
   model(p, type, opts);
 }
-const cardKeys = "1234567890-=";
+const cardKeys = "1234567890-=[]";
 function drawCards(host, types) {
   host.replaceChildren();
   for (const [i, type] of types.entries()) {
@@ -617,8 +619,8 @@ function cards() {
   drawCards($("cards"), commands);
   if (!commands.length)
     $("cards").textContent =
-      selected[0]?.type === "turret"
-        ? "Automatically engages enemy ground units within range."
+      TYPES[selected[0]?.type]?.defense
+        ? TYPES[selected[0].type].role + " automatically."
         : "Select a friendly unit or building.";
   if (!$("buildMenu").hidden) drawCards($("buildCards"), buildTypes());
 }
@@ -752,7 +754,7 @@ function action(type) {
         TYPES[type].name +
         " · " +
         dims.join(" × ") +
-        (type === "shipyard"
+        (TYPES[type].offshore
           ? " · Open water within build range"
           : " · Clear tiles within build range");
     } else {
@@ -937,7 +939,7 @@ function ui() {
         Math.ceil(o.project.left) +
         "s remaining"
       : TYPES[o.type].role;
-  else if (o?.type === "turret") detail = "Automatic ground defense";
+  else if (TYPES[o?.type]?.defense) detail = TYPES[o.type].role;
   else if (o?.built && TYPES[o.type].produces)
     detail = o.queue.length
       ? "Queue " +
@@ -1529,8 +1531,8 @@ function click(p, e) {
         choose([built]);
       } else
         notify(
-          mode === "shipyard"
-            ? "Place the entire shipyard on clear water within 10 tiles of a friendly building"
+          TYPES[mode].offshore
+            ? "Place the entire footprint on clear water within 10 tiles of a friendly building"
             : onGrid
               ? "Use clear tiles within 10 tiles of a completed friendly building and leave the exit open"
               : "Select the marked " + TYPES[mode].siteName.toLowerCase(),

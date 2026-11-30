@@ -31,6 +31,7 @@ function packCheckpoint(battle, view) {
   const payload = {
     version: CHECKPOINT_VERSION,
     operation: battle.operationId,
+    mapSize: MAP.size,
     explored: battle.explored.join(""),
     eastShore: !!battle.operation.eastShore,
     pressure: battle.pressure,
@@ -357,18 +358,28 @@ function unpackCheckpoint(text) {
     !b.sites.every((o) => o.type === "metal" || o.type === "oil")
   )
     invalid();
+  if (!raw.mapSize) {
+    for (const [type, x, y] of OUTER_DEPOSITS)
+      if (!b.sites.some(site => site.x === x && site.y === y)) b.addDeposit(type, x, y);
+  }
   b.explored.fill(0);
   if (raw.explored !== undefined) {
-    if (typeof raw.explored !== "string" || raw.explored.length !== b.explored.length ||
+    const bounds = raw.mapSize === undefined ? ORIGINAL_MAP : MAP;
+    if ((raw.mapSize !== undefined && raw.mapSize !== MAP.size) ||
+        typeof raw.explored !== "string" || raw.explored.length !== bounds.size ** 2 ||
         /[^01]/.test(raw.explored)) invalid();
-    b.explored.set(Array.from(raw.explored, Number));
+    for (let row = 0; row < bounds.size; row++) {
+      const start = row * bounds.size;
+      const offset = (row + bounds.top - MAP.top) * MAP.size + bounds.left - MAP.left;
+      b.explored.set(Array.from(raw.explored.slice(start, start + bounds.size), Number), offset);
+    }
   }
   b.updateSight();
   b.nav = new Navigation(b, terrain.things);
   if (!Number.isSafeInteger(raw.navVersion) || raw.navVersion < 1) invalid();
   b.nav.version = raw.navVersion;
   // Earlier checkpoints used a smaller navigation mesh. Replan in-flight paths.
-  if (raw.berths || Object.hasOwn(raw.state, "nextRaid"))
+  if (!raw.mapSize || raw.berths || Object.hasOwn(raw.state, "nextRaid"))
     for (const u of b.units) delete u.pathKey;
   const camera = raw.view?.camera;
   const selection = resolve(raw.view?.selection || []);

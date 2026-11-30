@@ -1,5 +1,7 @@
 "use strict";
-const MAP = { left: -40, right: 40, top: -56, bottom: 24, size: 80 };
+const ORIGINAL_MAP = { left: -40, right: 40, top: -56, bottom: 24, size: 80 };
+const MAP = { left: -56, right: 56, top: -72, bottom: 40, size: 112 };
+const OUTER_DEPOSITS = [["metal", -49, -17], ["oil", -18, -63]];
 function mapPoint(x, y) {
   return {
     x: bound(x, MAP.left + 0.5, MAP.right - 0.5),
@@ -19,7 +21,7 @@ function radarProjection(w, h) {
 }
 const ROADS = [
   [
-    [MAP.left, 2.7],
+    [ORIGINAL_MAP.left, 2.7],
     [-5, 2.7],
     [-3, 3.25],
     [0.7, 3.25],
@@ -38,13 +40,13 @@ const ROADS = [
     [4.95, 1.49],
     [7.3, 1.49],
     [8.5, 2.65],
-    [MAP.right, 2.65],
+    [ORIGINAL_MAP.right, 2.65],
   ],
   [
     [-1, 3.25],
     [-1, 13],
     [-2.6, 15.2],
-    [-2.6, MAP.bottom],
+    [-2.6, ORIGINAL_MAP.bottom],
   ],
 ];
 function segmentDistance(x, y, a, b) {
@@ -88,7 +90,7 @@ const OPERATIONS = {
     oil: { x: -5.6, y: 6.1 },
     roads: [
       [
-        [MAP.left, 2.7],
+        [ORIGINAL_MAP.left, 2.7],
         [-5, 2.7],
         [-3, 3.25],
         [0.7, 3.25],
@@ -134,6 +136,15 @@ Object.assign(OPERATIONS, {
     "A deep inlet divides the front. Take the long shore road to secure the western oil field.", [152, 164, 128], -14,
     [[-10, -14], [-19, -21], [-20, -28], [-7, -34]], [["metal", -16, -17], ["oil", -23, -27]]),
 });
+// Extend the old road network into a western supply route and two outer flanks.
+for (const op of Object.values(OPERATIONS)) {
+  op.outerRoads = [
+    [[ORIGINAL_MAP.left, 2.7], [-47, 2.7], [-48, -19], [-46, -39], [-27, -54], [-16, -63]],
+    [[-2.6, ORIGINAL_MAP.bottom], [-2.6, 31], [-14, MAP.bottom]],
+  ];
+  if (!op.coastal) op.outerRoads.push([[ORIGINAL_MAP.right, 2.65], [MAP.right, 2.65]]);
+  op.roads = [...op.roads, ...op.outerRoads];
+}
 function waterBanks(y, operation) {
   // Blend into the original waterways around both bases and the inland bridge.
   const bend = operation.bend && y < -8 && y > -38

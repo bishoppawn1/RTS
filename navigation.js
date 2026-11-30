@@ -77,7 +77,7 @@ class Navigation {
         TYPES[s.type].tiles ||
         (base ? [3.4, 2.84] : [2.76, 2.06]);
       this.blockFootprint(this.cost, s, w, d);
-      if (s.type === "shipyard") {
+      if (TYPES[s.type].offshore) {
         this.blockFootprint(this.waterCost, s, w + 1, d + 1);
         this.blockFootprint(this.deepWaterCost, s, w + 5.8, d + 5.8);
       }

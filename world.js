@@ -22,6 +22,8 @@ function generateTerrain(b) {
   if (b.operation.coastal)
     for (const y of [-0.5, -42.8]) clearings.push({ x: shore(y) - 0.25, y });
 
+  // Give the expansion its own random stream to preserve the original obstacle layout.
+  const outerRandom = random(b.operation.seed + MAP.size);
   const r = random(b.operation.seed),
     things = [],
     tufts = [],
@@ -38,7 +40,9 @@ function generateTerrain(b) {
           Math.sin(j * 0.64 + i * 0.61)) /
         3;
       let base = [red + noise * 13, green + noise * 7, blue + noise * 2];
-      tiles.push([i, j, ...base.map(Math.round), r()]);
+      const original = i >= ORIGINAL_MAP.left - 6 && i <= ORIGINAL_MAP.right + 6 &&
+        j >= ORIGINAL_MAP.top - 6 && j <= ORIGINAL_MAP.bottom + 6;
+      tiles.push([i, j, ...base.map(Math.round), original ? r() : outerRandom()]);
     }
   for (let i = 0; i < 31000; i++) {
     let x = r() * (MAP.size + 10) + MAP.left - 5,
@@ -68,13 +72,14 @@ function generateTerrain(b) {
       const a = path[i - 1],
         e = path[i],
         len = Math.hypot(a[0] - e[0], a[1] - e[1]);
+      const sample = b.operation.outerRoads.includes(path) ? outerRandom : r;
       for (let n = 0; n < len * 42; n++) {
-        let t = r(),
-          d = r() - 0.5;
+        let t = sample(),
+          d = sample() - 0.5;
         marks.push([
           a[0] + (e[0] - a[0]) * t - ((e[1] - a[1]) / len) * d * 0.82,
           a[1] + (e[1] - a[1]) * t + ((e[0] - a[0]) / len) * d * 0.82,
-          r() * 0.08 + 0.02,
+          sample() * 0.08 + 0.02,
         ]);
       }
     }
@@ -117,8 +122,8 @@ function generateTerrain(b) {
         });
     }
   for (let i = 0; i < 105; i++) {
-    let cx = r() * MAP.size + MAP.left,
-      cy = r() * MAP.size + MAP.top;
+    let cx = r() * ORIGINAL_MAP.size + ORIGINAL_MAP.left,
+      cy = r() * ORIGINAL_MAP.size + ORIGINAL_MAP.top;
     for (let j = 0; j < 3 + r() * 4; j++) {
       let x = cx + (r() - 0.5) * 1.7,
         y = cy + (r() - 0.5) * 1.5;
@@ -154,7 +159,7 @@ function generateTerrain(b) {
         });
     }
   for (let i = 0; i < 60; i++) {
-    let y = r() * MAP.size + MAP.top,
+    let y = r() * ORIGINAL_MAP.size + ORIGINAL_MAP.top,
       banks = waterBanks(y, b.operation),
       x = b.operation.coastal
         ? banks[0] - 0.28 + r() * 0.5
@@ -165,6 +170,15 @@ function generateTerrain(b) {
     things.push({ type: "fence", x: -3.38 + i * 0.66, y: -0.35 });
   for (let i = 0; i < 4; i++)
     things.push({ type: "fence", x: -1.15 + i * 0.66, y: -6.62 });
+  for (const [cx, cy] of [[-51, -11], [-43, -29], [-14, -65], [7, -60],
+    [46, -42], [49, -5], [38, 31], [-21, 33]]) {
+    for (let i = 0; i < 48; i++) {
+      const x = cx + (outerRandom() - 0.5) * 8, y = cy + (outerRandom() - 0.5) * 6;
+      if (clearLand(x, y, b, clearings)) things.push({
+        type: "pine", x, y, h: 1.1 + outerRandom() * 1.5, k: i,
+      });
+    }
+  }
   return { things, ground, tufts, tiles, water, marks };
 }
 // Project moving tracers in screen space, including their height above the water or ground.
@@ -175,6 +189,8 @@ const gunMuzzles = {
   heavyTank: [1.33, 0.71],
   monitor: [1.61, 0.43],
   turret: [1, 0.67],
+  seaTurret: [1.2, 0.7],
+  airTurret: [0.6, 0.9],
   siegeGun: [1.26, 1.02],
   tankDestroyer: [1.27, 0.58],
   frigate: [1.45, 0.49],
@@ -416,7 +432,7 @@ class Field {
       if (visible(x, y, 5))
         p.line([x, y], [x + s, y], "rgba(119,108,84,.27)", 0.015);
     for (const o of this.sim.structures) {
-      if (o.type === "shipyard" || o.team === "enemy") continue;
+      if (TYPES[o.type].offshore || o.team === "enemy") continue;
       if (!visible(o.x, o.y)) continue;
       p.x = o.x;
       p.y = o.y;
@@ -728,7 +744,7 @@ class Field {
         [x + 1, y + 1],
         [x, y + 1],
       ].map((v) => p.screen(...v, 0.025));
-    const water = type === "shipyard";
+    const water = !!TYPES[type].offshore;
     // Ground, range and building occupancy change less often than the pointer or camera.
     const nav = this.sim.nav;
     const signature = [
@@ -896,7 +912,7 @@ class Field {
       if (
         o.angle === undefined &&
         !o.remaining &&
-        o.type !== "turret" &&
+        !TYPES[o.type].defense &&
         !(o.type === "oil" && o.built)
       )
         this.paintBuilding(p, o);
@@ -922,7 +938,7 @@ class Field {
       if (o.angle === undefined) this.labels.push(o);
     }
     if (footprint) {
-      if (TYPES[mode].groundDefense)
+      if (TYPES[mode].defense)
         this.rangeRing(p, { ...footprint, type: mode });
       p.x = footprint.x;
       p.y = footprint.y;
