@@ -77,8 +77,15 @@ const TYPES = {
     ],
   },
   pylon: {
-    name:"Construction pylon", role:"Extends construction reach to 32 tiles on land or water",
-    buildTime:12, cost:[125,0], hp:340, tiles:[1,1], buildRadius:32, amphibious:true,
+    name: "Construction pylon",
+    role: "Extends construction and reveals terrain on land or water",
+    buildTime: 12,
+    cost: [60, 0],
+    hp: 340,
+    tiles: [1, 1],
+    buildRadius: 18,
+    sight: 26,
+    amphibious: true,
   },
   carrier: {
     name: "Aircraft carrier",
@@ -591,6 +598,7 @@ const TYPES = {
   },
   metal: {
     name: "Metal mine",
+    extractionRate: 12,
     siteName: "Metal deposit",
     cost: [140, 0],
     hp: 500,
@@ -598,6 +606,7 @@ const TYPES = {
   },
   oil: {
     name: "Oil well",
+    extractionRate: 8,
     siteName: "Oil field",
     cost: [160, 0],
     hp: 460,
@@ -608,7 +617,9 @@ const TYPES = {
     cost: [85, 0],
     hp: 95,
     trainTime: 4,
-    speed: 1.25,
+    speed: 2.5,
+    loadSize: 60,
+    loadTime: 1,
     role: "Transports metal and oil",
   },
   infantry: {
@@ -969,6 +980,7 @@ function unitResearchFacility(stats) {
 const BASE = { x: -1.6, y: 1.2 };
 function sightRadius(type) {
   const stats = TYPES[type];
+  if (stats.sight) return stats.sight;
   return stats.altitude || type === "scoutCar" ? 15 : Math.max(11, (stats.range || 0) + 3);
 }
 function distance(a, b) {
@@ -1141,7 +1153,7 @@ function bound(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 class Battle {
-  constructor(operationId = "foothold", pressure = "standard", layout = 2) {
+  constructor(operationId = "foothold", pressure = "standard", layout = 3) {
     this.operationId = Object.hasOwn(OPERATIONS, operationId)
       ? operationId
       : "foothold";
@@ -1215,6 +1227,9 @@ class Battle {
         (site) => site.team === team && site.type === "metal" && site.built,
       );
     }
+    if (layout >= 3)
+      nearbyFields[this.operationId].forEach(([x, y], i) =>
+        this.addDeposit(i % 2 ? "oil" : "metal", x, y));
     this.visibleTiles = new Uint8Array(MAP.size ** 2);
     this.explored = new Uint8Array(MAP.size ** 2);
     this.updateSight();
@@ -2115,7 +2130,9 @@ class Battle {
           islandRegion(u, this.operation) !== islandRegion(site, this.operation)
         )
           continue;
-        const score = site.reserve - 30 * (waiting.get(site) || 0);
+        const tripSeconds = (distance(u, site) + distance(site, u.depot)) / TYPES.truck.speed;
+        const available = site.reserve - TYPES.truck.loadSize * (waiting.get(site) || 0);
+        const score = available / (TYPES.truck.loadTime + tripSeconds);
         if (score > best) {
           best = score;
           u.job = site;
@@ -2133,8 +2150,8 @@ class Battle {
       s.loader = u.id;
     }
     u.progress += dt;
-    if (u.progress >= 1.7) {
-      u.cargo = Math.min(35, Math.floor(s.reserve));
+    if (u.progress >= TYPES.truck.loadTime) {
+      u.cargo = Math.min(TYPES.truck.loadSize, Math.floor(s.reserve));
       u.cargoType = s.type;
       u.goal = s.rally || null;
       s.reserve -= u.cargo;
@@ -3603,7 +3620,7 @@ class Battle {
       if (s.built)
         s.reserve = Math.min(
           s.capacity,
-          s.reserve + dt * (s.type === "metal" ? 4.2 : 3.2),
+          s.reserve + dt * TYPES[s.type].extractionRate,
         );
     this.updateBuildings(dt);
     if (this.time >= this.nextDecision && this.enemy.hp > 0) {

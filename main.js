@@ -764,7 +764,7 @@ function action(type) {
         TYPES[type].name +
         " · " +
         dims.join(" × ") +
-        (TYPES[type].amphibious ? " · Land or water · 32-tile build radius" : TYPES[type].offshore
+        (TYPES[type].amphibious ? " · Land or water · " + TYPES[type].buildRadius + "-tile build radius" : TYPES[type].offshore
           ? " · Open water within build range"
           : " · Clear tiles within build range");
     } else {
@@ -941,7 +941,7 @@ function ui() {
       : "Right-click to issue an order";
   } else if (o?.remaining) detail = "Under construction";
   else if (o === sim.hq) detail = "Sets the default rally point";
-  else if (o?.type === "pylon") detail = "Extends build range to 32 tiles";
+  else if (o?.type === "pylon") detail = "Build reach " + TYPES.pylon.buildRadius + " tiles · Sight " + sightRadius(o.type) + " tiles";
   else if (o?.type === "refinery") detail = "Receives metal and oil shipments";
   else if (TYPES[o?.type]?.research)
     detail = o.project

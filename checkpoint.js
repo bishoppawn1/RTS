@@ -248,7 +248,7 @@ function unpackCheckpoint(text) {
     }
     if (restored.path?.length) restored.pathEnd = restored.path.at(-1);
   }
-  if (raw.layout !== undefined && ![1,2].includes(raw.layout)) invalid();
+  if (raw.layout !== undefined && ![1, 2, 3].includes(raw.layout)) invalid();
   const b = new Battle(raw.operation, raw.pressure, raw.layout ?? 1);
   if (b.operation.coastal && !raw.eastShore)
     b.operation = { ...b.operation, eastShore: false };

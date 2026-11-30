@@ -4,7 +4,7 @@ Iron Basin is a single-player, modern-setting real-time strategy game played on 
 
 ## Operations
 
-All seven operations cover 144 × 144 tiles. New matches put headquarters roughly 71–89 tiles apart. The six mainland operations include outer resource districts. Either side can claim a deposit by building its extractor. Older checkpoints retain their original terrain and base positions.
+All seven operations cover 144 × 144 tiles. New matches put headquarters roughly 71–89 tiles apart. Each fresh operation includes four additional metal deposits and four additional oil fields near the camps and along expansion routes. The six mainland operations also include outer resource districts. Either side can claim a deposit by building its extractor. Older checkpoints retain their original terrain and base positions.
 
 **Broken Isles** has two home islands and four neutral resource islands separated by open sea. Scout by air or sea. Place a refinery on the same island as the extractor so its free truck can collect there. Landing ships can ferry infantry, armor and supply trucks between beaches. [Play Broken Isles](https://bishoppawn1.github.io/RTS/?operation=brokenIsles)
 
@@ -18,7 +18,7 @@ Enemy reserves intercept armed threats near their supply trucks and facilities. 
 
 ## Construction and production
 
-Open **Build** from anywhere on the map. Place facilities on the highlighted grid. Every tile must be within 10 tiles of a completed friendly building or HQ, or within 32 tiles of a completed construction pylon. Buildings under construction begin extending that reach when they finish. Completed extractors and offshore shipyards can support further expansion. Each footprint snaps to whole tiles. Roads, water, occupied tiles, deposits, loading areas, and units constrain placement. Metal mines and oil wells go directly on their matching deposits.
+Open **Build** from anywhere on the map. Place facilities on the highlighted grid. Every tile must be within 10 tiles of a completed friendly building or HQ, or within 18 tiles of a completed construction pylon. Buildings under construction begin extending that reach when they finish. Completed extractors and offshore shipyards can support further expansion. Each footprint snaps to whole tiles. Roads, water, occupied tiles, deposits, loading areas, and units constrain placement. Metal mines and oil wells go directly on their matching deposits.
 
 Construction spends the cost and reserves the site immediately. Scaffolding and a percentage show progress. Extraction, the refinery’s free hauler, and unit production become available when construction finishes. Timers use game time and stop when paused.
 
@@ -27,7 +27,7 @@ Construction spends the cost and reserves the site immediately. Scaffolding and 
 | Refinery | 150 | 0 | 10 s | 3 × 2 tiles. Receives both resources. Each completed refinery supplies one hauler. |
 | Barracks | 110 | 0 | 8 s | 3 × 2 tiles. Trains infantry. |
 | Vehicle factory | 190 | 0 | 14 s | 4 × 3 tiles. Builds haulers, tanks, scout cars, flak carriers, and advanced chassis designs. |
-| Construction pylon | 125 | 0 | 12 s | 1 × 1 clear land or water tile. Extends construction reach to 32 tiles, including across shorelines. Losing a pylon removes its reach. |
+| Construction pylon | 60 | 0 | 12 s | 1 × 1 clear land or water tile. Extends construction reach to 18 tiles and reveals terrain within 26 tiles, including across shorelines. Losing a pylon removes its reach. |
 | Defense turret | 135 | 0 | 9 s | 1 × 1 tiles. Automatically guards against hostile ground units and buildings within 7.4 tiles. |
 | Air-defense turret | 145 | 0 | 10 s | 1 × 1 land tile. Engages aircraft within 9.5 tiles. |
 | Sea-defense battery | 210 | 35 | 14 s | 2 × 2 open-water tiles on coastal maps. Engages ships within 14 tiles. |
@@ -35,8 +35,8 @@ Construction spends the cost and reserves the site immediately. Scaffolding and 
 | Infantry school | 105 | 0 | 9 s | 2 × 2 tiles. Infantry training and protection. |
 | Avionics lab | 160 | 35 | 12 s | 3 × 2 tiles. Aircraft weapons and gunship designs. |
 | Naval bureau | 160 | 30 | 12 s | 3 × 2 land tiles on coastal operations. Ship designs and hull protection. |
-| Metal mine | 140 | 0 | 7 s | Metal deposit. Extracts 4.2 metal per second. |
-| Oil well | 160 | 0 | 8 s | Oil field. Extracts 3.2 oil per second. |
+| Metal mine | 140 | 0 | 7 s | Metal deposit. Extracts 12 metal per second. |
+| Oil well | 160 | 0 | 8 s | Oil field. Extracts 8 oil per second. |
 | Helipad | 200 | 25 | 12 s | 3 × 3 tiles. Produces helicopters, interceptors, and strike aircraft. |
 | Shipyard | 175 | 20 | 12 s | 4 × 3 clear tiles entirely in navigable bays, within friendly build range. Launches patrol boats, coastal monitors, torpedo boats, fleet tenders, and larger warships. |
 
@@ -160,9 +160,9 @@ Attacking trucks, extractors, refineries, or producers interrupts the enemy’s 
 
 ## Resource deliveries
 
-Each extractor holds up to 160 units. One truck loads at a time. A hauler takes up to 35 units after a 1.7-second loading interval and drives to its refinery. Resources enter the player’s stockpile on delivery.
+Each extractor holds up to 160 units. One truck loads at a time. A hauler takes up to 60 units after a one-second loading interval and drives to its refinery at 2.5 tiles per second. Resources enter the player’s stockpile on delivery.
 
-Select a completed refinery and open **Hauler routes (L)** to see reserves, each assigned truck’s current load, and its destination. Choose a specific operating extractor or return a truck to automatic collection. Haulers automatically choose an operating extractor, giving preference to stored resources and accounting for other haulers already waiting. To dedicate a truck to metal or oil, select it and right-click the mine or well, or use **Assign route**. A loaded truck delivers its existing cargo before starting a newly assigned route.
+Select a completed refinery and open **Hauler routes (L)** to see reserves, each assigned truck’s current load, and its destination. Choose a specific operating extractor or return a truck to automatic collection. Haulers automatically choose an operating extractor, weighing available reserves against estimated travel time and loads claimed by waiting trucks. To dedicate a truck to metal or oil, select it and right-click the mine or well, or use **Assign route**. A loaded truck delivers its existing cargo before starting a newly assigned route.
 
 ## Repairs
 

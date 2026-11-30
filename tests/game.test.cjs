@@ -121,7 +121,7 @@ test("independent timed production, resource assignments, exclusive loading, and
     b.tick(0.05);
     assert(well.reserve <= 160 && well.reserve >= 0);
     assert(trucks.filter((u) => u.job === well && u.progress > 0).length <= 1);
-    assert(trucks.every((u) => u.cargo <= 35));
+    assert(trucks.every((u) => u.cargo <= 60));
     loaded ||= trucks.some((u) => u.cargoType === "oil" && u.cargo);
     if (b.oil > oil) {
       const dock = b.exitPoint(refinery);
@@ -2571,7 +2571,7 @@ test("each new front connects both bases and its distinct forward deposits", () 
     assert.equal(b.operationId, id);
     const tank = b.units.find(u => u.type === "tank" && u.team === "ally");
     const deposits = b.sites.filter(s => s.contested);
-    assert.equal(deposits.length, id === "saltmarsh" ? 12 : 10);
+    assert.equal(deposits.length, id === "saltmarsh" ? 20 : 18);
     layouts.add(JSON.stringify(deposits.map(s => [s.x, s.y])));
     for (const objective of [...deposits, b.enemy]) {
       const island = id === "saltmarsh" && b.operation.islands.some(([x,y]) => objective.x === x && objective.y === y);
@@ -2828,7 +2828,7 @@ test("a searching scout discovers an outpost and redirects a raid using last-kno
 });
 
 test("112-tile saves retain exploration and gain all six frontier resources exactly once", () => {
-  const b = game("narrows");
+  const b = new Battle("narrows", "standard", 2);
   const raw = JSON.parse(packCheckpoint(b, {camera:{x:0,y:0,zoom:1},selection:[]}));
   raw.mapSize = 112;
   const cells = new Array(112 ** 2).fill("0");
@@ -2920,26 +2920,33 @@ test("Hold Position survives contact, traffic and a checkpoint until given a new
   assert(!saved.selection[0].holdingPosition);
 });
 
-test("an offshore pylon supplies a 32-tile radius only once completed", () => {
+test("a completed offshore pylon grants 18 tiles of build reach and 26 tiles of sight", () => {
   const b = game("brokenIsles");
   b.nextDecision = 1e8;
   b.metal = 3000;
   const relay = b.build({ x: 5.5, y: 0.5 }, "pylon");
   assert(relay);
+  assert.equal(b.metal, 2940);
   assert(!b.inBuildReach(24, -10, "ally", b.structures));
   b.updateBuildings(12);
   const sea = b.build({ x: 13.5, y: 1.5 }, "pylon");
   assert(sea);
   assert(!b.nav.waterCost[b.nav.cell(sea)]);
   b.updateBuildings(12);
-  const inside = { x: sea.x + 31.9, y: sea.y };
+  b.updateSight();
+  assert(b.inSight(sea.x + 26, sea.y));
+  assert(b.inSight(sea.x, sea.y + 26));
+  assert(!b.inSight(sea.x + 27, sea.y));
+  const inside = { x: sea.x + 17.9, y: sea.y };
   assert(b.inBuildReach(inside.x, inside.y, "ally", b.structures));
-  assert(!b.inBuildReach(sea.x + 32.1, sea.y, "ally", b.structures));
+  assert(!b.inBuildReach(sea.x + 18.1, sea.y, "ally", b.structures));
   assert(!b.inBuildReach(inside.x, inside.y, "enemy", b.structures));
   sea.hp = 0;
   b.removeDestroyedStructures();
   assert(!b.inBuildReach(inside.x, inside.y, "ally", b.structures));
   assert(b.nav.waterCost[b.nav.cell(sea)]);
+  b.updateSight();
+  assert(!b.inSight(sea.x + 26, sea.y));
 });
 
 test("Broken Isles ferries a truck to a separate resource island and delivers locally", () => {
@@ -3046,4 +3053,30 @@ test("raid sizes vary with the available force and successive departures survive
     counts.push(size);
   }
   assert(new Set(counts).size >= 2);
+});
+
+test("both starting economies deliver over 1300 metal in two minutes at the new pace", () => {
+  const b = game("foothold");
+  b.nextDecision = Infinity;
+  advance(b, 120);
+  for (const team of ["ally", "enemy"])
+    assert(b.stats[team].metalDelivered >= 1300, team);
+});
+
+test("fresh operations add four dry metal and oil pairs while saved layouts keep their sites", () => {
+  for (const id of ["foothold", "tidewater", "switchback", "longreach", "narrows", "saltmarsh", "brokenIsles"]) {
+    const b = game(id), old = new Battle(id, "standard", 2);
+    const additions = b.sites.slice(old.sites.length);
+    assert.equal(additions.length, 8);
+    for (const type of ["metal", "oil"])
+      assert.equal(additions.filter(s => s.contested && s.type === type).length, 4);
+    for (const s of additions) {
+      const dock = {x:s.x+1.55, y:s.y+0.55};
+      assert(b.nav.cost[b.nav.cell(s)] && b.nav.cost[b.nav.cell(dock)], id);
+    }
+    if (id === "brokenIsles") {
+      const saved = unpackCheckpoint(packCheckpoint(old, {camera:{x:0,y:0,zoom:1}, selection:[]}));
+      assert.equal(saved.battle.sites.length, old.sites.length);
+    }
+  }
 });

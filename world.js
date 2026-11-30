@@ -17,7 +17,10 @@ function clearLand(x, y, b, clearings) {
   );
 }
 function generateTerrain(b) {
-  const clearings = [...b.structures, { x: 2, y: 2 }];
+  const additions = b.layout >= 3 ? nearbyFields[b.operationId] : [];
+  // Carve new loading bays after generating the established seeded terrain.
+  const original = b.structures.filter(o => !additions.some(([x, y]) => o.x === x && o.y === y));
+  const clearings = [...original, { x: 2, y: 2 }];
   // Preserve the seeded scenery around the two coastal bases across checkpoints.
   if (b.operation.coastal)
     for (const y of [-0.5, -42.8]) clearings.push({ x: shore(y) - 0.25, y });
@@ -216,7 +219,9 @@ function generateTerrain(b) {
         o.h *= 0.38;
       }
   }
-  return { things, ground, tufts, tiles, water, marks };
+  const scenery = things.filter(o => !additions.some(([x, y]) =>
+    Math.hypot(o.x - x, o.y - y) < 2.6 || Math.hypot(o.x - x - 1.55, o.y - y - 0.55) < 1.5));
+  return { things: scenery, ground, tufts, tiles, water, marks };
 }
 // Project moving tracers in screen space, including their height above the water or ground.
 const gunMuzzles = {
