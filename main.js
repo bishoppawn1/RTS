@@ -71,6 +71,13 @@ function buildTypes() {
   return types;
 }
 const orders = {
+  strafe: {
+    name: "Strafe run",
+    key: "S",
+    icon: "focus",
+    hint: "One ground pass",
+    prompt: "Choose enemy ground troops or an area for a strafing pass",
+  },
   launchWing: {
     name: "Launch planes",
     key: "F",
@@ -165,6 +172,7 @@ function contextTypes() {
   if (!units.length) return [];
   return [
     "move",
+    ...(units.some((u) => TYPES[u.type].strafeDamage) ? ["strafe"] : []),
     ...(units.some((u) => u.type === "transport") ? ["pickup", "unload"] : []),
     ...(units.some((u) => TYPES[u.type].landingCraft)
       ? ["embark", "disembark"]
@@ -932,7 +940,14 @@ function ui() {
               : "Moving"
           : TYPES[o.type].role || "Standing by";
   if (selected.length === 1 && TYPES[o?.type]?.turnRate && !o.service) {
-    if (o.airTarget?.hp > 0)
+    if (o.strafe)
+      detail =
+        o.strafe.phase === "approach"
+          ? "Lining up ground pass"
+          : o.strafe.phase === "outbound"
+            ? "Leaving strafing pass"
+            : "Strafing ground targets";
+    else if (o.airTarget?.hp > 0)
       detail =
         o.passLeft > 0
           ? "Flying through attack pass"
@@ -1115,7 +1130,7 @@ function minimap() {
   }
   const focus =
     selected.length === 1 && selected[0].team === "ally" ? selected[0] : null;
-  const dest = focus?.rally || focus?.goal;
+  const dest = focus?.strafe?.aim || focus?.rally || focus?.goal;
   if (dest) {
     const [sx, sy] = p.screen(focus.x, focus.y),
       [x, y] = p.screen(dest.x, dest.y);
@@ -1183,6 +1198,7 @@ mini.onpointerdown = (e) => {
     "embark",
     "disembark",
     "launchWing",
+    "strafe",
   ].includes(mode);
   if (e.button === 2 || (e.button === 0 && hasMapOrder)) {
     e.preventDefault();
@@ -1293,6 +1309,26 @@ function order(ground, obj, kind = "context", append = false) {
   if (!units.length) {
     notify("Select a hauler or combat unit first");
     return;
+  }
+  const groundTarget =
+    obj?.team === "enemy" &&
+    TYPES[obj.type].trainTime &&
+    !TYPES[obj.type].altitude &&
+    !TYPES[obj.type].naval;
+  if (kind === "strafe" || (kind === "context" && groundTarget && !append)) {
+    const aim = groundTarget ? obj : ground;
+    const strafers = units.filter(
+      (u) =>
+        TYPES[u.type].strafeDamage &&
+        (kind === "strafe" || TYPES[u.type].airOnly),
+    );
+    if (strafers.length) {
+      for (const u of strafers) sim.startStrafe(u, aim);
+      point = { x: aim.x, y: aim.y, until: performance.now() + 700 };
+      notify("Strafing pass ordered");
+      units = units.filter((u) => !strafers.includes(u));
+    }
+    if (kind === "strafe" || !units.length) return strafers.length > 0;
   }
   if (kind === "launchWing") {
     const target = obj?.team === "enemy" ? obj : null;
@@ -1902,7 +1938,15 @@ function manual() {
       if (u.turnRate)
         description +=
           " Banks through firing passes. Select the fighter to see its forward firing cone.";
-      if (u.airOnly) description += " Engages aircraft only.";
+      if (u.strafeDamage)
+        description +=
+          " S orders a single ground pass with up to three bursts of " +
+          u.strafeDamage +
+          " damage. " +
+          (u.airOnly
+            ? "Automatic fire targets aircraft."
+            : "Focus fire makes repeated passes against surface targets.");
+      else if (u.airOnly) description += " Engages aircraft only.";
       if (u.flightDeck)
         description +=
           " Launch the interceptor and strike aircraft with F and click a destination. J recalls the wing and holds automatic launches. C toggles automatic fighter defense. Right-click the carrier with friendly fixed-wing planes to fill up to four slots.";

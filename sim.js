@@ -162,6 +162,7 @@ const TYPES = {
   },
   twinTail: {
     turnRate: 1.95,
+    strafeDamage: 16,
     fixedWing: true,
     name: "Twin-tail fighter",
     role: "Engages two aircraft per volley",
@@ -173,7 +174,7 @@ const TYPES = {
     antiAir: true,
     speed: 2.8,
     range: 7.4,
-    damage: 23,
+    damage: 30,
     reload: 1.8,
     dualTarget: true,
     requires: "flightCoordination",
@@ -265,8 +266,8 @@ const TYPES = {
     altitude: 1.75,
     speed: 2.25,
     range: 7.3,
-    damage: 12,
-    versusNaval: 43,
+    damage: 15,
+    versusNaval: 52,
     reload: 2.1,
   },
   cutter: {
@@ -413,8 +414,8 @@ const TYPES = {
     altitude: 1.45,
     speed: 1.58,
     range: 6.5,
-    damage: 18,
-    versusInfantry: 29,
+    damage: 23,
+    versusInfantry: 34,
     reload: 1.05,
     requires: "assaultAviation",
   },
@@ -504,6 +505,7 @@ const TYPES = {
   },
   interceptor: {
     turnRate: 2.25,
+    strafeDamage: 14,
     fixedWing: true,
     name: "Interceptor",
     role: "Fast air-to-air fighter",
@@ -515,10 +517,12 @@ const TYPES = {
     airOnly: true,
     speed: 3.1,
     range: 7.1,
-    damage: 28,
+    damage: 36,
     reload: 1.4,
   },
   strikeJet: {
+    turnRate: 1.85,
+    strafeDamage: 20,
     fixedWing: true,
     name: "Strike aircraft",
     role: "Air support against armor",
@@ -528,9 +532,9 @@ const TYPES = {
     altitude: 1.85,
     speed: 2.45,
     range: 6.4,
-    damage: 18,
-    versusTank: 48,
-    reload: 2.45,
+    damage: 24,
+    versusTank: 72,
+    reload: 1.35,
   },
   torpedoBoat: {
     name: "Torpedo boat",
@@ -566,7 +570,7 @@ const TYPES = {
     antiAir: true,
     speed: 2.25,
     range: 5.7,
-    damage: 16,
+    damage: 20,
     reload: 1.25,
     role: "Fast air support",
   },
@@ -990,6 +994,71 @@ function onFighterNose(u, target) {
     dx * Math.cos(u.angle) + dy * Math.sin(u.angle) >
     Math.hypot(dx, dy) * Math.cos(FIGHTER_FIRE_HALF_ANGLE)
   );
+}
+// Circular footprints in map tiles. The broad phase uses cells wider than
+// the largest pair of radii, so contacts only span neighboring cells.
+function movementLayer(type) {
+  const t = TYPES[type];
+  return t.altitude ? 2 : t.naval ? 1 : 0;
+}
+function unitRadius(type) {
+  const t = TYPES[type];
+  if (t.naval) return t.hullLength ? Math.min(1.2, t.hullLength * 0.24) : 0.65;
+  if (t.infantry) return 0.24;
+  if (type === "heavyTank") return 0.57;
+  return type === "truck" || t.altitude ? 0.42 : 0.48;
+}
+function displaceUnit(unit, dx, dy, nav) {
+  const grid = nav && !TYPES[unit.type].altitude && nav.gridFor(unit);
+  const next = {
+    x: bound(unit.x + dx, MAP.left, MAP.right),
+    y: bound(unit.y + dy, MAP.top, MAP.bottom),
+  };
+  if (!grid || grid[nav.cell(next)]) {
+    unit.x = next.x;
+    unit.y = next.y;
+  } else if (dx && grid[nav.cell({ x: next.x, y: unit.y })]) {
+    unit.x = next.x;
+  } else if (dy && grid[nav.cell({ x: unit.x, y: next.y })]) {
+    unit.y = next.y;
+  }
+}
+function separatePair(u, v, radius, nav) {
+  const gap = radius + unitRadius(v.type);
+  let dx = u.x - v.x,
+    dy = u.y - v.y;
+  const squared = dx * dx + dy * dy;
+  if (squared >= (gap - 0.002) ** 2) return false;
+  u.inTraffic = v.inTraffic = true;
+  const d = Math.sqrt(squared);
+  // Slip sideways in a flying pass so contact never cancels forward airspeed.
+  const jet = TYPES[u.type].turnRate ? u : TYPES[v.type].turnRate ? v : null;
+  if (jet) {
+    const nx = -Math.sin(jet.angle),
+      ny = Math.cos(jet.angle);
+    const lateral = dx * nx + dy * ny;
+    const along = dx * ny - dy * nx;
+    const width = Math.sqrt(Math.max(0, gap * gap - along * along));
+    const side =
+      lateral < -0.0001 ? -1 : lateral > 0.0001 ? 1 : u.id > v.id ? 1 : -1;
+    const offset = (side * (width - Math.abs(lateral))) / 2;
+    displaceUnit(u, nx * offset, ny * offset, nav);
+    displaceUnit(v, -nx * offset, -ny * offset, nav);
+    return true;
+  }
+  if (d > 0.0001) {
+    dx /= d;
+    dy /= d;
+  } else {
+    const angle = (u.id * 13 + v.id * 7) * 2.399963;
+    dx = Math.cos(angle);
+    dy = Math.sin(angle);
+  }
+  // Short corrections keep units on their own side of terrain boundaries.
+  const push = Math.min(0.2, (gap - d) / 2);
+  displaceUnit(u, dx * push, dy * push, nav);
+  displaceUnit(v, -dx * push, -dy * push, nav);
+  return true;
 }
 function cargoSpace(carrier, unit) {
   const hold = TYPES[carrier.type],
@@ -1448,13 +1517,17 @@ class Battle {
     if (type === "truck" && building.type === "refinery") unit.depot = building;
     return unit;
   }
-  rallySlot(unit, rally) {
+  rallySlot(
+    unit,
+    rally,
+    peers = this.units.filter(
+      (u) => u !== unit && u.sourceId === unit.sourceId && u.hp > 0,
+    ),
+  ) {
     const center = rally || unit;
     const spacing =
       TYPES[unit.type].hullLength || (TYPES[unit.type].infantry ? 0.65 : 1.22);
-    const peers = this.units.filter(
-      (u) => u !== unit && u.sourceId === unit.sourceId && u.hp > 0,
-    );
+
     const occupied = (point) =>
       peers.some((u) => {
         const clearance =
@@ -1631,8 +1704,8 @@ class Battle {
       point.y += 0.85 + Math.min(slot, 4) * 0.5;
       unit.serviceStatus = "Waiting for repair bay";
     }
-    const arrived = this.move(unit, point, dt, TYPES[unit.type].speed);
-    if (slot > 0 || !arrived || distance(unit, point) >= 0.35) return;
+    this.move(unit, point, dt, TYPES[unit.type].speed);
+    if (slot > 0 || distance(unit, point) >= 0.65) return;
     const stock = this.stock(unit.team);
     if (stock.metal < 1) {
       unit.serviceStatus = "Waiting for repair metal";
@@ -1661,7 +1734,22 @@ class Battle {
     }
     if (unit.hp >= unit.maxHp) {
       this.leaveService(unit);
-      if (unit.type !== "truck") unit.goal = station.rally || null;
+      if (unit.type !== "truck") {
+        const clearance = unitRadius(unit.type) * 2 + 0.8;
+        let exit = mapPoint(point.x + clearance, point.y);
+        if (this.nav && !TYPES[unit.type].altitude)
+          exit = this.nav.snap(exit, this.nav.gridFor(unit));
+        unit.goal = this.rallySlot(
+          unit,
+          station.rally || exit,
+          this.units.filter(
+            (v) =>
+              v !== unit &&
+              v.hp > 0 &&
+              movementLayer(v.type) === movementLayer(unit.type),
+          ),
+        );
+      }
       if (unit.team === "ally")
         this.notice(TYPES[unit.type].name + " repaired");
     }
@@ -1732,9 +1820,11 @@ class Battle {
     if (routed) {
       const cell = this.nav.cell(p);
       const key = cell + ":" + this.nav.version;
-      if (u.pathKey !== key) {
+      const detour = u.inTraffic && this.time >= (u.detourAt || 0);
+      if (u.pathKey !== key || detour) {
+        if (detour) u.detourAt = this.time + 1 + (u.id % 5) * 0.1;
         u.pathKey = key;
-        u.path = this.nav.route(u, p);
+        u.path = this.nav.route(u, p, detour);
         u.pathEnd = u.path.at(-1);
       }
       // A goal may move within its half-tile between route calculations.
@@ -1748,6 +1838,14 @@ class Battle {
         if (distance(u, u.pathEnd) < 0.045) return true;
         u.path.push(u.pathEnd);
       }
+      // Once pushed off a waypoint, rejoin the route ahead if that segment is clear.
+      if (
+        u.inTraffic &&
+        u.path.length > 1 &&
+        distance(u, u.path[0]) < 0.7 &&
+        this.nav.clearSegment(u, u.path[1], this.nav.gridFor(u))
+      )
+        u.path.shift();
       p = u.path[0];
     }
     const dx = p.x - u.x,
@@ -1786,10 +1884,8 @@ class Battle {
     if (!u.depot) return;
     if (u.cargo) {
       const dock = this.exitPoint(u.depot);
-      if (
-        this.move(u, dock, dt, TYPES.truck.speed) &&
-        distance(u, dock) < 0.35
-      ) {
+      this.move(u, dock, dt, TYPES.truck.speed);
+      if (distance(u, dock) < 0.32) {
         this.stock(u.team)[u.cargoType] += u.cargo;
         this.stats[u.team][u.cargoType + "Delivered"] += u.cargo;
         if (u.team === "ally" && u.cargoType === "oil")
@@ -1823,18 +1919,21 @@ class Battle {
     }
     const s = u.job;
     if (!s) return;
+    const dock = { x: s.x + 1.55, y: s.y + 0.55 };
+    if (
+      s.loader === null &&
+      distance(u, dock) < 1.5 &&
+      s.reserve >= 12 &&
+      (!this.nav || this.nav.clearSegment(u, dock, this.nav.cost))
+    )
+      s.loader = u.id;
     const waiting = s.loader !== null && s.loader !== u.id;
     const p = {
       x: s.x + 1.55 + (waiting ? 0.55 : 0),
       y: s.y + 0.55 + (waiting ? 0.45 * (1 + (u.id % 3)) : 0),
     };
-    if (
-      !this.move(u, p, dt, TYPES.truck.speed) ||
-      distance(u, p) >= 0.35 ||
-      waiting ||
-      s.reserve < 1
-    )
-      return;
+    this.move(u, p, dt, TYPES.truck.speed);
+    if (distance(u, p) >= 0.45 || waiting || s.reserve < 1) return;
     if (s.loader === null) {
       if (s.reserve < 12) return;
       s.loader = u.id;
@@ -1871,10 +1970,10 @@ class Battle {
     )
       return 0;
     const wing = defense
-      ? carrier.passengers.filter((p) => TYPES[p.type].turnRate)
+      ? carrier.passengers.filter((p) => TYPES[p.type].airOnly)
       : carrier.passengers;
     carrier.passengers = defense
-      ? carrier.passengers.filter((p) => !TYPES[p.type].turnRate)
+      ? carrier.passengers.filter((p) => !TYPES[p.type].airOnly)
       : [];
     for (const [i, plane] of wing.entries()) {
       const along = 0.55 + i * 0.42;
@@ -1943,7 +2042,7 @@ class Battle {
         }
       }
     }
-    if (alert && carrier.passengers.some((p) => TYPES[p.type].turnRate)) {
+    if (alert && carrier.passengers.some((p) => TYPES[p.type].airOnly)) {
       this.launchWing(carrier, airContact || carrier, airContact, true);
       if (carrier.team === "ally")
         this.notice(
@@ -2131,6 +2230,98 @@ class Battle {
             : "Landing obstructed · troops remain aboard",
       );
   }
+  startStrafe(unit, point) {
+    const stats = TYPES[unit.type];
+    if (
+      !stats.strafeDamage ||
+      !Number.isFinite(point?.x) ||
+      !Number.isFinite(point.y) ||
+      unit.hp <= 0 ||
+      unit.aboard ||
+      !this.units.includes(unit)
+    )
+      return false;
+    this.stopUnits([unit]);
+    unit.stopped = false;
+    const aim = mapPoint(point.x, point.y);
+    const heading =
+      distance(unit, aim) > 0.1
+        ? Math.atan2(aim.y - unit.y, aim.x - unit.x)
+        : unit.angle;
+    // A run starting directly overhead needs room to turn back toward the mark.
+    const entry = {
+      x: bound(aim.x - 6 * Math.cos(heading), MAP.left + 3, MAP.right - 3),
+      y: bound(aim.y - 6 * Math.sin(heading), MAP.top + 3, MAP.bottom - 3),
+    };
+    unit.strafe = {
+      aim,
+      entry,
+      phase: "approach",
+      rounds: 3,
+      burstWait: Math.min(unit.cool, 0.65),
+      remaining: distance(unit, aim) / stats.speed + 18,
+    };
+    return true;
+  }
+  flyStrafe(unit, enemies, dt) {
+    const run = unit.strafe,
+      stats = TYPES[unit.type];
+    run.remaining -= dt;
+    if (
+      run.phase === "approach" &&
+      (distance(unit, run.entry) < 1.8 ||
+        (onFighterNose(unit, run.aim) &&
+          distance(unit, run.aim) > 2 &&
+          distance(unit, run.aim) <= stats.range))
+    )
+      run.phase = "attack";
+    const point = run.phase === "approach" ? run.entry : run.aim;
+    const heading =
+      run.phase === "outbound"
+        ? unit.angle
+        : Math.atan2(point.y - unit.y, point.x - unit.x);
+    flyFighterHeading(unit, heading, dt);
+    if (run.phase === "attack") {
+      run.burstWait = Math.max(0, run.burstWait - dt);
+      if (run.rounds && !run.burstWait) {
+        let nearest = Infinity,
+          victim = null;
+        for (const target of enemies) {
+          const t = TYPES[target.type];
+          if (
+            target.hp <= 0 ||
+            target.aboard ||
+            !t.trainTime ||
+            t.naval ||
+            t.altitude ||
+            !onFighterNose(unit, target) ||
+            distance(unit, target) > stats.range
+          )
+            continue;
+          const d = distance(run.aim, target);
+          if (d <= 2.5 && d < nearest) {
+            nearest = d;
+            victim = target;
+          }
+        }
+        if (victim) {
+          this.hit(unit, victim, 1, unit, stats.strafeDamage);
+          unit.cool = stats.reload;
+          run.rounds--;
+          run.burstWait = 0.35;
+        }
+      }
+      if (distance(unit, run.aim) < 1.4 || !run.rounds) {
+        run.phase = "outbound";
+        run.remaining =
+          (Math.min(stats.range, distance(unit, run.aim)) + 2.7) / stats.speed;
+      }
+    }
+    if (run.remaining <= 0) {
+      delete unit.strafe;
+      unit.stopped = !unit.waypoints?.length;
+    }
+  }
   clearRoute(unit) {
     if (unit.mission) unit.mission = null;
     delete unit.beachPoint;
@@ -2140,6 +2331,7 @@ class Battle {
       delete unit.passLeft;
       delete unit.orbit;
       delete unit.carrierDefense;
+      delete unit.strafe;
     }
     unit.waypoints = [];
     unit.patrol = null;
@@ -2183,6 +2375,8 @@ class Battle {
         ),
       0,
     );
+    const ordered = new Set(units);
+    const neighbors = this.units.filter((u) => !ordered.has(u) && u.hp > 0);
     units.forEach((u, i) => {
       if (
         kind === "context" &&
@@ -2202,6 +2396,14 @@ class Battle {
       );
       if (this.nav && !TYPES[u.type].altitude)
         goal = this.nav.snap(goal, this.nav.gridFor(u));
+      if (!target && !append && kind !== "patrol" && !TYPES[u.type].turnRate) {
+        const peers = neighbors.filter(
+          (v) =>
+            v.team === u.team &&
+            movementLayer(v.type) === movementLayer(u.type),
+        );
+        goal = this.rallySlot(u, goal, peers);
+      }
       const leg = {
         goal,
         target:
@@ -2219,7 +2421,7 @@ class Battle {
       if (
         append &&
         kind !== "patrol" &&
-        (u.goal || u.waypoints?.length || u.order?.hp > 0) &&
+        (u.strafe || u.goal || u.waypoints?.length || u.order?.hp > 0) &&
         !u.service
       ) {
         u.patrol = null;
@@ -2239,7 +2441,7 @@ class Battle {
       (TYPES[unit.type].turnRate && unit.order?.hp <= 0)
     )
       unit.order = unit.goal = null;
-    if (unit.goal || unit.order?.hp > 0) return;
+    if (unit.strafe || unit.goal || unit.order?.hp > 0) return;
     if (unit.waypoints?.length) this.startLeg(unit, unit.waypoints.shift());
     else if (unit.patrol) {
       const route = unit.patrol;
@@ -2405,6 +2607,10 @@ class Battle {
     for (const b of lost) {
       for (const u of this.units) {
         if (u.order === b) u.order = null;
+        if (u.airTarget === b) {
+          delete u.airTarget;
+          delete u.passLeft;
+        }
         if (u.service === b) {
           this.leaveService(u);
           if (!this.requestRepair(u) && u.team === "ally")
@@ -2441,15 +2647,17 @@ class Battle {
       0,
     );
   }
-  hit(u, t, fraction = 1, origin = u) {
+  hit(
+    u,
+    t,
+    fraction = 1,
+    origin = u,
+    baseDamage = matchupDamage(TYPES[u.type], TYPES[t.type]),
+  ) {
     const stats = TYPES[u.type];
     t.hp -= Math.max(
       1,
-      Math.round(
-        (matchupDamage(stats, TYPES[t.type]) +
-          this.researchBonus(u, "attack")) *
-          fraction,
-      ) -
+      Math.round((baseDamage + this.researchBonus(u, "attack")) * fraction) -
         (TYPES[t.type].baseProtection || 0) -
         this.researchBonus(t, "protection"),
     );
@@ -2608,6 +2816,36 @@ class Battle {
       if (this.move(u, t || u.goal, dt, stats.speed) && !t) u.goal = null;
     }
   }
+  separateUnits() {
+    const cellSize = 2.5;
+    const stride = Math.ceil(MAP.size / cellSize) + 3;
+    const layerSize = stride * stride;
+    const bodies = this.units.filter((u) => u.hp > 0 && !u.aboard);
+    for (const u of bodies) delete u.inTraffic;
+    for (let pass = 0; pass < 3; pass++) {
+      const cells = new Map();
+      let contacts = 0;
+      for (const u of bodies) {
+        const layer = movementLayer(u.type);
+        const col = Math.floor((u.x - MAP.left) / cellSize) + 1;
+        const row = Math.floor((u.y - MAP.top) / cellSize) + 1;
+        const key = layer * layerSize + row * stride + col;
+        const radius = unitRadius(u.type);
+        for (let y = -1; y <= 1; y++) {
+          for (let x = -1; x <= 1; x++) {
+            const neighbors = cells.get(key + y * stride + x);
+            if (!neighbors) continue;
+            for (const v of neighbors) {
+              if (separatePair(u, v, radius, this.nav)) contacts++;
+            }
+          }
+        }
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(u);
+      }
+      if (!contacts) break;
+    }
+  }
   tick(dt) {
     if (this.end) return;
     this.time += dt;
@@ -2717,7 +2955,9 @@ class Battle {
         if (u.goal && this.move(u, u.goal, dt, stats.speed)) u.goal = null;
         continue;
       }
-      this.fight(u, targets, dt);
+      if (u.strafe)
+        this.flyStrafe(u, targets[u.team === "ally" ? "enemy" : "ally"], dt);
+      else this.fight(u, targets, dt);
     }
     this.units = this.units.filter((u) => {
       if (u.hp > 0) return true;
@@ -2736,6 +2976,7 @@ class Battle {
       if (u.job?.loader === u.id) u.job.loader = null;
       return false;
     });
+    this.separateUnits();
     this.removeDestroyedStructures();
     this.shots = this.shots.filter((b) => (b.life -= dt) > 0);
     if (this.enemy.hp <= 0) this.end = "Sector secured";

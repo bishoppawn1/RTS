@@ -120,8 +120,50 @@ class Navigation {
     const nearest = this.nearest(i, cost);
     return nearest === null ? point : this.position(nearest);
   }
-  route(u, goal) {
+  clearSegment(a, b, grid) {
+    const steps = Math.ceil(distance(a, b) * 6);
+    let previous = this.cell(a);
+    for (let i = 1; i <= steps; i++) {
+      const next = this.cell({
+        x: a.x + ((b.x - a.x) * i) / steps,
+        y: a.y + ((b.y - a.y) * i) / steps,
+      });
+      if (!grid[next]) return false;
+      const dx = (next % this.size) - (previous % this.size);
+      if (
+        dx &&
+        Math.abs(next - previous) > 1 &&
+        (!grid[previous + dx] || !grid[next - dx])
+      )
+        return false;
+      previous = next;
+    }
+    return true;
+  }
+  route(u, goal, traffic = false) {
     const cost = this.gridFor(u);
+    const congestion = traffic ? new Map() : null;
+    if (traffic) {
+      // Penalize occupied cells instead of closing a narrow bridge or loading bay.
+      for (const peer of this.sim.units) {
+        if (
+          peer === u ||
+          TYPES[peer.type].altitude ||
+          !!TYPES[peer.type].naval !== !!TYPES[u.type].naval ||
+          distance(u, peer) > 6
+        )
+          continue;
+        const clearance = unitRadius(u.type) + unitRadius(peer.type);
+        const radius = Math.ceil(clearance * 2);
+        const center = this.cell(peer);
+        for (let y = -radius; y <= radius; y++)
+          for (let x = -radius; x <= radius; x++) {
+            const k = center + y * this.size + x;
+            if (cost[k] && distance(this.position(k), peer) < clearance + 0.15)
+              congestion.set(k, (congestion.get(k) || 0) + 9);
+          }
+      }
+    }
     const from = this.nearest(this.cell(u), cost),
       raw = this.cell(goal),
       to = this.nearest(raw, cost);
@@ -162,7 +204,8 @@ class Navigation {
         const next = this.index(nx, ny);
         if (closed[next] || !cost[next]) continue;
         if (dx && dy && (!cost[at + dx] || !cost[at + dy * n])) continue;
-        let score = g[at] + (dx && dy ? 1.414 : 1) * cost[next];
+        const stepCost = cost[next] + (congestion?.get(next) || 0);
+        let score = g[at] + (dx && dy ? 1.414 : 1) * stepCost;
         if (score >= g[next]) continue;
         g[next] = score;
         prior[next] = at;

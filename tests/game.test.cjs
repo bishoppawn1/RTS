@@ -458,7 +458,7 @@ test("aircraft engage and are vulnerable only to weapons that can reach them", (
     ["infantry", 8],
     ["rocketeer", 32],
     ["gunner", 5],
-    ["helicopter", 16],
+    ["helicopter", 20],
   ]) {
     const b = new Battle();
     b.units = [];
@@ -466,7 +466,7 @@ test("aircraft engage and are vulnerable only to weapons that can reach them", (
     const air = b.spawn("helicopter", { x: 6, y: 9 }, "enemy");
     b.tick(0.05);
     assert.equal(air.maxHp - air.hp, damage, type);
-    assert.equal(ground.maxHp - ground.hp, 16);
+    assert.equal(ground.maxHp - ground.hp, 20);
     if (damage) assert(b.shots.some((shot) => shot.tz > 1));
   }
 });
@@ -521,6 +521,8 @@ test("a hauler must reach the loading bay, and a blocked route cannot complete r
   );
   assert(Math.hypot(truck.x - origin.x, truck.y - origin.y) < 0.05);
   b.nav.rebuild();
+  // Leave the two nearby destinations clear for this precision movement check.
+  b.units = [truck];
   const point = { x: 2, y: 3.4 };
   b.command([truck], point, null, "move");
   advance(b, 20);
@@ -1178,9 +1180,10 @@ test("field mechanics repair nearby friendly armor using real metal and obey mov
   advance(b, 2);
   assert.equal(tank.hp, tank.maxHp - 15);
   b.metal = 10;
+  const before = unit.x;
   b.command([unit], { x: 12, y: 5 }, null, "move");
   b.tick(0.05);
-  assert(unit.x > 6);
+  assert(unit.x > before);
   assert.equal(b.metal, 10);
 });
 
@@ -1192,14 +1195,14 @@ test("transports preserve a squad across a checkpoint, reject water, and land it
     carrier = b.spawn("transport", start);
   const troops = Array.from({ length: 7 }, (_, i) =>
     b.spawn(i % 2 ? "mechanic" : "infantry", {
-      x: start.x + i * 0.15,
-      y: start.y,
+      x: start.x + (i === 6 ? 1.9 : 0.65 * Math.cos((i * Math.PI) / 3)),
+      y: start.y + (i === 6 ? 0 : 0.65 * Math.sin((i * Math.PI) / 3)),
     }),
   );
   troops[0].hp = 38;
   b.saveGroup(0, [troops[0], troops[1]]);
   const hostile = b.spawn("medic", start, "enemy"),
-    tank = b.spawn("lightTank", start);
+    tank = b.spawn("lightTank", { x: start.x - 1.8, y: start.y });
   assert(b.airlift(carrier, start, "pickup"));
   advance(b, 0.15);
   assert.equal(carrier.passengers.length, 6);
@@ -1311,8 +1314,8 @@ test("new specialists acquire their counters and fleet tenders spend metal only 
   for (const [type, target, alternate, damage] of [
     ["scoutCar", "infantry", "tank", 13],
     ["flakCarrier", "helicopter", "tank", 30],
-    ["interceptor", "transport", "infantry", 28],
-    ["strikeJet", "heavyTank", "interceptor", 48],
+    ["interceptor", "transport", "infantry", 36],
+    ["strikeJet", "heavyTank", "interceptor", 72],
     ["torpedoBoat", "patrolBoat", "infantry", 44],
   ]) {
     const b = game();
@@ -1651,7 +1654,7 @@ test("legacy producers keep occupied footprints, queue progress and group refere
 test("infantry, air and naval tier tracks charge separately and stack on existing and future units", () => {
   for (const [facility, unit, attack, armor, base, bonus, absorb] of [
     ["infantrySchool", "skirmisher", "infantryWeapons", "bodyArmor", 6, 2, 1],
-    ["avionicsLab", "helicopter", "airWeapons", "airArmor", 16, 3, 2],
+    ["avionicsLab", "helicopter", "airWeapons", "airArmor", 20, 3, 2],
     ["navalBureau", "cutter", "navalWeapons", "hullPlating", 8, 4, 3],
   ]) {
     const b = game("tidewater");
@@ -1770,7 +1773,7 @@ test("the expanded roster uses its own producer, price, design and completion ti
 });
 test("special volleys respect domain, distance, allegiance, cooldown and distinct target limits", () => {
   for (const [type, victim, damage] of [
-    ["twinTail", "transport", 23],
+    ["twinTail", "transport", 30],
     ["missileCruiser", "tank", 26],
   ]) {
     const b = new Battle();
@@ -1952,7 +1955,11 @@ test("landing ship ferries mixed armor and infantry across Tidewater, with saved
     east = beach(25, 34);
   const ship = b.spawn("landingShip", { x: 15, y: -8 });
   const troops = ["tank", "heavyTank", "infantry", "gunner", "tank"].map(
-    (type, i) => b.spawn(type, { x: west.x - i * 0.1, y: west.y }),
+    (type, i) =>
+      b.spawn(type, {
+        x: west.x - [0.25, 0.4, 1.2, 1.2, 2][i],
+        y: west.y + [0, 1.05, 0, -0.7, 1.5][i],
+      }),
   );
   troops[0].hp -= 5;
   b.groups[0] = [troops[0], troops[2]];
@@ -2056,7 +2063,7 @@ test("fighter orders interrupt pursuit, hold in an orbit, and keep both twin-tai
     ahead = b.spawn("transport", { x: -9, y: -15 }, "enemy"),
     behind = b.spawn("transport", { x: -17, y: -15 }, "enemy");
   b.tick(0.05);
-  assert.equal(ahead.hp, ahead.maxHp - 23);
+  assert.equal(ahead.hp, ahead.maxHp - 30);
   assert.equal(behind.hp, behind.maxHp);
   b.command([u], { x: -25, y: -14 }, null, "move");
   assert(!u.airTarget && !u.passLeft);
@@ -2068,7 +2075,7 @@ test("fighter orders interrupt pursuit, hold in an orbit, and keep both twin-tai
     paths.add(Math.round(u.x) + "/" + Math.round(u.y));
   }
   assert(paths.size > 8 && Math.hypot(u.x - start.x, u.y - start.y) < 5);
-  assert.equal(ahead.hp, ahead.maxHp - 23);
+  assert.equal(ahead.hp, ahead.maxHp - 30);
   assert.equal(behind.hp, behind.maxHp);
   ahead.hp = behind.hp = 0;
   b.command([u], { x: 1, y: -20 }, null, "patrol");
@@ -2214,4 +2221,140 @@ test("old coastal checkpoints retire empty markers and preserve paid shipyards a
     ),
     "3,2",
   );
+});
+
+test("crowded independent move orders finish on separate tank footprints", () => {
+  const b = game();
+  b.nextDecision = 1e8;
+  b.units = [];
+  const start = b.nav.snap({ x: -18, y: -18 }),
+    end = b.nav.snap({ x: -12, y: -16 });
+  const tanks = Array.from({ length: 15 }, () => b.spawn("tank", start));
+  for (const u of tanks) b.command([u], end, null, "move");
+  advance(b, 40);
+  for (const [i, u] of tanks.entries()) {
+    assert(!u.goal && Math.hypot(u.x - end.x, u.y - end.y) < 5);
+    assert(b.nav.cost[b.nav.cell(u)]);
+    for (const v of tanks.slice(0, i))
+      assert(Math.hypot(u.x - v.x, u.y - v.y) > 0.94);
+  }
+});
+
+test("allied and enemy units separate by movement layer, including large hulls", () => {
+  for (const [type, minimum] of [
+    ["medic", 0.47],
+    ["heavyTank", 1.13],
+    ["transport", 0.83],
+    ["carrier", 2.39],
+  ]) {
+    const b = new Battle("tidewater");
+    b.units = [];
+    const at = { x: 18, y: -18 };
+    const squad = Array.from({ length: 14 }, (_, i) =>
+      b.spawn(type, at, i % 2 ? "ally" : "enemy"),
+    );
+    for (let i = 0; i < 70; i++) b.separateUnits();
+    for (const [i, u] of squad.entries())
+      for (const v of squad.slice(0, i))
+        assert(Math.hypot(u.x - v.x, u.y - v.y) > minimum, type);
+  }
+  const b = new Battle();
+  b.units = [];
+  const truck = b.spawn("truck", { x: 4, y: 8 }),
+    heli = b.spawn("transport", truck);
+  b.separateUnits();
+  assert.equal(heli.x, truck.x);
+  assert.equal(heli.y, truck.y);
+});
+
+test("six haulers keep a shared mine working with one loader and spaced approaches", () => {
+  const b = game();
+  b.nextDecision = 1e8;
+  const first = b.units.find((u) => u.team === "ally" && u.type === "truck");
+  const mine = b.sites.find(
+    (s) => s.team === "ally" && s.built && s.type === "metal",
+  );
+  const haulers = [
+    first,
+    ...Array.from({ length: 5 }, () => b.spawn("truck", first)),
+  ];
+  for (const u of haulers) b.assign(u, mine);
+  for (let i = 0; i < 2400; i++) {
+    b.tick(0.05);
+    assert(haulers.filter((u) => u.progress > 0).length <= 1);
+  }
+  assert(b.stats.ally.metalDelivered >= 210);
+  for (const [i, u] of haulers.entries())
+    for (const v of haulers.slice(0, i))
+      assert(Math.hypot(u.x - v.x, u.y - v.y) > 0.78);
+});
+
+test("strafing survives a checkpoint mid-burst, respects armor and only hits hostile ground troops", () => {
+  for (const [type, base] of [
+    ["interceptor", 14],
+    ["twinTail", 16],
+    ["strikeJet", 20],
+  ]) {
+    const b = new Battle();
+    b.nextDecision = 1e8;
+    b.units = [];
+    b.hq.designs = ["airWeapons"];
+    b.enemy.designs = ["vehiclePlating"];
+    const fighter = b.spawn(type, { x: -18, y: -20 });
+    const truck = b.spawn("truck", { x: -10, y: -20 }, "enemy");
+    b.stopUnits([truck]);
+    const escort = b.spawn("transport", { x: -10, y: -20 }, "enemy"),
+      friendly = b.spawn("medic", { x: -10, y: -21 });
+    fighter.angle = Math.PI;
+    assert(b.startStrafe(fighter, truck));
+    for (let i = 0; i < 400 && fighter.strafe?.rounds === 3; i++) b.tick(0.05);
+    assert.equal(fighter.strafe?.rounds, 2);
+    const packed = packCheckpoint(b, {
+      camera: { x: 0, y: 0, zoom: 1 },
+      selection: [fighter],
+    });
+    const {
+      battle,
+      selection: [plane],
+    } = unpackCheckpoint(packed);
+    for (let i = 0; i < 400 && plane.strafe; i++) battle.tick(0.05);
+    const byId = (id) => battle.units.find((u) => u.id === id);
+    assert(!plane.strafe && plane.x > truck.x + 1);
+    assert.equal(truck.maxHp - byId(truck.id).hp, 3 * (base + 3 - 2));
+    assert.equal(byId(escort.id).hp, escort.maxHp);
+    assert.equal(byId(friendly.id).hp, friendly.maxHp);
+    const afterPass = byId(truck.id).hp;
+    advance(battle, 4);
+    assert.equal(byId(truck.id).hp, afterPass);
+    battle.startStrafe(plane, truck);
+    battle.command([plane], { x: -20, y: -25 }, null, "move");
+    assert(!plane.strafe);
+  }
+});
+
+test("strike aircraft circle back on focused armor and land heavier forward hits", () => {
+  const b = new Battle();
+  b.nextDecision = 1e8;
+  b.units = [];
+  const plane = b.spawn("strikeJet", { x: -18, y: -20 });
+  const tank = b.spawn("tank", { x: -10, y: -20 }, "enemy");
+  b.command([plane], tank, tank);
+  let crossed = false,
+    reversed = false,
+    hits = 0;
+  for (let i = 0; i < 260 && tank.hp > 0; i++) {
+    const health = tank.hp,
+      x = plane.x,
+      y = plane.y;
+    b.tick(0.05);
+    assert(Math.hypot(plane.x - x, plane.y - y) > 0.1);
+    if (plane.x > tank.x + 1) crossed = true;
+    if (crossed && plane.x < x) reversed = true;
+    if (tank.hp < health) {
+      assert.equal(health - tank.hp, 72);
+      hits++;
+    }
+  }
+  assert(crossed && reversed && tank.hp <= 0);
+  assert.equal(hits, 4);
 });

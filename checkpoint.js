@@ -157,6 +157,27 @@ function unpackCheckpoint(text) {
       obj.maxHp <= 0
     )
       invalid();
+    if (obj.strafe) {
+      const r = obj.strafe;
+      if (
+        !TYPES[obj.type].strafeDamage ||
+        !["approach", "attack", "outbound"].includes(r.phase) ||
+        ![
+          r.aim?.x,
+          r.aim?.y,
+          r.entry?.x,
+          r.entry?.y,
+          r.remaining,
+          r.burstWait,
+        ].every(Number.isFinite) ||
+        r.remaining <= 0 ||
+        r.burstWait < 0 ||
+        !Number.isInteger(r.rounds) ||
+        r.rounds < 0 ||
+        r.rounds > 3
+      )
+        invalid();
+    }
     if (
       obj.queue &&
       (!Array.isArray(obj.queue) ||

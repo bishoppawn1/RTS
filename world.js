@@ -621,6 +621,12 @@ class Field {
     p.rot = heading;
   }
   drawRoute(p, unit) {
+    if (unit.team === "ally" && unit.strafe) {
+      const { x, y } = unit.strafe.aim;
+      p.line([x - 0.45, y, 0.04], [x + 0.45, y, 0.04], "#efd397", 0.07);
+      p.line([x, y - 0.45, 0.04], [x, y + 0.45, 0.04], "#efd397", 0.07);
+      return;
+    }
     if (
       unit.team !== "ally" ||
       !unit.goal ||
