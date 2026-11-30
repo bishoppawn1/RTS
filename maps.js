@@ -323,7 +323,20 @@ function islandRegion(point, op) {
   if (island !== -1) return island + 1;
   return point.x < waterBanks(point.y, op)[0] ? -1 : -2;
 }
+// Cross-sections describe the west and east shores at each latitude.
+function coastalSection(y, sections) {
+  let i = 1;
+  while (i < sections.length - 1 && y > sections[i][0]) i++;
+  const a = sections[i - 1], b = sections[i];
+  const t = Math.max(0, Math.min(1, (y - a[0]) / (b[0] - a[0])));
+  const blend = t * t * (3 - 2 * t);
+  return [a[1] + (b[1] - a[1]) * blend, a[2] + (b[2] - a[2]) * blend];
+}
 function waterBanks(y, operation) {
+  if (operation.coastline) {
+    const [west, east] = coastalSection(y, operation.coastline);
+    return [west + shore(y) - 3.6, operation.eastShore ? east + Math.sin(y * 0.24) * 0.65 : MAP.right + 10];
+  }
   if (operation.ocean || operation.lakes) return [MAP.left-10,MAP.right+10];
   // Blend into the original waterways around both bases and the inland bridge.
   const bend = operation.bend && y < -8 && y > -38
@@ -343,11 +356,12 @@ function waterBanks(y, operation) {
   return [center - width, center + width];
 }
 function riverSide(point, operation) {
-  if (operation.lakes) return 0;
+  if (operation.lakes || operation.mesas) return 0;
   const [west, east] = waterBanks(point.y, operation);
   return point.x < west ? -1 : point.x > east ? 1 : 0;
 }
 function inWater(x, y, operation, inset = 0) {
+  if (operation.mesas) return false;
   const [left, right] = waterBanks(y, operation);
   if (operation.lakes) return operation.lakes.some(shape=>insideOval(x,y,shape,-inset));
   return x >= left + inset && x <= right - inset &&
@@ -382,9 +396,8 @@ function waterOutline(operation, inset = 0) {
 }
 
 // Roads end at the beach. Keep intact roads unchanged for the scenery generator.
-for (const op of Object.values(OPERATIONS)) {
-  if (!op.lakes && !op.islands) continue;
-  op.roads = op.roads.flatMap(path => {
+function trimTerrainRoads(op) {
+  return op.roads.flatMap(path => {
     const stretches = [];
     let run = [], crossedWater = false;
     for (let i=1; i<path.length; i++) {
@@ -392,7 +405,7 @@ for (const op of Object.values(OPERATIONS)) {
       const count=Math.ceil(Math.hypot(bx-ax,by-ay)*2);
       for (let j=i===1 ? 0 : 1; j<=count; j++) {
         const x=ax+(bx-ax)*j/count, y=ay+(by-ay)*j/count;
-        if (inWater(x,y,op,-0.35)) {
+        if (inWater(x,y,op,-0.35) || onMesa(x, y, op)) {
           crossedWater=true;
           if (run.length>1) stretches.push(run);
           run=[];
@@ -405,4 +418,74 @@ for (const op of Object.values(OPERATIONS)) {
     if (run.length>1) stretches.push(run);
     return crossedWater ? stretches : [path];
   });
+}
+
+for (const op of Object.values(OPERATIONS)) {
+  if (op.lakes || op.islands) op.roads = trimTerrainRoads(op);
+}
+
+// Layouts 2 and 3 share their original shorelines. Keep them for existing saves.
+const EARLIER_FRONTS = { ...OPERATIONS };
+OPERATIONS.tidewater = {
+  ...EARLIER_FRONTS.tidewater,
+  brief: "Launch from the western beach. A narrow eastern cape shelters the bay from the open sea.",
+  ground: [182, 186, 148], overviewLand: "#626f51", overviewWater: "#5b969f", deepWater: "#558d9a",
+  coastline: [
+    [-98, 4, 94], [-70, 3.6, 84], [-46, 3.6, 67], [-27, 3.6, 56],
+    [-8, 3.6, 30], [5, 3.6, 39], [24, 2.5, 76], [66, 3.6, 95],
+  ],
+};
+OPERATIONS.narrows = {
+  ...EARLIER_FRONTS.narrows,
+  brief: "Hold the headlands between two sea basins. Both fleets must pass through one narrow throat.",
+  groves: [[-4, 9, 3], [-18, 0, 4], [-12, -19, 5], [12, -23, 3],
+    [6, -31, 4], [35, -19, 4], [-22, -47, 5], [-6, -58, 3]],
+  ground: [156, 167, 158], overviewLand: "#53645e", overviewWater: "#567f9c", deepWater: "#587e95",
+  coastline: [
+    [-98, 1, 44], [-75, 4, 50], [-54, -5, 59], [-38, 0, 47],
+    [-22, 21, 32], [-15, 18, 31], [0, 4, 49], [25, -2, 60], [66, -9, 52],
+  ],
+};
+OPERATIONS.saltmarsh = {
+  ...EARLIER_FRONTS.saltmarsh,
+  brief: "Ferry haulers to the marsh islands. Long tidal bars split the sound into parallel channels.",
+  ground: [147, 164, 112], overviewLand: "#677047", overviewWater: "#609083", deepWater: "#61877d",
+  reeds: true,
+  groves: [[-6, 8, 2], [-14, 3, 3], [-11, -14, 3], [-18, -30, 4],
+    [12, -23, 2], [36, -48, 3], [31, 16, 3], [15, 4, 2], [-16, -51, 4]],
+  coastline: [
+    [-98, 3, 71], [-76, 3.6, 63], [-53, -3, 58], [-28, -6, 64],
+    [-12, 3.8, 59], [3, 4, 60], [20, 2, 68], [45, -1, 57], [66, 1, 51],
+  ],
+  islands: [
+    [13,-24,7,8], [16,5,5,9], [20,-44,4,7],
+    [36,-50,6,26], [47,-10,8,13], [31,15,6,17], [14,38,6,9], [20,-77,5,7],
+  ],
+};
+OPERATIONS.switchback = {
+  ...EARLIER_FRONTS.switchback,
+  brief: "Move armor through the gaps in the red mesas. The western pass leads to metal and the inner pass to oil.",
+  ground: [189, 151, 111], overviewLand: "#876c50",
+  // Convex footprints form solid cliff walls with navigable gaps between them.
+  mesas: [
+    [[4,-8],[12,-16],[29,-25],[40,-23],[34,-15],[15,-5],[7,-4]],
+    [[-37,7],[-28,-4],[-16,-9],[-18,-3],[-29,9],[-38,12]],
+    [[-39,-23],[-34,-30],[-13,-41],[-8,-40],[-12,-34],[-32,-23]],
+    [[-4,-39],[8,-49],[32,-57],[41,-56],[33,-49],[7,-38],[-5,-35]],
+    [[-60,-29],[-48,-41],[-27,-55],[-22,-55],[-27,-49],[-52,-30]],
+    [[-57,-56],[-41,-65],[-25,-69],[-19,-68],[-29,-61],[-51,-53]],
+    [[10,14],[25,4],[45,-2],[53,0],[42,8],[21,17],[10,19]],
+  ],
+};
+for (const id of ["tidewater", "switchback", "narrows", "saltmarsh"]) {
+  const op = OPERATIONS[id];
+  op.roads = trimTerrainRoads(op);
+}
+function onMesa(x, y, operation) {
+  return !!operation.mesas?.some(polygon =>
+    polygon.every(([ax, ay], i) => {
+      const [bx, by] = polygon[(i + 1) % polygon.length];
+      return (bx - ax) * (y - ay) >= (by - ay) * (x - ax);
+    }),
+  );
 }

@@ -1146,14 +1146,15 @@ function paintMapTerrain(g, p, w, h, operation) {
       [MAP.right, MAP.bottom],
       [MAP.left, MAP.bottom],
     ],
-    "#47523f",
+    operation.overviewLand || "#47523f",
   );
   g.clip();
   for (let v = MAP.left; v <= MAP.right; v += 10)
     p.line([v, MAP.top], [v, MAP.bottom], "#59634f", 0.06);
   for (let v = MAP.top; v <= MAP.bottom; v += 10)
     p.line([MAP.left, v], [MAP.right, v], "#59634f", 0.06);
-  p.water(operation,0,operation.coastal ? "#5f8687" : "#738f83");
+  p.water(operation, 0, operation.overviewWater || (operation.coastal ? "#5f8687" : "#738f83"));
+  for (const mesa of operation.mesas || []) p.poly(mesa, "#ce9c6f");
   for (const road of operation.roads)
     for (let j = 1; j < road.length; j++)
       p.line(road[j - 1], road[j], "#9b977a", 0.35);
@@ -1884,7 +1885,7 @@ function operationMenu() {
     button.setAttribute("aria-label", "Deploy to " + op.name);
     const preview = button.querySelector("canvas");
     preview.width = 312;
-    preview.height = 124;
+    preview.height = 164;
     const context = preview.getContext("2d"),
       projection = radarProjection(preview.width, preview.height);
     paintMapTerrain(context, projection, preview.width, preview.height, op);

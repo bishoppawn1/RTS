@@ -34,6 +34,7 @@ class Navigation {
     for (let i = 0; i < cost.length; i++) {
       const { x, y } = this.position(i);
       const operation = this.sim.operation;
+      if (onMesa(x, y, operation)) continue;
       if (operation.coastal && inWater(x, y, operation, 0.65)) {
         this.waterCost[i] = 1;
         if (

@@ -5,7 +5,7 @@ A single-player isometric strategy game about keeping a supply line running whil
 - [Play Foothold](https://bishoppawn1.github.io/RTS/) to command ground forces and helicopters in the river basin.
 - [Play Broken Isles](https://bishoppawn1.github.io/RTS/?operation=brokenIsles) to ferry troops and establish island refineries with construction pylons.
 - [Play Tidewater](https://bishoppawn1.github.io/RTS/?operation=tidewater) to launch patrol boats and coastal monitors from a shipyard.
-- Follow the western hairpins in [Switchback](https://bishoppawn1.github.io/RTS/?operation=switchback) or take the eastern highway in [Long Reach](https://bishoppawn1.github.io/RTS/?operation=longreach).
-- Sail the central channel in [The Narrows](https://bishoppawn1.github.io/RTS/?operation=narrows) or fight around the inlet in [Saltmarsh](https://bishoppawn1.github.io/RTS/?operation=saltmarsh).
+- Drive through the red mesa passes in [Switchback](https://bishoppawn1.github.io/RTS/?operation=switchback) or take the eastern highway in [Long Reach](https://bishoppawn1.github.io/RTS/?operation=longreach).
+- Sail the central channel in [The Narrows](https://bishoppawn1.github.io/RTS/?operation=narrows) or ferry haulers through the tidal islands in [Saltmarsh](https://bishoppawn1.github.io/RTS/?operation=saltmarsh).
 
 Serve this directory with `python3 -m http.server 8000 --bind 127.0.0.1` and open `http://127.0.0.1:8000/` to play locally. Run `node --test tests/game.test.cjs` for the simulation checks. The [game specification](spec.md) describes controls, costs, production, and the enemy economy.

@@ -1153,13 +1153,14 @@ function bound(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 class Battle {
-  constructor(operationId = "foothold", pressure = "standard", layout = 3) {
+  constructor(operationId = "foothold", pressure = "standard", layout = 4) {
     this.operationId = Object.hasOwn(OPERATIONS, operationId)
       ? operationId
       : "foothold";
     this.layout = layout;
     this.operation =
       (layout === 1 && PREVIOUS_OPERATIONS[this.operationId]) ||
+      (layout < 4 && EARLIER_FRONTS[this.operationId]) ||
       OPERATIONS[this.operationId];
     const shift = this.operation.shift || { x: 0, y: 0 };
     this.id = 0;
@@ -1404,6 +1405,7 @@ class Battle {
     if (water) {
       if (!waterTile(col, row, this.operation)) return false;
     } else if (
+      onMesa(x, y, this.operation) ||
       inWater(x, y, this.operation, -0.38) ||
       this.operation.roads.some((path) =>
         path.slice(1).some((b, i) => segmentDistance(x, y, path[i], b) < 0.83),

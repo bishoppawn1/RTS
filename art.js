@@ -91,6 +91,7 @@ class Painter {
     );
   }
   water(operation, inset, color) {
+    if (operation.mesas) return;
     if (!operation.islands && !operation.lakes) {
       this.poly(waterOutline(operation, inset), color);
       return;

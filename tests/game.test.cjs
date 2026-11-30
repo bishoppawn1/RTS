@@ -6,18 +6,21 @@ const vm = require("node:vm");
 const sources = ["maps", "sim", "art", "world", "navigation", "checkpoint"].map(
   (name) => fs.readFileSync(path.join(__dirname, "..", name + ".js"), "utf8"),
 );
+const runtime = vm.createContext({});
+for (const source of sources) vm.runInContext(source, runtime);
 const {
   Battle,
   Navigation,
   generateTerrain,
   Painter,
   radarProjection,
+  inWater,
   Field,
   packCheckpoint,
   unpackCheckpoint,
-} = vm.runInNewContext(
-  sources.join("\n") +
-    ";({Battle, Navigation, generateTerrain, Painter, radarProjection, Field, packCheckpoint, unpackCheckpoint})",
+} = vm.runInContext(
+  "({Battle, Navigation, generateTerrain, Painter, radarProjection, inWater, Field, packCheckpoint, unpackCheckpoint})",
+  runtime,
 );
 function game(operation) {
   const b = new Battle(operation);
@@ -2624,8 +2627,8 @@ test("reserves intercept supply threats and raiders resume their advance after c
   assert(Math.hypot(raider.goal.x-b.hq.x, raider.goal.y-b.hq.y) < 2);
 });
 
-test("mixed columns use the actual riverbanks on Switchback", () => {
-  const b = new Battle("switchback");
+test("mixed columns use the river bridge in legacy Switchback matches", () => {
+  const b = new Battle("switchback", "standard", 3);
   const group = ["tank", "infantry"].map((type, i) =>
     b.spawn(type, {x: -2, y: -23 + i}),
   );
@@ -3078,5 +3081,38 @@ test("fresh operations add four dry metal and oil pairs while saved layouts keep
       const saved = unpackCheckpoint(packCheckpoint(old, {camera:{x:0,y:0,zoom:1}, selection:[]}));
       assert.equal(saved.battle.sites.length, old.sites.length);
     }
+  }
+});
+
+test("Switchback mesas block ground traffic and keep the resource passes open", () => {
+  const b = game("switchback");
+  const wall = { x: 20, y: -14 };
+  assert.equal(b.nav.terrainCost[b.nav.cell(wall)], 0);
+  assert(!inWater(wall.x, wall.y, b.operation));
+  const start = {type: "tank", x: 18, y: -24}, end = {x: 22, y: -4};
+  const route = b.nav.route(start, end);
+  assert(route.length >= 2);
+  assert(Math.hypot(route.at(-1).x - end.x, route.at(-1).y - end.y) < 1);
+  for (const site of b.sites) {
+    assert(b.nav.terrainCost[b.nav.cell(site)]);
+    assert(b.nav.terrainCost[b.nav.cell({x: site.x + 1.55, y: site.y + 0.55})]);
+  }
+});
+
+test("the bay, strait and tidal sound have distinct navigable shapes and saved coastlines", () => {
+  const tide = new Battle("tidewater").operation;
+  const strait = game("narrows"), marsh = game("saltmarsh");
+  assert(inWater(68, -70, tide) && !inWater(45, -8, tide));
+  assert(inWater(45, -54, strait.operation) && !inWater(45, -22, strait.operation));
+  const battleship = {type: "battleship", x: 30, y: -55}, dest = {x: 30, y: 1};
+  const route = strait.nav.route(battleship, dest);
+  assert(route.length && Math.hypot(route.at(-1).x - dest.x, route.at(-1).y - dest.y) < 1);
+  for (const x of [24, 47]) assert(inWater(x, -52, marsh.operation, 3.2));
+  assert(!inWater(36, -52, marsh.operation));
+  for (const id of ["switchback", "tidewater", "narrows", "saltmarsh"]) {
+    const old = new Battle(id, "standard", 3);
+    const saved = unpackCheckpoint(packCheckpoint(old, {camera:{x:0, y:0, zoom:1}, selection:[]})).battle;
+    assert.equal(saved.layout, 3);
+    assert(!saved.operation.mesas && !saved.operation.coastline);
   }
 });

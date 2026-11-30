@@ -1,6 +1,7 @@
 "use strict";
 function clearLand(x, y, b, clearings) {
   if (
+    onMesa(x, y, b.operation) ||
     inWater(x, y, b.operation, -0.38) ||
     [...BUILD_ZONES, ...FORWARD_ZONES, ...ENEMY_ZONES].some(
       ([left, top, right, bottom]) =>
@@ -90,7 +91,7 @@ function generateTerrain(b) {
         ]);
       }
     }
-  const groves = [
+  const groves = b.operation.groves || [
     [-26, -33, 4],
     [-8, -28, 3],
     [8, -35, 3],
@@ -171,7 +172,7 @@ function generateTerrain(b) {
       x = b.operation.coastal
         ? banks[0] - 0.28 + r() * 0.5
         : banks[r() < 0.5 ? 0 : 1] + (r() - 0.5) * 0.31;
-    if (!b.operation.ocean && !b.operation.lakes) things.push({ type: "rock", x, y, h: 0.11 + r() * 0.35, k: i });
+    if (!b.operation.ocean && !b.operation.lakes && !b.operation.mesas) things.push({ type: "rock", x, y, h: 0.11 + r() * 0.35, k: i });
   }
   for (let i = 0; i < 5; i++)
     things.push({ type: "fence", x: -3.38 + i * 0.66, y: -0.35 });
@@ -212,7 +213,7 @@ function generateTerrain(b) {
         });
     }
   }
-  if (b.operation.lakes) {
+  if (b.operation.lakes || b.operation.mesas) {
     for (const o of things)
       if (o.type === "pine") {
         o.type = "rock";
@@ -221,7 +222,17 @@ function generateTerrain(b) {
   }
   const scenery = things.filter(o => !additions.some(([x, y]) =>
     Math.hypot(o.x - x, o.y - y) < 2.6 || Math.hypot(o.x - x - 1.55, o.y - y - 0.55) < 1.5));
-  return { things: scenery, ground, tufts, tiles, water, marks };
+  const reeds = [];
+  if (b.operation.reeds) {
+    const sample = random(b.operation.seed + 51);
+    for (let i = 0; i < 18000; i++) {
+      const x = MAP.left + sample() * MAP.size, y = MAP.top + sample() * MAP.size;
+      if (!inWater(x, y, b.operation) || inWater(x, y, b.operation, 1)) continue;
+      reeds.push([x, y, 0.15 + sample() * 0.28]);
+    }
+  }
+  const ripples = b.operation.mesas ? [] : water.filter(([x, y]) => inWater(x, y, b.operation, 0.4));
+  return { things: scenery, ground, tufts, tiles, water: ripples, marks, reeds };
 }
 // Project moving tracers in screen space, including their height above the water or ground.
 const gunMuzzles = {
@@ -443,9 +454,14 @@ class Field {
     bank(coast ? -0.65 : -0.12, coast ? "#d5c9a5" : "#abc0a7");
     bank(0, coast ? "#92bdb3" : "#7a9f98");
     bank(coast ? 0.34 : 0.28, coast ? "#719e9f" : "#739994");
-    if (coast) bank(1.65, "#648d94");
+    if (coast) bank(1.65, this.sim.operation.deepWater || "#648d94");
     for (const [x, y, len] of this.map.water) {
       if (visible(x, y)) p.line([x, y], [x + len, y + 0.03], "#9cb8aa", 0.018);
+    }
+    for (const [x, y, h] of this.map.reeds) {
+      if (!visible(x, y, 12)) continue;
+      for (const lean of [-0.09, 0.03, 0.12])
+        p.line([x, y], [x + lean, y, h - Math.abs(lean)], "#768459", 0.035);
     }
     const pathStroke = (path, width, col) => {
       c.beginPath();
@@ -473,6 +489,35 @@ class Field {
     for (const [x, y, s] of this.map.marks)
       if (visible(x, y, 5))
         p.line([x, y], [x + s, y], "rgba(119,108,84,.27)", 0.015);
+    for (const outline of this.sim.operation.mesas || []) {
+      // Terraced faces have the same footprint as the impassable ground.
+      const cx = outline.reduce((sum, [x]) => sum + x, 0) / outline.length;
+      const cy = outline.reduce((sum, [, y]) => sum + y, 0) / outline.length;
+      const tier = (scale, height) => outline.map(([x, y]) =>
+        [cx + (x - cx) * scale, cy + (y - cy) * scale, height]);
+      const ledge = tier(0.94, 0.9), top = tier(0.86, 1.9);
+      for (const [base, rim, light, dark] of [
+        [outline, ledge, "#a76e4e", "#83563f"],
+        [ledge, top, "#c0875c", "#946448"],
+      ]) {
+        for (let i = 0; i < base.length; i++) {
+          const j = (i + 1) % base.length;
+          p.poly([base[i], base[j], rim[j], rim[i]], base[j][0] > base[i][0] ? light : dark);
+        }
+        p.poly(rim, "#ce9c6f");
+      }
+      const sample = random(Math.round((cx + MAP.size) * 1531));
+      for (let i = 0; i < top.length; i++) {
+        const a = top[i], b = top[(i + 1) % top.length];
+        p.poly([[cx, cy, 1.9], a, b], ["#c99468", "#ce9b70", "#cf9e72"][i % 3]);
+        for (let j = 0; j < 12; j++) {
+          const t = sample(), r = Math.sqrt(sample());
+          const x = cx + r * (a[0] + t * (b[0] - a[0]) - cx);
+          const y = cy + r * (a[1] + t * (b[1] - a[1]) - cy);
+          p.line([x, y, 1.91], [x + 0.08 + sample() * 0.22, y - 0.05, 1.91], "#b68863", 0.027);
+        }
+      }
+    }
     for (const o of this.sim.structures) {
       if (TYPES[o.type].offshore || (TYPES[o.type].amphibious && inWater(o.x,o.y,this.sim.operation)) || o.team === "enemy") continue;
       if (!visible(o.x, o.y)) continue;
@@ -504,7 +549,7 @@ class Field {
       p.x = 0;
       p.y = 0;
     }
-    if (!coast && !this.sim.operation.lakes) {
+    if (!coast && !this.sim.operation.lakes && !this.sim.operation.mesas) {
       p.x = BRIDGE.x;
       p.y = BRIDGE.y;
       const w = BRIDGE.halfWidth,
