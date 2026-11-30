@@ -152,7 +152,8 @@ const orders = {
     hint: "Engage on route",
   },
   patrol: { name: "Patrol", key: "T", icon: "patrol", hint: "Guard a route" },
-  halt: { name: "Stop", key: "X", icon: "halt", hint: "Hold position" },
+  halt: { name: "Stop", key: "X", icon: "halt", hint: "Clear orders" },
+  holdPosition: { name: "Hold Position", key: "Q", icon: "focus", hint: "Fire from here" },
   repair: {
     name: "Repair",
     key: "V",
@@ -194,6 +195,7 @@ function contextTypes() {
       : []),
     ...(units.some((u) => u.type === "truck") ? ["haul"] : []),
     ...(units.some((u) => !TYPES[u.type].infantry) ? ["repair"] : []),
+    ...(units.some(u => !TYPES[u.type].fixedWing) ? ["holdPosition"] : []),
     "halt",
   ];
 }
@@ -304,7 +306,8 @@ function drawCards(host, types) {
         "</div>";
       b.title =
         type === "halt"
-          ? "Stop (X) · Hold here and clear orders"
+          ? "Stop (X) · Clear current orders"
+          : type === "holdPosition" ? "Hold Position (Q) · Stay here and engage targets in range"
           : type === "repair"
             ? "Repair (V) · 1 metal per 8 HP at a compatible producer"
             : type === "refuel"
@@ -717,10 +720,17 @@ function action(type) {
     ui();
     return;
   }
+  if (type === "holdPosition") {
+    sim.holdPosition(selected);
+    cancelMode();
+    notify("Holding position");
+    ui();
+    return;
+  }
   if (type === "halt") {
     sim.stopUnits(selected);
     cancelMode();
-    notify("Holding position");
+    notify("Orders cleared");
     ui();
     return;
   }
@@ -924,7 +934,7 @@ function ui() {
       selected.map((b) => b.queue.length + "/5").join(" · ");
   else if (selected.length > 1) {
     const marching = selected.filter((u) => u.march && u.goal);
-    detail = marching.length
+    detail = selected.every(u => u.holdingPosition) ? "Holding position" : marching.length
       ? marching.some((u) => u.march.crossing)
         ? "Filing across bridge"
         : "Moving in formation"
@@ -960,7 +970,9 @@ function ui() {
   else if (o?.built === false)
     detail = "Build a " + TYPES[o.type].name.toLowerCase() + " here";
   else if (o?.patrol) detail = "Patrolling";
-  else if (o?.stopped) detail = "Holding position";
+  else if (o?.holdingPosition) detail = "Holding position";
+  else if (o?.retaliation) detail = "Returning fire";
+  else if (o?.stopped) detail = "Stopped";
   else if (o?.service)
     detail = o.serviceStatus + " · " + TYPES[o.service.type].name;
   else if (o?.type === "truck")
@@ -1003,7 +1015,7 @@ function ui() {
     detail = "Returning to carrier";
   if (selected.length === 1 && o?.passengers) {
     const stats = TYPES[o.type];
-    const activity = o.service
+    const activity = o.holdingPosition ? "Holding position · " : o.service
       ? o.serviceStatus + " · "
       : o.mission === "pickup"
         ? "En route to pickup · "
@@ -1041,7 +1053,7 @@ function ui() {
         (waiting.length ? " · " + waiting.length + " queued" : "") + " · " + detail;
     }
   }
-  if (o?.march && o.goal && selected.length === 1)
+  if (o?.march && o.goal && !o.retaliation && selected.length === 1)
     detail = o.march.crossing ? "Forming bridge column" : "Moving in formation";
   if (selected.length === 1 && o?.waypoints?.length)
     detail += " · " + o.waypoints.length + " queued";

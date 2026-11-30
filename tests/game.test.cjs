@@ -148,6 +148,7 @@ test("a Move order bypasses enemies while Attack Move engages and resumes", () =
     b.units = [];
     const tank = b.spawn("tank", { x: 0, y: 0 }),
       foe = b.spawn("infantry", { x: 2, y: 1 }, "enemy");
+    foe.cool = 100; // A move bypasses contacts that have not fired on the unit.
     const destination = { x: 8, y: 0 };
     b.command([tank], destination, null, kind);
     advance(b, 3);
@@ -561,6 +562,8 @@ test("shipyards require twelve clear water tiles within reach and deploy paid bo
     assert(boat && b.nav.waterCost[b.nav.cell(boat)]);
     assert.equal(account.metal, 695);
     assert.equal(account.oil, 135);
+    // Exercise routing without a previously deployed boat starting a fight.
+    for (const unit of b.units) unit.cool = 1e6;
     const at = { x: 13, y: -4 };
     b.command([boat], at, null, "move");
     for (let i = 0; i < 1100 && boat.goal; i++) {
@@ -585,6 +588,8 @@ test("shipyards require twelve clear water tiles within reach and deploy paid bo
 test("both coastal starting economies function and northern patrol boats reach firing distance of HQ", () => {
   const b = game("tidewater");
   b.hq.hp = b.hq.maxHp = 30000;
+  // Leave the sea lane undefended while checking northern deployment and supplies.
+  b.units.find(u => u.team === "ally" && u.type === "tank").cool = 1e6;
   const well = b.sites.find((s) => s.type === "oil" && s.team === "ally");
   assert(b.build(well, "oil"));
   let fired = false,
@@ -1582,6 +1587,7 @@ test("unfinished or destroyed turrets cannot fire; operational ground turrets ig
   assert.equal(turret.angle, undefined);
   b.tick(0.05);
   assert.equal(tank.hp, tank.maxHp - 32);
+  b.holdPosition([tank]);
   tank.x = turret.x + 8;
   advance(b, 3);
   assert.equal(tank.hp, tank.maxHp - 32);
@@ -2832,4 +2838,81 @@ test("112-tile saves retain exploration and gain all six frontier resources exac
   assert(migrated.inSight(-55, -71, migrated.explored));
   assert.equal(migrated.sites.length, b.sites.length);
   assert.equal(unpackCheckpoint(packCheckpoint(migrated, raw.view)).battle.sites.length, b.sites.length);
+});
+
+test("both sides pursue a firing contact through fog, then resume their previous route", () => {
+  for (const team of ["ally", "enemy"]) {
+    const b = game("tidewater");
+    b.nextDecision = 1e8;
+    b.units = [];
+    const other = team === "ally" ? "enemy" : "ally";
+    const boat = b.spawn("patrolBoat", {x:18, y:-22}, team);
+    const battery = {...b.make("seaTurret", {x:18, y:-8.5}, other), built:true, queue:[]};
+    b.facilities.push(battery);
+    b.nav.rebuild();
+    b.command([boat], {x:19, y:-32}, null, "move");
+    const original = {...boat.goal};
+    b.updateSight();
+    if (team === "ally") assert(!b.spotted(battery));
+    b.tick(0.05);
+    assert.equal(boat.retaliation, battery);
+    battery.cool = 999;
+    const saved = unpackCheckpoint(packCheckpoint(b, {
+      camera:{x:18, y:-22, zoom:1}, selection:[boat],
+    }));
+    const sim = saved.battle, unit = saved.selection[0], attacker = unit.retaliation;
+    assert(sim.facilities.includes(attacker));
+    advance(sim, 0.5);
+    assert(unit.y > -22 && unit.retaliation === attacker);
+    if (team === "ally") assert(!sim.spotted(attacker));
+    advance(sim, 6);
+    assert(attacker.hp < attacker.maxHp);
+    attacker.hp = 0;
+    advance(sim, 0.1);
+    assert(!unit.retaliation);
+    assert.deepEqual({...unit.goal}, original);
+  }
+});
+
+test("return fire preserves an existing fight and ignores attackers the weapon cannot hit", () => {
+  const b = new Battle();
+  b.units = [];
+  const guard = b.spawn("tank", {x:-23,y:4});
+  const first = b.spawn("tank", {x:-20,y:4}, "enemy");
+  const second = b.spawn("tank", {x:-21,y:3}, "enemy");
+  const air = b.spawn("helicopter", second, "enemy");
+  b.fight(guard, {ally:[guard],enemy:[first]}, 0.05);
+  b.hit(second, guard);
+  assert(!guard.retaliation);
+  first.hp = 0;
+  b.hit(air, guard);
+  assert(!guard.retaliation);
+  b.hit(second, guard);
+  assert.equal(guard.retaliation, second);
+  b.command([guard], {x:-30,y:8}, null, "move");
+  assert(!guard.retaliation);
+});
+
+test("Hold Position survives contact, traffic and a checkpoint until given a new order", () => {
+  const b = game();
+  b.nextDecision = 1e8;
+  const guard = b.units.find(u=>u.type==="tank" && u.team==="ally");
+  const at = {x:guard.x, y:guard.y};
+  b.command([guard], {x:-7,y:4}, null, "patrol");
+  b.holdPosition([guard]);
+  const other = b.spawn("siegeGun", {x:at.x+8,y:at.y}, "enemy");
+  b.hit(other, guard);
+  other.cool = 999;
+  b.spawn("infantry", at);
+  advance(b, 1);
+  assert.equal(guard.x, at.x);
+  assert.equal(guard.y, at.y);
+  assert(!guard.goal && !guard.patrol && !guard.retaliation);
+  other.x = at.x+4;
+  b.tick(0.05);
+  assert(other.hp < other.maxHp);
+  const saved = unpackCheckpoint(packCheckpoint(b, {camera:{...at,zoom:1},selection:[guard]}));
+  assert(saved.selection[0].holdingPosition);
+  saved.battle.command(saved.selection, {x:-7,y:4}, null, "move");
+  assert(!saved.selection[0].holdingPosition);
 });

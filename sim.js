@@ -1032,6 +1032,7 @@ function unitRadius(type) {
   return t.altitude ? 0.42 : 0.48;
 }
 function displaceUnit(unit, dx, dy, nav) {
+  if (unit.holdingPosition) return;
   const grid = nav && !TYPES[unit.type].altitude && nav.gridFor(unit);
   const next = {
     x: bound(unit.x + dx, MAP.left, MAP.right),
@@ -1096,6 +1097,10 @@ function occupiedSpace(carrier) {
 function canEngage(unit, target) {
   const weapon = TYPES[unit.type];
   return !target.aboard && weaponCanTarget(weapon, TYPES[target.type]);
+}
+function activeOpponent(unit, target) {
+  return target && target.hp > 0 && target.team !== unit.team && target.team !== "neutral" &&
+    !target.aboard && (target.built !== false || target.remaining > 0);
 }
 function weaponCanTarget(weapon, target) {
   if (weapon.defense === "ground") return !target.altitude && !target.naval;
@@ -2631,6 +2636,9 @@ class Battle {
     }
   }
   clearRoute(unit) {
+    delete unit.holdingPosition;
+    delete unit.retaliation;
+    delete unit.engagement;
     delete unit.march;
     delete unit.divert;
     delete unit.lookAheadAt;
@@ -2664,6 +2672,11 @@ class Battle {
       u.hold = u.type === "truck";
       u.stopped = true;
     }
+  }
+  holdPosition(units) {
+    const stationary = units.filter(u => u.angle !== undefined && !TYPES[u.type].fixedWing);
+    this.stopUnits(stationary);
+    for (const u of stationary) u.holdingPosition = true;
   }
   startLeg(unit, leg) {
     unit.goal = leg.goal;
@@ -2909,7 +2922,7 @@ class Battle {
     return !!site && (!funded || !!this.build(site, type, "enemy"));
   }
   scoutOutposts(troops, buildings) {
-    const scout = troops.find(u => u.type === "scoutCar" && !u.service);
+    const scout = troops.find(u => u.type === "scoutCar" && !u.service && !u.retaliation);
     if (scout && (!scout.scouting || !scout.goal || this.time >= scout.nextSearch)) {
       // Survey known resource locations, independent of who currently owns them.
       const sites = this.sites.filter(s => s.contested);
@@ -2956,7 +2969,7 @@ class Battle {
     const reinforcements = troops.filter(
       (u) =>
         u.type !== "truck" && u.type !== "scoutCar" &&
-        !u.raiding &&
+        !u.retaliation && !u.raiding &&
         !u.service &&
         !u.carrierDefense &&
         !u.returningToDeck,
@@ -3014,7 +3027,7 @@ class Battle {
     for (const u of troops) {
       const joining = launching.includes(u);
       if (joining) u.raiding = true;
-      if (!u.raiding || u.service || u.returningToDeck || u.carrierDefense) continue;
+      if (!u.raiding || u.retaliation || u.service || u.returningToDeck || u.carrierDefense) continue;
       const stats = TYPES[u.type];
       const objective = !stats.airOnly && outposts.find(p => {
         if (stats.altitude) return true;
@@ -3059,6 +3072,7 @@ class Battle {
     for (const u of troops) {
       if (
         !u.raiding ||
+        u.retaliation ||
         u.service ||
         TYPES[u.type].naval ||
         TYPES[u.type].airOnly
@@ -3219,6 +3233,18 @@ class Battle {
         (TYPES[t.type].baseProtection || 0) -
         this.researchBonus(t, "protection"),
     );
+    // Only the unit that took the hit gets the firing contact. Sight and radar
+    // stay unchanged, and unrelated units cannot acquire it through the fog.
+    if (t.hp > 0 && t.angle !== undefined && activeOpponent(t, u) && canEngage(t, u) &&
+        !t.aboard && !t.onPad && !t.service && !t.fuelPad && !t.returningToDeck &&
+        !t.carrierDefense && !t.strafe && !(TYPES[t.type].turnRate && t.stopped)) {
+      const busy = [t.order, t.retaliation, t.airTarget].some(other =>
+        other !== u && activeOpponent(t, other));
+      const engaged = t.engagement !== u && activeOpponent(t, t.engagement) &&
+        distance(t, t.engagement) <= TYPES[t.type].range + (t.movement === "attackMove" ? 1.6 : 0);
+      if (!busy && !engaged && (!t.holdingPosition || distance(t, u) <= TYPES[t.type].range))
+        t.retaliation = u;
+    }
     if (t.team === "ally" && (t.angle === undefined || t.type === "truck"))
       this.warn(
         TYPES[t.type].name + " under attack",
@@ -3319,7 +3345,9 @@ class Battle {
   fight(u, targets, dt) {
     const stats = TYPES[u.type],
       range = stats.range;
-    let t = u.order?.hp > 0 ? u.order : null;
+    if (u.retaliation && (!activeOpponent(u, u.retaliation) ||
+        (u.holdingPosition && distance(u, u.retaliation) > range))) delete u.retaliation;
+    let t = activeOpponent(u, u.order) ? u.order : u.retaliation;
     if (
       stats.turnRate &&
       !u.carrierDefense &&
@@ -3329,6 +3357,9 @@ class Battle {
       distance(u, u.airTarget) <= stats.range * 2.6
     )
       t = u.airTarget;
+    if (!t && activeOpponent(u, u.engagement) && !stats.turnRate &&
+        (!u.goal || u.movement === "attackMove") && distance(u, u.engagement) <= range)
+      t = u.engagement;
     if (
       !t &&
       !(stats.turnRate && (u.stopped || u.carrierDefense)) &&
@@ -3361,6 +3392,7 @@ class Battle {
         }
       }
     }
+    u.engagement = t || null;
     if (stats.turnRate) {
       this.flyFighter(u, t, targets, dt);
       return;
@@ -3370,8 +3402,11 @@ class Battle {
       if (stats.armor || stats.defense) u.aimAngle = heading;
       else u.angle = heading;
       this.fireVolley(u, t, targets);
-    } else if (!stats.defense && (t || u.goal)) {
-      if (this.move(u, t || u.goal, dt, stats.speed) && !t) u.goal = null;
+    } else if (!stats.defense && !u.holdingPosition && (t || u.goal)) {
+      if (this.move(u, t || u.goal, dt, stats.speed)) {
+        if (!t) u.goal = null;
+        else if (t === u.retaliation && distance(u, t) > range) delete u.retaliation;
+      }
     }
   }
   separateUnits() {
