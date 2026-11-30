@@ -29,11 +29,11 @@ Construction spends the cost and reserves the site immediately. Scaffolding and 
 | Armory | 185 | 30 | 12 s | 3 × 2 tiles. Ground vehicle weapons, plating and chassis. |
 | Infantry school | 105 | 0 | 9 s | 2 × 2 tiles. Infantry training and protection. |
 | Avionics lab | 160 | 35 | 12 s | 3 × 2 tiles. Aircraft weapons and gunship designs. |
-| Naval bureau | 160 | 30 | 12 s | 3 × 2 land tiles on Tidewater. Ship designs and hull protection. |
+| Naval bureau | 160 | 30 | 12 s | 3 × 2 land tiles on coastal operations. Ship designs and hull protection. |
 | Metal mine | 140 | 0 | 7 s | Metal deposit. Extracts 4.2 metal per second. |
 | Oil well | 160 | 0 | 8 s | Oil field. Extracts 3.2 oil per second. |
 | Helipad | 200 | 25 | 12 s | 3 × 3 tiles. Produces helicopters, interceptors, and strike aircraft. |
-| Shipyard | 175 | 20 | 12 s | 4 × 3 clear tiles entirely in Tidewater bay, within friendly build range. Launches patrol boats, coastal monitors, torpedo boats, fleet tenders, and larger warships. |
+| Shipyard | 175 | 20 | 12 s | 4 × 3 clear tiles entirely in navigable bays, within friendly build range. Launches patrol boats, coastal monitors, torpedo boats, fleet tenders, and larger warships. |
 
 The in-game field manual compares cost, production time, HP, reach, speed, and damage by producer. Select a factory or barracks to open its production panel. Shift-click matching buildings for a group, or use **Select factories** or **Select barracks** to select every completed producer of that type. Each click orders one unit at every selected building. Two Tank clicks with two factories queue four tanks for 720 metal and 220 oil. If any selected queue is full or the combined cost exceeds the stockpile, the entire order waits for a new click. Each barracks or factory processes one unit at a time and can hold five orders, including the active order. Separate buildings can produce concurrently. The Build menu shows pictures and remaining times for structures under construction. **Queue** shows each selected producer and its orders with model thumbnails. Canceling a waiting unit refunds its full metal and oil. Canceling an active unit refunds the fraction of each resource corresponding to remaining build time, rounded down. Other producers continue independently.
 
@@ -109,7 +109,7 @@ Each specialist facility runs one paid project at a time. Multiple facilities ca
 
 Each attack and armor upgrade track requires its own first tier before its second. Attack bonuses add to the damage against the chosen target. Armor then subtracts from that hit, down to a minimum of 1 damage. Structures receive neither bonus. The tank destroyer has 170 HP, reaches 8.2 tiles and deals 54 damage against armor or 14 against other surface targets before upgrades.
 
-The escort frigate is available at any completed Tidewater shipyard and provides air defense. The destroyer specializes against other ships. The battleship has 790 HP and can bombard buildings from 10.4 tiles away, but needs an escort against aircraft. All three use deeper water, deploy offshore, and spread out in formation.
+The escort frigate is available at any completed shipyard and provides air defense. The destroyer specializes against other ships. The battleship has 790 HP and can bombard buildings from 10.4 tiles away, but needs an escort against aircraft. All three use deeper water, deploy offshore, and spread out in formation.
 
 A finished ground turret automatically engages enemy infantry and vehicles. Each hit deals 22 damage, or 32 against armor. It reloads in 1.65 seconds. Aircraft, ships and buildings are outside its target set.
 
@@ -123,7 +123,7 @@ Rocketeers deal 42 damage per hit against tanks and 12 against other targets. Ma
 
 Scout helicopters have 145 HP, travel 2.25 tiles per second, and hit air or ground targets for 20 within 5.7 tiles. They fly over terrain and buildings. Armed infantry and other helicopters can engage them. Rocketeers deal 32 damage to aircraft. Helipads launch aircraft at the pad and accept rally points over water. The northern base adds a helipad after fielding its first mixed armor force.
 
-Patrol boats have 210 HP, move at 1.65 tiles per second, and deal 20 damage every 1.65 seconds within 7.2 tiles. They can engage shore units, buildings, aircraft, and other boats. Ships stay in navigable water. Inland move orders and shipyard rallies resolve to the closest navigable water cell. Destroying a shipyard frees its water tiles. Older checkpoints keep existing structures at their original sizes and locations, including shipyards and their production queues. On Tidewater the enemy also constructs a shipyard, pays for boats, and attacks along the coast.
+Patrol boats have 210 HP, move at 1.65 tiles per second, and deal 20 damage every 1.65 seconds within 7.2 tiles. They can engage shore units, buildings, aircraft, and other boats. Ships stay in navigable water. Inland move orders and shipyard rallies resolve to the closest navigable water cell. Destroying a shipyard frees its water tiles. Older checkpoints keep existing structures at their original sizes and locations, including shipyards and their production queues. On coastal operations the enemy also constructs a shipyard, pays for boats, and attacks along the coast.
 
 Coastal monitors have 325 HP, travel at 0.82 tiles per second, and reach 8.8 tiles. They hit structures for 70 and surface units for 30 every 3.4 seconds. They favor buildings within reach and need an escort against aircraft. The northern shipyard can build monitors later in its production cycle.
 

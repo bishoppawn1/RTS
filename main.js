@@ -1886,7 +1886,7 @@ function manual() {
   for (const type of ["factory", "barracks", "helipad", "shipyard"]) {
     producer.add(
       new Option(
-        TYPES[type].name + (type === "shipyard" ? " · Tidewater" : ""),
+        TYPES[type].name + (type === "shipyard" ? " · Coastal operations" : ""),
         type,
       ),
     );
