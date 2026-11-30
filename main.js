@@ -78,6 +78,12 @@ const orders = {
     hint: "Choose destination",
     prompt: "Select a destination or enemy for the flight",
   },
+  autoLaunch: {
+    name: "Auto-launch",
+    key: "C",
+    icon: "radar",
+    hint: "Fighter defense",
+  },
   recoverWing: {
     name: "Recover planes",
     key: "J",
@@ -164,7 +170,7 @@ function contextTypes() {
       ? ["embark", "disembark"]
       : []),
     ...(units.some((u) => TYPES[u.type].flightDeck)
-      ? ["launchWing", "recoverWing"]
+      ? ["launchWing", "recoverWing", "autoLaunch"]
       : []),
     ...(units.some((u) => u.type !== "truck" && !u.passengers)
       ? ["attackMove", "patrol"]
@@ -315,6 +321,7 @@ function drawCards(host, types) {
         " tiles/s" +
         (u.range ? " · " + u.range + " tiles reach" : "");
     }
+    if (type === "autoLaunch") b.title = "Toggle automatic fighter defense (C)";
     if (type === "dispatch")
       b.title = "Manage this refinery’s hauler routes (L)";
     if (TYPES[type]?.requires)
@@ -590,10 +597,29 @@ function action(type) {
     showRoutes($("routePanel").hidden);
     return;
   }
+  if (type === "autoLaunch") {
+    const decks = selected.filter(
+      (u) => TYPES[u.type].flightDeck && u.team === "ally",
+    );
+    const enabled = decks.some((u) => u.autoLaunch === false);
+    for (const deck of decks) deck.autoLaunch = enabled;
+    cancelMode();
+    notify(
+      enabled
+        ? "Automatic fighter defense enabled"
+        : "Automatic fighter defense on hold",
+    );
+    ui();
+    return;
+  }
   if (type === "recoverWing") {
-    const count = selected
-      .filter((u) => TYPES[u.type].flightDeck)
-      .reduce((n, u) => n + sim.recoverPlanes(u), 0);
+    let count = 0;
+    for (const deck of selected.filter(
+      (u) => TYPES[u.type].flightDeck && u.team === "ally",
+    )) {
+      deck.autoLaunch = false;
+      count += sim.recoverPlanes(deck);
+    }
     cancelMode();
     notify(count + " aircraft returning to deck");
     ui();
@@ -856,6 +882,16 @@ function ui() {
               ? "Attack moving"
               : "Moving"
           : TYPES[o.type].role || "Standing by";
+  if (selected.length === 1 && TYPES[o?.type]?.turnRate && !o.service) {
+    if (o.airTarget?.hp > 0)
+      detail =
+        o.passLeft > 0
+          ? "Flying through attack pass"
+          : "Pursuing " + TYPES[o.airTarget.type].name;
+    else if (o.carrierDefense) detail = "Flying carrier air cover";
+    else if (!o.goal)
+      detail = o.stopped ? "Circling · holding fire" : "Circling on station";
+  }
   if (selected.length === 1 && o?.returningToDeck)
     detail = "Returning to carrier";
   if (selected.length === 1 && o?.passengers) {
@@ -930,6 +966,16 @@ function ui() {
     b.classList.toggle("disabled", Boolean(reason));
     b.setAttribute("aria-disabled", String(Boolean(reason)));
     b.title = b.dataset.hint + (reason ? " · " + reason : "");
+    if (b.dataset.type === "autoLaunch") {
+      const decks = selected.filter((u) => TYPES[u.type].flightDeck);
+      const armed = decks.filter((u) => u.autoLaunch !== false).length;
+      b.querySelector(".cardcost").textContent =
+        armed === decks.length ? "Enabled" : armed ? "Mixed" : "On hold";
+      b.setAttribute(
+        "aria-pressed",
+        armed === decks.length ? "true" : armed ? "mixed" : "false",
+      );
+    }
     const required = TYPES[b.dataset.type]?.requires;
     if (required)
       b.querySelector(".cardcost small").textContent = sim.hasResearch(
@@ -1792,10 +1838,13 @@ function manual() {
       if (u.versusTank) description += " " + u.versusTank + " vs armor.";
       if (u.versusAir) description += " " + u.versusAir + " vs air.";
       if (u.versusNaval) description += " " + u.versusNaval + " vs vessels.";
+      if (u.turnRate)
+        description +=
+          " Banks through firing passes. Select the fighter to see its forward firing cone.";
       if (u.airOnly) description += " Engages aircraft only.";
       if (u.flightDeck)
         description +=
-          " Launch the interceptor and strike aircraft with F and click a destination. J recalls the wing. Right-click the carrier with friendly fixed-wing planes to fill up to four slots.";
+          " Launch the interceptor and strike aircraft with F and click a destination. J recalls the wing and holds automatic launches. C toggles automatic fighter defense. Right-click the carrier with friendly fixed-wing planes to fill up to four slots.";
       else if (u.landingCraft)
         description +=
           " G picks up friendly troops at a clear beach. U unloads them on a beach. The hold has eight spaces. Infantry use one and armored vehicles use three.";

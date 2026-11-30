@@ -160,6 +160,7 @@ const TYPES = {
     requires: "fieldTriage",
   },
   twinTail: {
+    turnRate: 1.95,
     fixedWing: true,
     name: "Twin-tail fighter",
     role: "Engages two aircraft per volley",
@@ -501,6 +502,7 @@ const TYPES = {
     pickupRange: 2.2,
   },
   interceptor: {
+    turnRate: 2.25,
     fixedWing: true,
     name: "Interceptor",
     role: "Fast air-to-air fighter",
@@ -958,6 +960,43 @@ function distance(a, b) {
 }
 function unitAltitude(unit) {
   return unit.deckAltitude ?? TYPES[unit.type]?.altitude ?? 0;
+}
+const FIGHTER_FIRE_HALF_ANGLE = Math.PI / 10;
+const CARRIER_ALERT_RANGE = 11;
+
+function flyFighterHeading(u, heading, dt) {
+  const stats = TYPES[u.type];
+  // Allow a full turning radius before the boundary, including during a fly-through.
+  const margin = 0.5 + (2 * stats.speed) / stats.turnRate;
+  let dx = Math.cos(heading),
+    dy = Math.sin(heading);
+  if (u.x < MAP.left + margin) dx = Math.max(dx, 0.75);
+  else if (u.x > MAP.right - margin) dx = Math.min(dx, -0.75);
+  if (u.y < MAP.top + margin) dy = Math.max(dy, 0.75);
+  else if (u.y > MAP.bottom - margin) dy = Math.min(dy, -0.75);
+  const error = Math.atan2(dy, dx) - u.angle;
+  const turn = bound(
+    Math.atan2(Math.sin(error), Math.cos(error)),
+    -stats.turnRate * dt,
+    stats.turnRate * dt,
+  );
+  u.angle += turn;
+  const bank = dt > 0 ? (turn / (stats.turnRate * dt)) * 0.68 : 0;
+  u.bank = (u.bank || 0) + (bank - (u.bank || 0)) * Math.min(1, dt * 6);
+  const step = stats.speed * dt;
+  Object.assign(
+    u,
+    mapPoint(u.x + Math.cos(u.angle) * step, u.y + Math.sin(u.angle) * step),
+  );
+}
+function onFighterNose(u, target) {
+  const dx = target.x - u.x,
+    dy = target.y - u.y;
+  // A 36-degree forward cone, centered on the rendered heading.
+  return (
+    dx * Math.cos(u.angle) + dy * Math.sin(u.angle) >
+    Math.hypot(dx, dy) * Math.cos(FIGHTER_FIRE_HALF_ANGLE)
+  );
 }
 function cargoSpace(carrier, unit) {
   const hold = TYPES[carrier.type],
@@ -1794,14 +1833,19 @@ class Battle {
       (u) => u.homeDeck === carrier.id && u.team === carrier.team && u.hp > 0,
     );
   }
-  launchWing(carrier, p, target = null) {
+  launchWing(carrier, p, target = null, defense = false) {
     if (
       !TYPES[carrier.type].flightDeck ||
       carrier.hp <= 0 ||
       !carrier.passengers.length
     )
       return 0;
-    const wing = carrier.passengers.splice(0);
+    const wing = defense
+      ? carrier.passengers.filter((p) => TYPES[p.type].turnRate)
+      : carrier.passengers;
+    carrier.passengers = defense
+      ? carrier.passengers.filter((p) => !TYPES[p.type].turnRate)
+      : [];
     for (const [i, plane] of wing.entries()) {
       const along = 0.55 + i * 0.42;
       Object.assign(plane, {
@@ -1823,6 +1867,7 @@ class Battle {
           canEngage(plane, target) ? "context" : "attackMove",
         );
     } else this.command(wing, p, null, "attackMove");
+    if (defense) for (const plane of wing) plane.carrierDefense = true;
     return wing.length;
   }
   recoverPlanes(carrier, planes = this.wingAtSea(carrier)) {
@@ -1851,6 +1896,51 @@ class Battle {
     }
     return count;
   }
+  updateCarrierDefense(carrier) {
+    let alert = false,
+      airContact = null,
+      nearest = Infinity;
+    if (carrier.autoLaunch !== false) {
+      for (const contact of this.units) {
+        if (contact.team === carrier.team || contact.hp <= 0 || contact.aboard)
+          continue;
+        const d = distance(carrier, contact);
+        if (d > CARRIER_ALERT_RANGE) continue;
+        alert = true;
+        if (TYPES[contact.type].altitude && d < nearest) {
+          airContact = contact;
+          nearest = d;
+        }
+      }
+    }
+    if (alert && carrier.passengers.some((p) => TYPES[p.type].turnRate)) {
+      this.launchWing(carrier, airContact || carrier, airContact, true);
+      if (carrier.team === "ally")
+        this.notice(
+          airContact
+            ? "Carrier fighters launched to intercept"
+            : "Carrier fighters launched for air cover",
+        );
+    }
+    for (const plane of this.wingAtSea(carrier)) {
+      if (!plane.carrierDefense) continue;
+      const target = plane.order;
+      if (
+        carrier.autoLaunch !== false &&
+        target?.hp > 0 &&
+        !target.aboard &&
+        distance(carrier, target) <= 15
+      )
+        continue;
+      if (airContact) {
+        this.command([plane], airContact, airContact);
+        plane.carrierDefense = true;
+      } else if (alert) {
+        plane.order = plane.goal = null;
+        plane.orbit = { x: carrier.x, y: carrier.y };
+      } else this.recoverPlanes(carrier, [plane]);
+    }
+  }
   updateDeckReturns(dt) {
     let docked = false;
     for (const plane of this.units) {
@@ -1867,6 +1957,7 @@ class Battle {
         TYPES[plane.type].altitude,
         0.55 + distance(carrier, plane) * 0.38,
       );
+      if (TYPES[plane.type].turnRate) plane.bank = 0;
       if (!this.move(plane, carrier, dt, TYPES[plane.type].speed)) continue;
       delete plane.returningToDeck;
       delete plane.deckAltitude;
@@ -2014,6 +2105,12 @@ class Battle {
     if (unit.mission) unit.mission = null;
     delete unit.beachPoint;
     delete unit.returningToDeck;
+    if (TYPES[unit.type].turnRate) {
+      delete unit.airTarget;
+      delete unit.passLeft;
+      delete unit.orbit;
+      delete unit.carrierDefense;
+    }
     unit.waypoints = [];
     unit.patrol = null;
     unit.goal = unit.order = null;
@@ -2107,7 +2204,11 @@ class Battle {
     });
   }
   advanceRoute(unit) {
-    if (unit.order?.aboard) unit.order = unit.goal = null;
+    if (
+      unit.order?.aboard ||
+      (TYPES[unit.type].turnRate && unit.order?.hp <= 0)
+    )
+      unit.order = unit.goal = null;
     if (unit.goal || unit.order?.hp > 0) return;
     if (unit.waypoints?.length) this.startLeg(unit, unit.waypoints.shift());
     else if (unit.patrol) {
@@ -2148,13 +2249,20 @@ class Battle {
     for (const unit of troops)
       if (
         !unit.raiding &&
+        !unit.carrierDefense &&
+        !unit.returningToDeck &&
         !unit.service &&
         unit.hp < unit.maxHp * 0.55 &&
         !TYPES[unit.type].infantry
       )
         this.requestRepair(unit);
     const reinforcements = troops.filter(
-      (u) => u.type !== "truck" && !u.raiding && !u.service,
+      (u) =>
+        u.type !== "truck" &&
+        !u.raiding &&
+        !u.service &&
+        !u.carrierDefense &&
+        !u.returningToDeck,
     );
     const intruders = this.units.filter(
       (u) =>
@@ -2242,6 +2350,7 @@ class Battle {
       "rocketeer",
       "infantry",
       "helicopter",
+      "interceptor",
     ];
     if (this.operation.coastal) {
       pattern.splice(2, 0, "patrolBoat");
@@ -2338,11 +2447,99 @@ class Battle {
       duration,
     });
   }
+  fireVolley(u, t, targets) {
+    const stats = TYPES[u.type],
+      range = stats.range;
+    if (u.cool) return;
+    u.cool = stats.reload;
+    this.hit(u, t);
+    if (stats.dualTarget || stats.splash) {
+      let second = null,
+        nearest = Infinity;
+      for (const foe of targets[u.team === "ally" ? "enemy" : "ally"]) {
+        if (foe === t || foe.hp <= 0 || !canEngage(u, foe)) continue;
+        if (stats.splash) {
+          if (distance(t, foe) <= stats.splash) this.hit(u, foe, 0.5, t);
+        } else {
+          const d = distance(u, foe);
+          if (
+            d <= range &&
+            d < nearest &&
+            (!stats.turnRate || onFighterNose(u, foe))
+          ) {
+            nearest = d;
+            second = foe;
+          }
+        }
+      }
+      if (second) this.hit(u, second);
+    }
+  }
+  flyFighter(u, target, targets, dt) {
+    const stats = TYPES[u.type];
+    let heading = u.angle;
+    if (target) {
+      if (u.airTarget !== target) u.passLeft = 0;
+      u.airTarget = target;
+      if (!u.passLeft) heading = Math.atan2(target.y - u.y, target.x - u.x);
+    } else {
+      delete u.airTarget;
+      delete u.passLeft;
+      const goal = u.goal && {
+        x: bound(u.goal.x, MAP.left + 3, MAP.right - 3),
+        y: bound(u.goal.y, MAP.top + 3, MAP.bottom - 3),
+      };
+      if (
+        goal &&
+        distance(u, goal) <=
+          Math.max(stats.speed / stats.turnRate + 0.25, stats.speed * dt)
+      ) {
+        u.orbit = goal;
+        u.goal = null;
+      }
+      if (u.goal) heading = Math.atan2(goal.y - u.y, goal.x - u.x);
+      else {
+        const radius = 2.15;
+        u.orbit ||= {
+          x: u.x - radius * Math.sin(u.angle),
+          y: u.y + radius * Math.cos(u.angle),
+        };
+        u.orbit.x = bound(u.orbit.x, MAP.left + 3, MAP.right - 3);
+        u.orbit.y = bound(u.orbit.y, MAP.top + 3, MAP.bottom - 3);
+        const radial = Math.atan2(u.y - u.orbit.y, u.x - u.orbit.x);
+        heading =
+          radial +
+          Math.PI / 2 +
+          Math.atan((distance(u, u.orbit) - radius) / radius);
+      }
+    }
+    flyFighterHeading(u, heading, dt);
+    if (!target) return;
+    const d = distance(u, target);
+    if (u.passLeft > 0) u.passLeft = Math.max(0, u.passLeft - stats.speed * dt);
+    if (!u.cool && d <= stats.range && onFighterNose(u, target)) {
+      this.fireVolley(u, target, targets);
+      if (!u.passLeft) u.passLeft = d + 2.8;
+    } else if (!u.passLeft && d < 1.1) u.passLeft = 3;
+  }
   fight(u, targets, dt) {
     const stats = TYPES[u.type],
       range = stats.range;
     let t = u.order?.hp > 0 ? u.order : null;
-    if (!t && (!u.goal || u.movement === "attackMove")) {
+    if (
+      stats.turnRate &&
+      !u.carrierDefense &&
+      !t &&
+      u.airTarget?.hp > 0 &&
+      !u.airTarget.aboard &&
+      distance(u, u.airTarget) <= stats.range * 2.6
+    )
+      t = u.airTarget;
+    if (
+      !t &&
+      !(stats.turnRate && (u.stopped || u.carrierDefense)) &&
+      (!u.goal || u.movement === "attackMove")
+    ) {
       const reach = range * range;
       const acquisition =
         (range + (u.goal && u.movement === "attackMove" ? 1.6 : 0)) ** 2;
@@ -2359,7 +2556,10 @@ class Battle {
           (stats.naval && d > reach && !TYPES[foe.type].naval)
         )
           continue;
-        const rank = priority + (d <= reach ? 4 : 0);
+        const rank =
+          priority +
+          (d <= reach ? 4 : 0) +
+          (stats.turnRate && onFighterNose(u, foe) ? 0.5 : 0);
         if (rank > bestRank || (rank === bestRank && d < nearest)) {
           bestRank = rank;
           nearest = d;
@@ -2367,31 +2567,15 @@ class Battle {
         }
       }
     }
+    if (stats.turnRate) {
+      this.flyFighter(u, t, targets, dt);
+      return;
+    }
     if (t && distance(u, t) <= range) {
       const heading = Math.atan2(t.y - u.y, t.x - u.x);
       if (stats.armor || stats.groundDefense) u.aimAngle = heading;
       else u.angle = heading;
-      if (!u.cool) {
-        u.cool = stats.reload;
-        this.hit(u, t);
-        if (stats.dualTarget || stats.splash) {
-          let second = null,
-            nearest = Infinity;
-          for (const foe of targets[u.team === "ally" ? "enemy" : "ally"]) {
-            if (foe === t || foe.hp <= 0 || !canEngage(u, foe)) continue;
-            if (stats.splash) {
-              if (distance(t, foe) <= stats.splash) this.hit(u, foe, 0.5, t);
-            } else {
-              const d = distance(u, foe);
-              if (d <= range && d < nearest) {
-                nearest = d;
-                second = foe;
-              }
-            }
-          }
-          if (second) this.hit(u, second);
-        }
-      }
+      this.fireVolley(u, t, targets);
     } else if (!stats.groundDefense && (t || u.goal)) {
       if (this.move(u, t || u.goal, dt, stats.speed) && !t) u.goal = null;
     }
@@ -2411,6 +2595,9 @@ class Battle {
       this.nextDecision = this.time + 3;
       this.enemyTurn();
     }
+    for (const ship of this.units)
+      if (ship.hp > 0 && TYPES[ship.type].flightDeck)
+        this.updateCarrierDefense(ship);
     this.updateDeckReturns(dt);
     for (const carrier of this.units)
       if (carrier.mission && !carrier.goal && carrier.hp > 0)
@@ -2511,6 +2698,7 @@ class Battle {
       if (TYPES[u.type].flightDeck)
         for (const plane of this.wingAtSea(u)) {
           delete plane.homeDeck;
+          delete plane.carrierDefense;
           delete plane.returningToDeck;
         }
       for (const passenger of u.passengers || []) {

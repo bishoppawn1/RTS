@@ -644,7 +644,11 @@ class Field {
     c.restore();
   }
   rangeRing(p, unit) {
-    const range = TYPES[unit.type].range || TYPES[unit.type].pickupRange;
+    const stats = TYPES[unit.type];
+    const range =
+      stats.range ||
+      stats.pickupRange ||
+      (stats.flightDeck && unit.autoLaunch !== false && CARRIER_ALERT_RANGE);
     if (!range) return;
     const c = p.c,
       [x, y] = p.screen(unit.x, unit.y);
@@ -667,6 +671,27 @@ class Field {
     c.lineWidth = 1.25;
     c.setLineDash([7, 5]);
     c.stroke();
+    if (stats.turnRate) {
+      const z = unitAltitude(unit) + 0.3;
+      const points = [p.screen(unit.x, unit.y, z)];
+      for (let i = 0; i <= 8; i++) {
+        const angle = unit.angle + FIGHTER_FIRE_HALF_ANGLE * (i / 4 - 1);
+        points.push(
+          p.screen(
+            unit.x + range * Math.cos(angle),
+            unit.y + range * Math.sin(angle),
+            z,
+          ),
+        );
+      }
+      c.setLineDash([]);
+      p.shape(
+        points,
+        unit.team === "ally" ? "#bcf3b417" : "#f4b19017",
+        unit.team === "ally" ? "#def5bb80" : "#ffbf9680",
+        1,
+      );
+    }
     c.restore();
   }
   buildGrid(p, type, cursor) {

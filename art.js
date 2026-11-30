@@ -50,6 +50,12 @@ class Painter {
   }
   point(x, y, z = 0) {
     const a = this.rot;
+    if (this.bank) {
+      const height = z - 0.3;
+      const side = y * this.bank.cos + height * this.bank.sin;
+      z = 0.3 + height * this.bank.cos - y * this.bank.sin;
+      y = side;
+    }
     return this.screen(
       this.x + x * Math.cos(a) - y * Math.sin(a),
       this.y + x * Math.sin(a) + y * Math.cos(a),
@@ -1263,7 +1269,10 @@ function model(p, type, opts = {}) {
     case "maritimePlane":
     case "twinTail":
     case "strikeJet":
+      if (opts.bank)
+        p.bank = { sin: Math.sin(opts.bank), cos: Math.cos(opts.bank) };
       aircraftModel(p, type, opts.team === "enemy");
+      p.bank = null;
       break;
     case "scoutCar":
     case "flakCarrier":

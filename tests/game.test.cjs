@@ -1996,3 +1996,129 @@ test("landing ship ferries mixed armor and infantry across Tidewater, with saved
   delete legacy.eastShore;
   assert(!unpackCheckpoint(JSON.stringify(legacy)).battle.landingGround(east));
 });
+
+test("fighters keep airspeed, bank, cross and make repeated nose-aligned firing passes", () => {
+  const b = new Battle();
+  b.nextDecision = 1e8;
+  const a = b.spawn("interceptor", { x: -14, y: -19 });
+  const e = b.spawn("twinTail", { x: -5, y: -19 }, "enemy");
+  a.angle = Math.PI;
+  e.angle = 0;
+  b.command([a], e, e);
+  b.command([e], a, a);
+  const volleys = new Map([
+      [a, 0],
+      [e, 0],
+    ]),
+    turns = new Set();
+  const hit = b.hit.bind(b);
+  b.hit = (u, t, ...args) => {
+    if (volleys.has(u)) {
+      const dx = t.x - u.x,
+        dy = t.y - u.y,
+        d = Math.hypot(dx, dy);
+      assert(d <= (u === a ? 7.1 : 7.4));
+      assert(
+        (dx * Math.cos(u.angle) + dy * Math.sin(u.angle)) / d >=
+          Math.cos(Math.PI / 10) - 1e-9,
+      );
+      volleys.set(u, volleys.get(u) + 1);
+    }
+    hit(u, t, ...args);
+  };
+  let crossed = false;
+  for (let i = 0; i < 260; i++) {
+    const old = [a, e].map((u) => [u.x, u.y, u.angle]);
+    b.tick(0.05);
+    for (const [j, u] of [a, e].entries()) {
+      assert(Math.hypot(u.x - old[j][0], u.y - old[j][1]) > 0.13);
+      assert(Math.abs(u.angle - old[j][2]) <= 0.113);
+      if (Math.abs(u.bank) > 0.35) turns.add(u);
+    }
+    if (i === 0) assert.equal(a.hp + e.hp, a.maxHp + e.maxHp);
+    if (a.x > e.x) crossed = true;
+  }
+  assert(crossed && turns.size === 2);
+  assert(volleys.get(a) >= 2 && volleys.get(e) >= 2);
+});
+
+test("fighter orders interrupt pursuit, hold in an orbit, and keep both twin-tail shots in front", () => {
+  const b = new Battle();
+  b.nextDecision = 1e8;
+  const u = b.spawn("twinTail", { x: -14, y: -15 }),
+    ahead = b.spawn("transport", { x: -9, y: -15 }, "enemy"),
+    behind = b.spawn("transport", { x: -17, y: -15 }, "enemy");
+  b.tick(0.05);
+  assert.equal(ahead.hp, ahead.maxHp - 23);
+  assert.equal(behind.hp, behind.maxHp);
+  b.command([u], { x: -25, y: -14 }, null, "move");
+  assert(!u.airTarget && !u.passLeft);
+  b.stopUnits([u]);
+  const start = { x: u.x, y: u.y };
+  const paths = new Set();
+  for (let i = 0; i < 180; i++) {
+    b.tick(0.05);
+    paths.add(Math.round(u.x) + "/" + Math.round(u.y));
+  }
+  assert(paths.size > 8 && Math.hypot(u.x - start.x, u.y - start.y) < 5);
+  assert.equal(ahead.hp, ahead.maxHp - 23);
+  assert.equal(behind.hp, behind.maxHp);
+  ahead.hp = behind.hp = 0;
+  b.command([u], { x: 1, y: -20 }, null, "patrol");
+  advance(b, 12);
+  assert(u.patrol?.returning);
+});
+
+test("carrier air cover scrambles fighters for surface contacts, intercepts aircraft and recovers when clear", () => {
+  const b = game("tidewater");
+  b.nextDecision = 1e8;
+  const deck = b.deploy(b.berths[0], "carrier");
+  Object.assign(deck, { x: 19, y: -19 });
+  const [fighter, strike] = deck.passengers;
+  const ship = b.spawn("landingShip", { x: 31, y: -19 }, "enemy");
+  b.tick(0.05);
+  assert(fighter.aboard);
+  ship.x = 29;
+  b.tick(0.05);
+  assert(fighter.carrierDefense && !fighter.aboard && strike.aboard);
+  assert(!fighter.order && fighter.orbit && deck.passengers.length === 1);
+  b.command([deck], { x: 16, y: -18 }, null, "move");
+  advance(b, 1);
+  assert(Math.abs(fighter.orbit.x - deck.x) < 0.1);
+  const air = b.spawn("transport", { x: deck.x + 9, y: deck.y }, "enemy");
+  b.tick(0.05);
+  assert.equal(fighter.order, air);
+  ship.hp = 0;
+  air.x = deck.x + 13;
+  b.tick(0.05);
+  assert.equal(fighter.order, air);
+  const restored = unpackCheckpoint(
+    packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [deck] }),
+  ).battle;
+  const savedDeck = restored.units.find((u) => u.id === deck.id),
+    savedFighter = restored.units.find((u) => u.id === fighter.id),
+    contact = restored.units.find((u) => u.id === air.id);
+  assert.equal(savedFighter.order, contact);
+  assert(savedFighter.carrierDefense);
+  contact.x = savedDeck.x + 17;
+  advance(restored, 10);
+  assert(
+    savedDeck.passengers.includes(savedFighter) && !savedFighter.carrierDefense,
+  );
+  assert.equal(restored.units.filter((u) => u.id === fighter.id).length, 0);
+  savedDeck.autoLaunch = false;
+  contact.x = savedDeck.x + 8;
+  restored.tick(0.05);
+  assert(savedFighter.aboard);
+  savedDeck.autoLaunch = true;
+  restored.tick(0.05);
+  assert(!savedFighter.aboard);
+  restored.command([savedFighter], { x: -4, y: 0 }, null, "move");
+  contact.hp = 0;
+  restored.tick(0.05);
+  assert(
+    !savedFighter.returningToDeck &&
+      !savedFighter.carrierDefense &&
+      savedFighter.goal,
+  );
+});
