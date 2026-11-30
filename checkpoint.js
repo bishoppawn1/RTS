@@ -31,6 +31,7 @@ function packCheckpoint(battle, view) {
   const payload = {
     version: CHECKPOINT_VERSION,
     operation: battle.operationId,
+    eastShore: !!battle.operation.eastShore,
     pressure: battle.pressure,
     state,
     units: battle.units,
@@ -69,6 +70,7 @@ function unpackCheckpoint(text) {
     !raw ||
     raw.version !== CHECKPOINT_VERSION ||
     !Object.hasOwn(OPERATIONS, raw.operation) ||
+    (raw.eastShore !== undefined && typeof raw.eastShore !== "boolean") ||
     !Object.hasOwn(PRESSURES, raw.pressure) ||
     !raw.state ||
     !Array.isArray(raw.records) ||
@@ -177,6 +179,8 @@ function unpackCheckpoint(text) {
     if (restored.path?.length) restored.pathEnd = restored.path.at(-1);
   }
   const b = new Battle(raw.operation, raw.pressure);
+  if (b.operation.coastal && !raw.eastShore)
+    b.operation = { ...b.operation, eastShore: false };
   const terrain = generateTerrain(b);
   for (const k of matchFields) {
     if (!Object.hasOwn(raw.state, k)) invalid();
@@ -216,6 +220,17 @@ function unpackCheckpoint(text) {
   const embarked = new Set();
   for (const carrier of b.units) {
     if (carrier.aboard) invalid();
+    if (carrier.homeDeck !== undefined || carrier.returningToDeck) {
+      const deck = byId.get(carrier.homeDeck);
+      if (
+        !TYPES[carrier.type].fixedWing ||
+        !deck ||
+        !TYPES[deck.type].flightDeck ||
+        deck.team !== carrier.team ||
+        !b.units.includes(deck)
+      )
+        invalid();
+    }
     if (!TYPES[carrier.type].seats && !carrier.passengers) continue;
     if (
       !TYPES[carrier.type].seats ||
@@ -228,7 +243,8 @@ function unpackCheckpoint(text) {
         !u ||
         !u.aboard ||
         byId.get(u.id) !== u ||
-        !TYPES[u.type].infantry ||
+        !cargoSpace(carrier, u) ||
+        (TYPES[carrier.type].flightDeck && u.homeDeck !== carrier.id) ||
         u.team !== carrier.team ||
         u.hp <= 0 ||
         embarked.has(u)
@@ -236,6 +252,13 @@ function unpackCheckpoint(text) {
         invalid();
       embarked.add(u);
     }
+    if (
+      occupiedSpace(carrier) > TYPES[carrier.type].seats ||
+      (TYPES[carrier.type].flightDeck &&
+        carrier.passengers.length + b.wingAtSea(carrier).length >
+          TYPES[carrier.type].seats)
+    )
+      invalid();
   }
   b.groups = resolve(raw.groups);
   if (

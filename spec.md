@@ -6,7 +6,7 @@ Iron Basin is a single-player, modern-setting real-time strategy game played on 
 
 Both operations cover 80 × 80 tiles. The two headquarters are approximately 45–47 tiles apart, with two forward construction clearings and unclaimed metal and oil in between. Either side can build an extractor on an unclaimed deposit. Destroying that extractor opens the deposit for either side again.
 
-**Foothold** is the inland opening map with a winding river and a road bridge. **Tidewater** is fought along an open bay with a fixed shipyard berth for each base. Each operation uses the same starting economy and HQ victory condition. Open the operation selector at the top left or from the pause menu. Deploying starts a fresh match. The Tidewater map can also be opened directly through [its Pages link](https://bishoppawn1.github.io/RTS/?operation=tidewater).
+**Foothold** is the inland opening map with a winding river and a road bridge. **Tidewater** is fought along a bay with a beach on each side and a fixed shipyard berth for each base. Each operation uses the same starting economy and HQ victory condition. Open the operation selector at the top left or from the pause menu. Deploying starts a fresh match. The Tidewater map can also be opened directly through [its Pages link](https://bishoppawn1.github.io/RTS/?operation=tidewater).
 
 ## Construction and production
 
@@ -54,6 +54,8 @@ The in-game field manual compares cost, production time, HP, reach, speed, and d
 | Coastal monitor | Shipyard | 230 | 85 | 14 s |
 | Escort frigate | Shipyard | 255 | 75 | 15 s |
 | Destroyer | Shipyard · Heavy hulls | 345 | 105 | 19 s |
+| Aircraft carrier | Shipyard · Carrier aviation | 640 | 225 | 32 s |
+| Landing ship | Shipyard · Amphibious lift | 200 | 55 | 13 s |
 | Battleship | Shipyard · Heavy hulls | 490 | 165 | 27 s |
 | Tank destroyer | Vehicle factory · Advanced chassis | 205 | 60 | 11 s |
 | Marksman | Barracks · Precision training | 90 | 5 | 7 s |
@@ -93,6 +95,8 @@ Each specialist facility runs one paid project at a time. Multiple facilities ca
 | Avionics lab | Aircraft weapons I / II | 120 / 35, then 180 / 55 | 16 s, then 22 s | Each tier adds 3 damage per aircraft hit. |
 | Avionics lab | Airframe armor I / II | 115 / 30, then 170 / 50 | 15 s, then 21 s | Each tier absorbs 2 damage per incoming hit on aircraft. |
 | Avionics lab | Flight coordination | 150 / 45 | 20 s | Helipads can build twin-tail fighters. |
+| Naval bureau | Carrier aviation | 205 / 70 | 25 s | Unlocks the aircraft carrier at shipyards. |
+| Naval bureau | Amphibious lift | 110 / 25 | 15 s | Unlocks the landing ship at shipyards. |
 | Naval bureau | Heavy hulls | 175 / 55 | 24 s | Shipyards can launch destroyers, battleships and missile cruisers. |
 | Naval bureau | Naval weapons I / II | 130 / 35, then 195 / 60 | 17 s, then 24 s | Each tier adds 4 damage per naval hit. |
 | Naval bureau | Hull reinforcement I / II | 130 / 35, then 195 / 60 | 17 s, then 24 s | Each tier absorbs 3 damage per incoming hit on ships. |
@@ -114,6 +118,10 @@ Scout helicopters have 145 HP, travel 2.25 tiles per second, and hit air or grou
 Patrol boats have 210 HP, move at 1.65 tiles per second, and deal 20 damage every 1.65 seconds within 7.2 tiles. They can engage shore units, buildings, aircraft, and other boats. Ships stay in navigable water. Inland move orders and shipyard rallies resolve to the closest navigable water cell. Destroyed shipyards leave their berth available for reconstruction. On Tidewater the enemy also constructs a shipyard, pays for boats, and attacks along the coast.
 
 Coastal monitors have 325 HP, travel at 0.82 tiles per second, and reach 8.8 tiles. They hit structures for 70 and surface units for 30 every 3.4 seconds. They favor buildings within reach and need an escort against aircraft. The northern shipyard can build monitors later in its production cycle.
+
+An aircraft carrier operates in deep water and launches with one interceptor and one strike aircraft on deck. Select the carrier, press **F**, then click a destination or an enemy to launch all docked planes. They can take independent orders. Press **J** on the carrier to recall its wing to the ship’s current position. To assign a friendly fixed-wing aircraft, select the plane and right-click the carrier. Each carrier has four slots shared by its docked and airborne aircraft. Recovered planes keep their health. If the carrier sinks, planes on deck are lost and airborne planes remain under command. In air combat, fighters close to firing range and hold position while firing. They pursue again when their target leaves range.
+
+A landing ship has eight cargo spaces. An infantry unit uses one space and an armored vehicle uses three. Bring the troops to a beach, select the ship, press **G**, and click clear shoreline near them. The ship boards eligible friendly units closest first within 2.2 tiles of that point. Press **U** and click a clear beach to land the troops. The ship stays afloat while the troops take separate positions on land. Units that cannot fit at the landing site remain aboard. New Tidewater matches have an eastern shore across the bay. Earlier checkpoints keep their original coastline.
 
 A transport helicopter has six seats. Select it, press **G**, and click a squad or pickup point. Right-clicking a friendly soldier also orders pickup. The helicopter takes the nearest friendly infantry within 2.2 tiles on arrival. Embarked soldiers retain their health and control groups and cannot act or be targeted independently. Press **U** and click open land on the field or tactical map to unload. Passengers without a free landing spot stay aboard. Losing the helicopter costs everyone aboard.
 

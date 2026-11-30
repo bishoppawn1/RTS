@@ -80,8 +80,9 @@ const OPERATIONS = {
     number: "02",
     seed: 119813,
     coastal: true,
+    eastShore: true,
     brief:
-      "Establish a shipyard on the eastern shore. Escort coastal monitors up the bay to bombard the northern outpost.",
+      "Establish a shipyard at your marked berth. Escort coastal monitors up the bay to bombard the northern outpost.",
     enemy: { x: -1.2, y: -45.4 },
     oil: { x: -5.6, y: 6.1 },
     roads: [
@@ -108,7 +109,13 @@ const OPERATIONS = {
   },
 };
 function waterBanks(y, operation) {
-  if (operation.coastal) return [shore(y), MAP.right + 10];
+  if (operation.coastal)
+    return [
+      shore(y),
+      operation.eastShore
+        ? 29 + 1.5 * Math.sin(y * 0.15) + 0.7 * Math.cos(y * 0.32)
+        : MAP.right + 10,
+    ];
   const center = river(y);
   return [center - 1.52, center + 1.52];
 }

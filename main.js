@@ -71,6 +71,34 @@ function buildTypes() {
   return types;
 }
 const orders = {
+  launchWing: {
+    name: "Launch planes",
+    key: "F",
+    icon: "focus",
+    hint: "Choose destination",
+    prompt: "Select a destination or enemy for the flight",
+  },
+  recoverWing: {
+    name: "Recover planes",
+    key: "J",
+    icon: "patrol",
+    hint: "Recall assigned wing",
+  },
+  embark: {
+    name: "Embark troops",
+    key: "G",
+    icon: "units",
+    hint: "Choose a beach",
+    prompt: "Choose clear shoreline near friendly tanks or infantry",
+  },
+  disembark: {
+    name: "Land troops",
+    key: "U",
+    icon: "flag",
+    hint: "Choose a beach",
+    prompt: "Choose clear land at the water’s edge",
+  },
+
   pickup: {
     name: "Pick up infantry",
     key: "G",
@@ -131,7 +159,13 @@ function contextTypes() {
   if (!units.length) return [];
   return [
     "move",
-    ...(units.some((u) => u.passengers) ? ["pickup", "unload"] : []),
+    ...(units.some((u) => u.type === "transport") ? ["pickup", "unload"] : []),
+    ...(units.some((u) => TYPES[u.type].landingCraft)
+      ? ["embark", "disembark"]
+      : []),
+    ...(units.some((u) => TYPES[u.type].flightDeck)
+      ? ["launchWing", "recoverWing"]
+      : []),
     ...(units.some((u) => u.type !== "truck" && !u.passengers)
       ? ["attackMove", "patrol"]
       : []),
@@ -143,14 +177,32 @@ function contextTypes() {
 function locked(type) {
   if (PROJECTS[type]) return sim.researchBlock(selected[0], type);
   if (
-    type === "pickup" &&
+    type === "launchWing" &&
+    !selected.some((u) => TYPES[u.type].flightDeck && u.passengers.length)
+  )
+    return "No planes on deck";
+  if (
+    type === "recoverWing" &&
     !selected.some(
-      (u) => u.passengers && u.passengers.length < TYPES[u.type].seats,
+      (u) =>
+        TYPES[u.type].flightDeck &&
+        sim.wingAtSea(u).some((p) => !p.returningToDeck),
     )
   )
-    return "Transport at capacity";
-  if (type === "unload" && !selected.some((u) => u.passengers?.length))
-    return "No troops aboard";
+    return "No planes to recall";
+  if (["pickup", "unload", "embark", "disembark"].includes(type)) {
+    const ship = type === "embark" || type === "disembark";
+    const transports = selected.filter((u) =>
+      ship ? TYPES[u.type].landingCraft : u.type === "transport",
+    );
+    if (type === "pickup" || type === "embark")
+      return transports.some((u) => occupiedSpace(u) < TYPES[u.type].seats)
+        ? ""
+        : "Transport at capacity";
+    return transports.some((u) => u.passengers.length)
+      ? ""
+      : "No troops aboard";
+  }
   if (type === "dispatch")
     return selected[0]?.built ? "" : "Construction in progress";
   if (type === "repair") {
@@ -216,7 +268,9 @@ function drawCards(host, types) {
           ? "Stop (X) · Hold here and clear orders"
           : type === "repair"
             ? "Repair (V) · 1 metal per 8 HP at a compatible producer"
-            : order.name + " (" + order.key + "), then click the battlefield";
+            : type === "recoverWing"
+              ? "Recall assigned aircraft (J)"
+              : order.name + " (" + order.key + "), then click the battlefield";
     } else {
       const item = TYPES[type] || PROJECTS[type];
       const count = item.trainTime ? selected.length : 1;
@@ -536,6 +590,15 @@ function action(type) {
     showRoutes($("routePanel").hidden);
     return;
   }
+  if (type === "recoverWing") {
+    const count = selected
+      .filter((u) => TYPES[u.type].flightDeck)
+      .reduce((n, u) => n + sim.recoverPlanes(u), 0);
+    cancelMode();
+    notify(count + " aircraft returning to deck");
+    ui();
+    return;
+  }
   if (type === "halt") {
     sim.stopUnits(selected);
     cancelMode();
@@ -552,7 +615,8 @@ function action(type) {
     if (!contextTypes().includes(type)) return;
     mode = type;
     $("placement").textContent =
-      type === "pickup"
+      orders[type].prompt ||
+      (type === "pickup"
         ? "Select friendly infantry or their pickup point"
         : type === "unload"
           ? "Select open ground for the landing"
@@ -564,7 +628,7 @@ function action(type) {
                 ? "Select an operating mine or oil well"
                 : "Select " +
                   (type === "attackMove" ? "an attack-move" : "a move") +
-                  " destination";
+                  " destination");
   } else if (TYPES[type].buildTime) {
     const dims = TYPES[type].tiles;
     if (dims) {
@@ -792,19 +856,35 @@ function ui() {
               ? "Attack moving"
               : "Moving"
           : TYPES[o.type].role || "Standing by";
-  if (selected.length === 1 && o?.passengers)
+  if (selected.length === 1 && o?.returningToDeck)
+    detail = "Returning to carrier";
+  if (selected.length === 1 && o?.passengers) {
+    const stats = TYPES[o.type];
+    const activity = o.service
+      ? o.serviceStatus + " · "
+      : o.mission === "pickup"
+        ? "En route to pickup · "
+        : o.mission === "unload"
+          ? "En route to landing · "
+          : "";
     detail =
-      (o.service
-        ? o.serviceStatus + " · "
-        : o.mission === "pickup"
-          ? "Flying to pickup · "
-          : o.mission === "unload"
-            ? "Flying to landing · "
-            : "") +
-      o.passengers.length +
-      " / " +
-      TYPES[o.type].seats +
-      " aboard";
+      activity +
+      (stats.flightDeck
+        ? o.passengers.length +
+          " / " +
+          stats.seats +
+          " on deck · " +
+          sim.wingAtSea(o).length +
+          " airborne"
+        : stats.landingCraft
+          ? occupiedSpace(o) +
+            " / " +
+            stats.seats +
+            " cargo · " +
+            o.passengers.length +
+            " units aboard"
+          : o.passengers.length + " / " + stats.seats + " aboard");
+  }
   if (selected.length === 1 && o?.waypoints?.length)
     detail += " · " + o.waypoints.length + " queued";
   if (selected.length === 1 && TYPES[o?.type]?.range)
@@ -834,6 +914,7 @@ function ui() {
     (o?.type || "") +
     o?.built +
     o?.team +
+    (o?.passengers?.length ?? "") +
     $("portrait").clientWidth +
     "x" +
     $("portrait").clientHeight;
@@ -901,7 +982,7 @@ function minimap() {
     h = cv.clientHeight;
   if (!w || !h) return;
   const d = Math.min(devicePixelRatio || 1, 2),
-    key = [w, h, d, sim.operationId].join("/"),
+    key = [w, h, d, sim.operationId, sim.operation.eastShore].join("/"),
     c = cv.getContext("2d"),
     p = radarProjection(w, h);
   if (key !== radarKey) {
@@ -1003,6 +1084,9 @@ mini.onpointerdown = (e) => {
     "patrol",
     "pickup",
     "unload",
+    "embark",
+    "disembark",
+    "launchWing",
   ].includes(mode);
   if (e.button === 2 || (e.button === 0 && hasMapOrder)) {
     e.preventDefault();
@@ -1040,10 +1124,11 @@ function pick(p) {
     let [x, y] = field.p.screen(
       o.x,
       o.y,
-      base ? 0.62 : unit ? (TYPES[o.type].altitude || 0) + 0.24 : 0.3,
+      base ? 0.62 : unit ? unitAltitude(o) + 0.24 : 0.3,
     );
     let w = unit ? (TYPES[o.type].infantry ? 0.28 : 0.8) : base ? 2.3 : 1.4;
     let h = unit ? 0.46 : base ? 1.38 : 1.05;
+    let hullOffset = 0;
     if (TYPES[o.type].hullLength) {
       // Test the projected hull segment so a click near the bow selects the ship.
       const reach = TYPES[o.type].hullLength * 0.45;
@@ -1059,12 +1144,14 @@ function pick(p) {
         -1,
         1,
       );
+      hullOffset = 0.04 * along * along;
       x += along * dx;
       y += along * dy;
     }
     let v =
       ((x - p.x) / Math.max(8, w * field.scale)) ** 2 +
-      ((y - p.y) / Math.max(9, h * field.scale)) ** 2;
+      ((y - p.y) / Math.max(9, h * field.scale)) ** 2 +
+      hullOffset;
     if (v < score) {
       best = o;
       score = v;
@@ -1102,26 +1189,60 @@ function order(ground, obj, kind = "context", append = false) {
     notify("Select a hauler or combat unit first");
     return;
   }
-  const transports = units.filter((u) => u.passengers);
+  if (kind === "launchWing") {
+    const target = obj?.team === "enemy" ? obj : null;
+    const count = units
+      .filter((u) => TYPES[u.type].flightDeck)
+      .reduce((n, u) => n + sim.launchWing(u, target || ground, target), 0);
+    notify(count + " aircraft launched");
+    return count > 0;
+  }
   if (
-    kind === "pickup" ||
-    kind === "unload" ||
-    (kind === "context" &&
-      transports.length === units.length &&
-      obj?.team === "ally" &&
-      TYPES[obj.type].infantry)
+    kind === "context" &&
+    obj?.team === "ally" &&
+    TYPES[obj.type].flightDeck &&
+    units.some((u) => TYPES[u.type].fixedWing)
   ) {
-    const mission = kind === "unload" ? "unload" : "pickup";
+    const count = sim.recoverPlanes(obj, units);
+    notify(
+      count ? count + " aircraft returning to deck" : "No available deck slots",
+    );
+    return count > 0;
+  }
+  const transports = units.filter(
+    (u) => u.type === "transport" || TYPES[u.type].landingCraft,
+  );
+  const directPickup =
+    kind === "context" &&
+    obj?.team === "ally" &&
+    transports.length === units.length &&
+    transports.some((u) => cargoSpace(u, obj) > 0);
+  if (
+    directPickup ||
+    ["pickup", "unload", "embark", "disembark"].includes(kind)
+  ) {
+    const mission =
+      kind === "unload" || kind === "disembark" ? "unload" : "pickup";
+    const eligible = transports.filter((u) =>
+      directPickup
+        ? cargoSpace(u, obj) > 0
+        : kind === "embark" || kind === "disembark"
+          ? TYPES[u.type].landingCraft
+          : u.type === "transport",
+    );
     const dest =
-      mission === "pickup" && obj?.team === "ally" && TYPES[obj.type].infantry
+      mission === "pickup" &&
+      obj?.team === "ally" &&
+      eligible.some((u) => cargoSpace(u, obj) > 0)
         ? obj
         : ground;
-    const assigned = transports.filter((u) => sim.airlift(u, dest, mission));
-    if (!assigned.length) {
+    if (!eligible.filter((u) => sim.airlift(u, dest, mission)).length) {
       notify(
-        mission === "unload"
-          ? "Choose open land for a loaded transport"
-          : "No seats available",
+        eligible.some((u) => TYPES[u.type].landingCraft)
+          ? "Choose clear land close to the shore"
+          : mission === "unload"
+            ? "Choose open land for a loaded transport"
+            : "No seats available",
       );
       return false;
     }
@@ -1317,11 +1438,7 @@ canvas.onpointerup = (e) => {
   if (!drag.moved && e.button !== 1) click(p, e);
   else if (box && !mode) {
     let group = sim.units.filter((u) => {
-      let [x, y] = field.p.screen(
-        u.x,
-        u.y,
-        (TYPES[u.type].altitude || 0) + 0.2,
-      );
+      let [x, y] = field.p.screen(u.x, u.y, unitAltitude(u) + 0.2);
       return (
         u.team === "ally" &&
         x >= box.x &&
@@ -1676,7 +1793,13 @@ function manual() {
       if (u.versusAir) description += " " + u.versusAir + " vs air.";
       if (u.versusNaval) description += " " + u.versusNaval + " vs vessels.";
       if (u.airOnly) description += " Engages aircraft only.";
-      if (u.seats)
+      if (u.flightDeck)
+        description +=
+          " Launch the interceptor and strike aircraft with F and click a destination. J recalls the wing. Right-click the carrier with friendly fixed-wing planes to fill up to four slots.";
+      else if (u.landingCraft)
+        description +=
+          " G picks up friendly troops at a clear beach. U unloads them on a beach. The hold has eight spaces. Infantry use one and armored vehicles use three.";
+      else if (u.seats)
         description +=
           " Press G and click near friendly infantry to pick up. Press U and click open land to unload.";
       if (u.versusInfantry)
@@ -1771,9 +1894,10 @@ addEventListener("keydown", (e) => {
     manual();
   }
   const command = Object.keys(orders).find(
-    (type) => orders[type].key.toLowerCase() === k,
+    (type) =>
+      orders[type].key.toLowerCase() === k && contextTypes().includes(type),
   );
-  if (command && contextTypes().includes(command)) action(command);
+  if (command) action(command);
   if (k.length === 1 && cardKeys.includes(k)) {
     let type = ($("buildMenu").hidden ? contextTypes() : buildTypes())[
       cardKeys.indexOf(k)

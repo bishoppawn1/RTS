@@ -1841,3 +1841,158 @@ test("field surgeons triage three different friendly infantry and maintain treat
   assert.equal(tank.hp, 18);
   assert.equal(b.metal, 0);
 });
+
+test("independent Naval bureau projects unlock timed carrier and landing ship construction", () => {
+  const b = game("tidewater");
+  b.metal = 3000;
+  b.oil = 1200;
+  const bureau = b.build(plot(b, "navalBureau"), "navalBureau"),
+    yard = b.build(b.berths[0], "shipyard");
+  b.updateBuildings(15);
+  assert(!b.train(yard, "carrier") && !b.train(yard, "landingShip"));
+  for (const [project, type, price, fuel, time, cost, oil, buildTime] of [
+    ["amphibiousLift", "landingShip", 110, 25, 15, 200, 55, 13],
+    ["carrierAviation", "carrier", 205, 70, 25, 640, 225, 32],
+  ]) {
+    const before = [b.metal, b.oil];
+    assert(!b.startResearch(yard, project));
+    assert(b.startResearch(bureau, project));
+    assert.deepEqual([b.metal, b.oil], [before[0] - price, before[1] - fuel]);
+    b.updateBuildings(time - 0.1);
+    assert(!b.train(yard, type));
+    b.updateBuildings(0.11);
+    assert(!b.train(bureau, type));
+    assert(b.train(yard, type));
+    assert.deepEqual(
+      [b.metal, b.oil],
+      [before[0] - price - cost, before[1] - fuel - oil],
+    );
+    b.updateBuildings(buildTime - 0.1);
+    assert(!b.units.some((u) => u.type === type));
+    b.updateBuildings(0.11);
+    assert(b.units.some((u) => u.type === type));
+  }
+  const carrier = b.units.find((u) => u.type === "carrier");
+  assert(b.nav.deepWaterCost[b.nav.cell(carrier)]);
+  assert.deepEqual(
+    Array.from(carrier.passengers, (u) => u.type),
+    ["interceptor", "strikeJet"],
+  );
+});
+
+test("carrier aircraft retain identity in flight, recall to a moving deck, and survive its loss while airborne", () => {
+  const b = game("tidewater");
+  b.nextDecision = 1e8;
+  const carrier = b.deploy(b.berths[0], "carrier"),
+    [fighter, bomber] = carrier.passengers;
+  fighter.hp -= 11;
+  assert.equal(b.launchWing(carrier, { x: 21, y: -14 }), 2);
+  assert.equal(b.launchWing(carrier, { x: 10, y: -4 }), 0);
+  advance(b, 4);
+  assert(
+    !fighter.aboard &&
+      !bomber.aboard &&
+      Math.hypot(fighter.x - carrier.x, fighter.y - carrier.y) > 5,
+  );
+  const extras = ["interceptor", "maritimePlane", "twinTail", "helicopter"].map(
+    (type) => b.spawn(type, { x: 22, y: -10 }),
+  );
+  assert.equal(
+    b.recoverPlanes(carrier, [
+      extras[3],
+      b.spawn("interceptor", { x: 32, y: 18 }, "enemy"),
+    ]),
+    0,
+  );
+  assert.equal(b.recoverPlanes(carrier, extras), 2);
+  b.command([carrier], { x: 18, y: -6 }, null, "move");
+  assert.equal(b.recoverPlanes(carrier, [bomber, fighter]), 2);
+  b.command([fighter], { x: 23, y: -13 }, null, "move");
+  assert(!fighter.returningToDeck && fighter.homeDeck === carrier.id);
+  const { battle: restored } = unpackCheckpoint(
+    packCheckpoint(b, {
+      camera: { x: 0, y: 0, zoom: 1 },
+      selection: [carrier],
+    }),
+  );
+  const deck = restored.units.find((u) => u.id === carrier.id);
+  advance(restored, 18);
+  assert(Math.hypot(deck.x - carrier.x, deck.y - carrier.y) > 5);
+  assert.deepEqual(
+    Array.from(deck.passengers, (p) => p.id).sort(),
+    [bomber.id, extras[0].id, extras[1].id].sort(),
+  );
+  const airborne = restored.units.find((u) => u.id === fighter.id);
+  assert.equal(airborne.hp, fighter.hp);
+  const lost = restored.stats.ally.lost;
+  deck.hp = 0;
+  restored.tick(0.05);
+  assert.equal(restored.stats.ally.lost, lost + 4);
+  assert(restored.units.includes(airborne) && !airborne.homeDeck);
+});
+
+test("landing ship ferries mixed armor and infantry across Tidewater, with saved cargo and separate dry landing positions", () => {
+  const b = game("tidewater");
+  b.nextDecision = 1e8;
+  const beach = (start, end) => {
+    for (let x = start; x < end; x += 0.25) {
+      const p = { x, y: -8 };
+      if (b.beachBerth(p)) return p;
+    }
+    throw Error("No beach");
+  };
+  const west = beach(0, 6),
+    east = beach(25, 34);
+  const ship = b.spawn("landingShip", { x: 15, y: -8 });
+  const troops = ["tank", "heavyTank", "infantry", "gunner", "tank"].map(
+    (type, i) => b.spawn(type, { x: west.x - i * 0.1, y: west.y }),
+  );
+  troops[0].hp -= 5;
+  b.groups[0] = [troops[0], troops[2]];
+  assert(
+    !b.airlift(ship, { x: 16, y: -8 }, "pickup") &&
+      !b.airlift(ship, b.hq, "pickup"),
+  );
+  assert(b.airlift(ship, west, "pickup"));
+  advance(b, 13);
+  assert.deepEqual(
+    Array.from(ship.passengers, (u) => u.id),
+    troops.slice(0, 4).map((u) => u.id),
+  );
+  assert(!b.airlift(ship, west, "pickup"));
+  assert(b.units.includes(troops[4]));
+  assert(
+    !b.airlift(ship, { x: 16, y: -8 }, "unload") &&
+      b.airlift(ship, east, "unload"),
+  );
+  advance(b, 4);
+  assert(!b.landingGround(ship) && ship.passengers.length === 4);
+  const { battle: restored } = unpackCheckpoint(
+    packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [ship] }),
+  );
+  const ferry = restored.units.find((u) => u.id === ship.id);
+  advance(restored, 23);
+  assert(!ferry.passengers.length && !restored.landingGround(ferry));
+  const landed = troops
+    .slice(0, 4)
+    .map((u) => restored.units.find((v) => v.id === u.id));
+  assert(
+    landed.every(
+      (u) =>
+        u &&
+        restored.landingGround(u) &&
+        Math.hypot(u.x - east.x, u.y - east.y) < 3,
+    ),
+  );
+  assert.equal(new Set(landed.map((u) => restored.nav.cell(u))).size, 4);
+  assert.equal(landed[0].hp, troops[0].hp);
+  assert.deepEqual(
+    Array.from(restored.groupMembers(0), (u) => u.id),
+    [troops[0].id, troops[2].id],
+  );
+  const legacy = JSON.parse(
+    packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [] }),
+  );
+  delete legacy.eastShore;
+  assert(!unpackCheckpoint(JSON.stringify(legacy)).battle.landingGround(east));
+});

@@ -489,6 +489,7 @@ class Field {
       stats.armor ? turret : 0,
       unit.type === "truck" && !!unit.cargo,
       !!stats.naval && !!unit.goal,
+      stats.naval && unit.passengers?.length,
     ].join("/");
     let sprite = this.unitSprites.get(key);
     const small = stats.infantry,
@@ -753,9 +754,7 @@ class Field {
     ]
       .filter((o) => !(o.hp <= 0) && this.visible(o.x, o.y, 145))
       .sort(
-        (a, b) =>
-          (TYPES[a.type]?.altitude || 0) - (TYPES[b.type]?.altitude || 0) ||
-          a.x + a.y - (b.x + b.y),
+        (a, b) => unitAltitude(a) - unitAltitude(b) || a.x + a.y - (b.x + b.y),
       );
     this.labels = [];
     // Limit new canvases per frame when an entire formation changes direction.
@@ -777,7 +776,7 @@ class Field {
           sel ? "rgba(64,113,88,.15)" : "rgba(228,178,98,.23)",
         );
       p.rot = o.angle || 0;
-      const altitude = TYPES[o.type].altitude || 0;
+      const altitude = unitAltitude(o);
       if (altitude) p.shadow(1.55, 0.65);
       p.elevation = altitude;
       if (

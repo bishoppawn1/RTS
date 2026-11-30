@@ -461,47 +461,56 @@ function shipyardModel(p, built, enemy) {
   p.line([0.65, 0.59, 1.85], [0.64, 0.59, 1.16], "#485650", 0.029);
   crate(p, 0.12, -0.78, 0.38);
 }
-function boatModel(p, enemy, underway, type) {
+function boatModel(p, enemy, underway, type, aboard) {
   const monitor = type === "monitor";
   const col = enemy ? "#a87966" : "#788c83";
   const length = TYPES[type].hullLength;
   const beam = length ? length * (type === "battleship" ? 0.15 : 0.13) : 0;
   const hull =
-    type === "rocketBarge"
+    type === "landingShip"
       ? [
-          [-1.03, -0.45],
-          [0.77, -0.45],
-          [1, -0.28],
-          [1, 0.28],
-          [0.77, 0.45],
-          [-1.03, 0.45],
+          [-1.25, -0.49],
+          [0.84, -0.54],
+          [1.23, -0.44],
+          [1.23, 0.44],
+          [0.84, 0.54],
+          [-1.25, 0.49],
         ]
-      : length
+      : type === "rocketBarge"
         ? [
-            [-0.49 * length, -0.77 * beam],
-            [-0.37 * length, -beam],
-            [0.27 * length, -beam],
-            [0.5 * length, 0],
-            [0.27 * length, beam],
-            [-0.37 * length, beam],
-            [-0.49 * length, 0.77 * beam],
+            [-1.03, -0.45],
+            [0.77, -0.45],
+            [1, -0.28],
+            [1, 0.28],
+            [0.77, 0.45],
+            [-1.03, 0.45],
           ]
-        : monitor
+        : length
           ? [
-              [-1.26, -0.45],
-              [0.9, -0.45],
-              [1.42, -0.14],
-              [1.42, 0.14],
-              [0.9, 0.45],
-              [-1.26, 0.45],
+              [-0.49 * length, -0.77 * beam],
+              [-0.37 * length, -beam],
+              [0.27 * length, -beam],
+              [0.5 * length, 0],
+              [0.27 * length, beam],
+              [-0.37 * length, beam],
+              [-0.49 * length, 0.77 * beam],
             ]
-          : [
-              [-0.92, -0.33],
-              [0.49, -0.33],
-              [1.14, 0],
-              [0.49, 0.33],
-              [-0.92, 0.33],
-            ];
+          : monitor
+            ? [
+                [-1.26, -0.45],
+                [0.9, -0.45],
+                [1.42, -0.14],
+                [1.42, 0.14],
+                [0.9, 0.45],
+                [-1.26, 0.45],
+              ]
+            : [
+                [-0.92, -0.33],
+                [0.49, -0.33],
+                [1.14, 0],
+                [0.49, 0.33],
+                [-0.92, 0.33],
+              ];
   if (underway)
     for (const side of [-1, 1]) {
       p.line(
@@ -534,6 +543,77 @@ function boatModel(p, enemy, underway, type) {
     hull.map(([x, y]) => [x, y, 0.25]),
     col,
   );
+  if (type === "carrier") {
+    const deck = [
+      [-2.8, -0.82],
+      [-1.8, -1.03],
+      [1.25, -0.96],
+      [2.8, -0.66],
+      [2.85, 0.63],
+      [1.6, 0.84],
+      [-2.8, 0.84],
+    ];
+    p.poly(
+      deck.map(([x, y]) => [x, y, 0.49]),
+      "#606d6a",
+    );
+    for (let i = 0; i < deck.length; i++) {
+      const [x, y] = deck[i],
+        [xx, yy] = deck[(i + 1) % deck.length];
+      p.line([x, y, 0.5], [xx, yy, 0.5], "#c5c4a6", 0.035);
+    }
+    for (let i = -2.6; i < 2.6; i += 0.68)
+      p.line([i, -0.24, 0.51], [i + 0.36, -0.24, 0.51], "#dddbc2", 0.056);
+    for (let i = 0; i < 4; i++)
+      p.line(
+        [-2.4 + i * 0.23, -0.64, 0.51],
+        [-2.36 + i * 0.23, 0.1, 0.51],
+        "#bebcaa",
+        0.03,
+      );
+    p.box(-0.52, 0.4, 0.5, 1.05, 0.36, 0.39, col);
+    p.box(-0.25, 0.38, 0.89, 0.62, 0.38, 0.19, "#455e61");
+    p.box(-0.28, 0.36, 1.08, 0.68, 0.42, 0.07, col);
+    p.line([0, 0.54, 1.14], [0, 0.54, 1.54], "#677b75", 0.06);
+    for (let i = 0; i < aboard; i++) {
+      const x = i < 2 ? -2.15 + i * 0.72 : 0.92 + (i - 2) * 0.72;
+      const outline = [
+        [0.31, 0],
+        [-0.17, -0.2],
+        [-0.1, -0.04],
+        [-0.25, -0.08],
+        [-0.25, 0.08],
+        [-0.1, 0.04],
+        [-0.17, 0.2],
+      ];
+      p.poly(
+        outline.map(([dx, dy]) => [x + dx, 0.45 + dy, 0.55]),
+        enemy ? "#d6b3a1" : "#d3d9ce",
+      );
+    }
+    return;
+  }
+  if (type === "landingShip") {
+    p.box(-1.08, -0.42, 0.25, 0.55, 0.84, 0.34, col);
+    p.box(-0.99, -0.35, 0.59, 0.38, 0.7, 0.15, "#50676a");
+    p.box(-1.02, -0.37, 0.74, 0.44, 0.74, 0.06, col);
+    for (const y of [-0.48, 0.37]) p.box(-0.5, y, 0.25, 1.6, 0.11, 0.25, col);
+    p.box(-0.48, -0.35, 0.25, 1.55, 0.7, 0.025, "#666b5c");
+    p.box(1.07, -0.43, 0.25, 0.13, 0.86, 0.23, "#a59a76");
+    for (const y of [-0.29, -0.1, 0.1, 0.29])
+      p.line([1.21, y, 0.26], [1.21, y, 0.46], "#555c53", 0.035);
+    for (let i = 0; i < aboard; i++)
+      p.box(
+        -0.4 + Math.floor(i / 2) * 0.32,
+        -0.3 + (i % 2) * 0.31,
+        0.28,
+        0.24,
+        0.24,
+        0.14,
+        "#93957b",
+      );
+    return;
+  }
   if (length) {
     const bridge = enemy ? "#b3947c" : "#98a9a3";
     p.box(
@@ -1156,6 +1236,8 @@ function model(p, type, opts = {}) {
     case "shipyard":
       shipyardModel(p, opts.built !== false, opts.team === "enemy");
       break;
+    case "carrier":
+    case "landingShip":
     case "patrolBoat":
     case "frigate":
     case "destroyer":
@@ -1166,7 +1248,13 @@ function model(p, type, opts = {}) {
     case "monitor":
     case "torpedoBoat":
     case "tender":
-      boatModel(p, opts.team === "enemy", opts.goal, type);
+      boatModel(
+        p,
+        opts.team === "enemy",
+        opts.goal,
+        type,
+        opts.passengers?.length ?? (type === "carrier" ? 2 : 0),
+      );
       break;
     case "transport":
       transportModel(p, opts.team === "enemy", opts.time || 0);

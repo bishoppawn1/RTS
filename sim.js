@@ -70,7 +70,35 @@ const TYPES = {
       "cutter",
       "rocketBarge",
       "missileCruiser",
+      "carrier",
+      "landingShip",
     ],
+  },
+  carrier: {
+    name: "Aircraft carrier",
+    role: "Mobile flight deck with an interceptor and a strike aircraft",
+    cost: [640, 225],
+    hp: 850,
+    trainTime: 32,
+    naval: true,
+    hullLength: 5.8,
+    seats: 4,
+    flightDeck: true,
+    speed: 0.72,
+    requires: "carrierAviation",
+  },
+  landingShip: {
+    name: "Landing ship",
+    role: "Ferries infantry and armored vehicles between beaches",
+    cost: [200, 55],
+    hp: 330,
+    trainTime: 13,
+    naval: true,
+    seats: 8,
+    landingCraft: true,
+    pickupRange: 2.2,
+    speed: 1.35,
+    requires: "amphibiousLift",
   },
   patrolBoat: {
     name: "Patrol boat",
@@ -132,6 +160,7 @@ const TYPES = {
     requires: "fieldTriage",
   },
   twinTail: {
+    fixedWing: true,
     name: "Twin-tail fighter",
     role: "Engages two aircraft per volley",
     cost: [240, 95],
@@ -225,6 +254,7 @@ const TYPES = {
     reload: 1.35,
   },
   maritimePlane: {
+    fixedWing: true,
     name: "Maritime patrol plane",
     role: "Long-range air support against ships",
     cost: [185, 55],
@@ -471,6 +501,7 @@ const TYPES = {
     pickupRange: 2.2,
   },
   interceptor: {
+    fixedWing: true,
     name: "Interceptor",
     role: "Fast air-to-air fighter",
     cost: [160, 65],
@@ -485,6 +516,7 @@ const TYPES = {
     reload: 1.4,
   },
   strikeJet: {
+    fixedWing: true,
     name: "Strike aircraft",
     role: "Air support against armor",
     cost: [220, 85],
@@ -838,6 +870,22 @@ const PROJECTS = {
     role: "Unlocks twin-tail fighters at helipads",
   },
 
+  carrierAviation: {
+    facility: "navalBureau",
+    name: "Carrier aviation",
+    cost: [205, 70],
+    seconds: 25,
+    preview: "carrier",
+    role: "Unlocks aircraft carriers at shipyards",
+  },
+  amphibiousLift: {
+    facility: "navalBureau",
+    name: "Amphibious lift",
+    cost: [110, 25],
+    seconds: 15,
+    preview: "landingShip",
+    role: "Unlocks landing ships at shipyards",
+  },
   heavyHulls: {
     facility: "navalBureau",
     name: "Heavy hulls",
@@ -907,6 +955,19 @@ function unitResearchFacility(stats) {
 const BASE = { x: -1.6, y: 1.2 };
 function distance(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
+}
+function unitAltitude(unit) {
+  return unit.deckAltitude ?? TYPES[unit.type]?.altitude ?? 0;
+}
+function cargoSpace(carrier, unit) {
+  const hold = TYPES[carrier.type],
+    cargo = TYPES[unit.type];
+  if (hold.flightDeck) return cargo.fixedWing ? 1 : 0;
+  if (hold.landingCraft && cargo.armor) return 3;
+  return hold.seats && cargo.infantry ? 1 : 0;
+}
+function occupiedSpace(carrier) {
+  return carrier.passengers.reduce((sum, u) => sum + cargoSpace(carrier, u), 0);
 }
 function canEngage(unit, target) {
   const weapon = TYPES[unit.type];
@@ -1045,7 +1106,7 @@ class Battle {
       maxHp: TYPES[type].hp,
     };
   }
-  spawn(type, p, team = "ally") {
+  makeUnit(type, p, team) {
     const u = {
       ...this.make(type, p, team),
       goal: null,
@@ -1058,6 +1119,10 @@ class Battle {
       progress: 0,
     };
     if (TYPES[type].seats) u.passengers = [];
+    return u;
+  }
+  spawn(type, p, team = "ally") {
+    const u = this.makeUnit(type, p, team);
     this.units.push(u);
     return u;
   }
@@ -1288,6 +1353,14 @@ class Battle {
       (building.team === "ally" ? this.hq : this.enemy).rally ||
       null;
     unit.sourceId = building.id;
+    if (TYPES[type].flightDeck) {
+      for (const aircraft of ["interceptor", "strikeJet"]) {
+        const plane = this.makeUnit(aircraft, unit, unit.team);
+        plane.homeDeck = unit.id;
+        plane.aboard = true;
+        unit.passengers.push(plane);
+      }
+    }
     if (type !== "truck") {
       if (!unit.goal && unit.team === "enemy") {
         const y = Math.max(MAP.top + 1, this.enemy.y - 2);
@@ -1314,7 +1387,13 @@ class Battle {
       (u) => u !== unit && u.sourceId === unit.sourceId && u.hp > 0,
     );
     const occupied = (point) =>
-      peers.some((u) => distance(u.goal || u, point) < spacing * 0.85);
+      peers.some((u) => {
+        const clearance =
+          TYPES[unit.type].naval && TYPES[u.type].naval
+            ? (spacing + (TYPES[u.type].hullLength || 1.22)) / 2
+            : spacing;
+        return distance(u.goal || u, point) < clearance * 0.85;
+      });
     if (!occupied(center)) return rally;
     for (let ring = 1; ring <= 4; ring++) {
       for (let slot = 0; slot < 8 * ring; slot++) {
@@ -1710,32 +1789,152 @@ class Battle {
       !!this.nav?.cost[this.nav.cell(p)]
     );
   }
-  airlift(carrier, point, kind) {
+  wingAtSea(carrier) {
+    return this.units.filter(
+      (u) => u.homeDeck === carrier.id && u.team === carrier.team && u.hp > 0,
+    );
+  }
+  launchWing(carrier, p, target = null) {
     if (
-      !carrier.passengers ||
+      !TYPES[carrier.type].flightDeck ||
+      carrier.hp <= 0 ||
+      !carrier.passengers.length
+    )
+      return 0;
+    const wing = carrier.passengers.splice(0);
+    for (const [i, plane] of wing.entries()) {
+      const along = 0.55 + i * 0.42;
+      Object.assign(plane, {
+        x: carrier.x + Math.cos(carrier.angle) * along,
+        y: carrier.y + Math.sin(carrier.angle) * along,
+        angle: carrier.angle,
+        aboard: false,
+        deckAltitude: 0.55,
+        homeDeck: carrier.id,
+      });
+      this.units.push(plane);
+    }
+    if (target && target.hp > 0 && target.team !== carrier.team) {
+      for (const plane of wing)
+        this.command(
+          [plane],
+          p,
+          target,
+          canEngage(plane, target) ? "context" : "attackMove",
+        );
+    } else this.command(wing, p, null, "attackMove");
+    return wing.length;
+  }
+  recoverPlanes(carrier, planes = this.wingAtSea(carrier)) {
+    if (!TYPES[carrier.type].flightDeck || carrier.hp <= 0) return 0;
+    let free =
+        TYPES[carrier.type].seats -
+        carrier.passengers.length -
+        this.wingAtSea(carrier).length,
+      count = 0;
+    for (const plane of planes) {
+      if (
+        !TYPES[plane.type].fixedWing ||
+        plane.hp <= 0 ||
+        plane.aboard ||
+        plane.team !== carrier.team ||
+        !this.units.includes(plane)
+      )
+        continue;
+      if (plane.homeDeck !== carrier.id && free <= 0) continue;
+      if (plane.homeDeck !== carrier.id) free--;
+      this.stopUnits([plane]);
+      plane.stopped = false;
+      plane.homeDeck = carrier.id;
+      plane.returningToDeck = true;
+      count++;
+    }
+    return count;
+  }
+  updateDeckReturns(dt) {
+    let docked = false;
+    for (const plane of this.units) {
+      if (!plane.returningToDeck || plane.hp <= 0) continue;
+      const carrier = this.units.find(
+        (u) => u.id === plane.homeDeck && u.hp > 0,
+      );
+      if (!carrier) {
+        delete plane.homeDeck;
+        delete plane.returningToDeck;
+        continue;
+      }
+      plane.deckAltitude = Math.min(
+        TYPES[plane.type].altitude,
+        0.55 + distance(carrier, plane) * 0.38,
+      );
+      if (!this.move(plane, carrier, dt, TYPES[plane.type].speed)) continue;
+      delete plane.returningToDeck;
+      delete plane.deckAltitude;
+      plane.aboard = true;
+      plane.goal = null;
+      carrier.passengers.push(plane);
+      docked = true;
+      if (plane.team === "ally")
+        this.notice(TYPES[plane.type].name + " recovered");
+    }
+    if (docked) this.units = this.units.filter((u) => !u.aboard);
+  }
+  beachBerth(point) {
+    if (
+      !this.operation.coastal ||
+      !this.landingGround(point) ||
+      inWater(point.x, point.y, this.operation)
+    )
+      return null;
+    const [west, east] = waterBanks(point.y, this.operation);
+    const onWest = point.x < west,
+      edge = onWest ? west : east;
+    if (Math.abs(point.x - edge) > 2.5) return null;
+    const berth = { x: edge + (onWest ? 1.15 : -1.15), y: point.y };
+    return this.nav.waterCost[this.nav.cell(berth)] ? berth : null;
+  }
+  airlift(carrier, point, kind) {
+    const stats = TYPES[carrier.type];
+    if (
+      !stats.seats ||
+      stats.flightDeck ||
       carrier.hp <= 0 ||
       !["pickup", "unload"].includes(kind)
     )
       return false;
     const destination = mapPoint(point.x, point.y);
+    const berth = stats.landingCraft ? this.beachBerth(point) : destination;
     if (
-      kind === "pickup"
-        ? carrier.passengers.length >= TYPES[carrier.type].seats
+      !berth ||
+      (kind === "pickup"
+        ? occupiedSpace(carrier) >= stats.seats
         : !carrier.passengers.length ||
           !this.landingGround(point) ||
-          !this.landingGround(destination)
+          !this.landingGround(destination))
     )
       return false;
     this.stopUnits([carrier]);
     carrier.stopped = false;
     carrier.mission = kind;
-    carrier.goal = destination;
+    carrier.goal = berth;
+    if (stats.landingCraft) carrier.beachPoint = destination;
     return true;
   }
   finishAirlift(carrier) {
     const mission = carrier.mission;
     carrier.mission = null;
     const manifest = carrier.passengers;
+    const landingShip = TYPES[carrier.type].landingCraft,
+      point = carrier.beachPoint || carrier;
+    delete carrier.beachPoint;
+    if (landingShip) {
+      const berth = this.beachBerth(point);
+      if (!berth || distance(berth, carrier) > 0.25) {
+        if (carrier.team === "ally")
+          this.notice("Beach unavailable · choose a clear shoreline");
+        return;
+      }
+    }
     let count = 0;
     if (mission === "pickup") {
       const nearest = this.units
@@ -1743,25 +1942,30 @@ class Battle {
           (u) =>
             u.team === carrier.team &&
             u.hp > 0 &&
-            TYPES[u.type].infantry &&
-            distance(u, carrier) <= TYPES[carrier.type].pickupRange,
+            cargoSpace(carrier, u) > 0 &&
+            (!landingShip || this.landingGround(u)) &&
+            distance(u, point) <= TYPES[carrier.type].pickupRange,
         )
-        .sort((a, b) => distance(a, carrier) - distance(b, carrier))
-        .slice(0, TYPES[carrier.type].seats - manifest.length);
-      this.stopUnits(nearest);
+        .sort((a, b) => distance(a, point) - distance(b, point));
+      let free = TYPES[carrier.type].seats - occupiedSpace(carrier);
       for (const u of nearest) {
+        const size = cargoSpace(carrier, u);
+        if (size > free) continue;
+        free -= size;
+        count++;
+        this.stopUnits([u]);
         u.aboard = true;
         manifest.push(u);
       }
-      if (nearest.length) this.units = this.units.filter((u) => !u.aboard);
-      count = nearest.length;
-    } else if (this.landingGround(carrier)) {
+      if (count) this.units = this.units.filter((u) => !u.aboard);
+    } else if (this.landingGround(point)) {
       // Use distinct walkable cells close to the landing point. Keep any overflow aboard.
-      const center = this.nav.position(this.nav.cell(carrier));
+      const center = this.nav.position(this.nav.cell(point));
       for (const [radius, slots] of [
         [0, 1],
         [0.75, 8],
         [1.5, 12],
+        ...(landingShip ? [[2.25, 16]] : []),
       ]) {
         for (let i = 0; i < slots && manifest.length; i++) {
           const angle = (2 * Math.PI * i) / slots;
@@ -1775,7 +1979,11 @@ class Battle {
               (other) =>
                 other.hp > 0 &&
                 !TYPES[other.type].altitude &&
-                distance(other, p) < 0.52,
+                distance(other, p) <
+                  (landingShip &&
+                  (TYPES[other.type].armor || TYPES[manifest[0].type].armor)
+                    ? 1.18
+                    : 0.52),
             )
           )
             continue;
@@ -1791,8 +1999,10 @@ class Battle {
       this.notice(
         mission === "pickup"
           ? count
-            ? count + " infantry aboard"
-            : "No infantry at pickup point"
+            ? count + (landingShip ? " units embarked" : " infantry aboard")
+            : landingShip
+              ? "No nearby troops fit in the hold"
+              : "No infantry at pickup point"
           : count
             ? count +
               " troops landed" +
@@ -1802,6 +2012,8 @@ class Battle {
   }
   clearRoute(unit) {
     if (unit.mission) unit.mission = null;
+    delete unit.beachPoint;
+    delete unit.returningToDeck;
     unit.waypoints = [];
     unit.patrol = null;
     unit.goal = unit.order = null;
@@ -2118,10 +2330,10 @@ class Battle {
       source: u.type,
       x: origin.x,
       y: origin.y,
-      z: (stats.altitude || 0) + 0.48,
+      z: unitAltitude(origin) + 0.48,
       tx: t.x,
       ty: t.y,
-      tz: (TYPES[t.type].altitude || 0) + 0.37,
+      tz: unitAltitude(t) + 0.37,
       life: duration,
       duration,
     });
@@ -2199,6 +2411,7 @@ class Battle {
       this.nextDecision = this.time + 3;
       this.enemyTurn();
     }
+    this.updateDeckReturns(dt);
     for (const carrier of this.units)
       if (carrier.mission && !carrier.goal && carrier.hp > 0)
         this.finishAirlift(carrier);
@@ -2215,10 +2428,15 @@ class Battle {
     for (const u of this.units) {
       if (u.hp <= 0) continue;
       u.cool = Math.max(0, u.cool - dt);
+      if (u.deckAltitude !== undefined && !u.returningToDeck) {
+        u.deckAltitude += dt * 1.5;
+        if (u.deckAltitude >= TYPES[u.type].altitude) delete u.deckAltitude;
+      }
       if (u.service) {
         if (u.service.hp > 0) this.updateService(u, dt);
         continue;
       }
+      if (u.returningToDeck) continue;
       this.advanceRoute(u);
       if (u.type === "truck") {
         if (u.stopped) continue;
@@ -2290,6 +2508,11 @@ class Battle {
       if (u.hp > 0) return true;
       this.leaveService(u);
       this.stats[u.team].lost++;
+      if (TYPES[u.type].flightDeck)
+        for (const plane of this.wingAtSea(u)) {
+          delete plane.homeDeck;
+          delete plane.returningToDeck;
+        }
       for (const passenger of u.passengers || []) {
         passenger.hp = 0;
         this.stats[u.team].lost++;
