@@ -192,8 +192,7 @@ class Navigation {
     }
     return true;
   }
-  route(u, goal, traffic = false) {
-    const cost = this.gridFor(u);
+  route(u, goal, traffic = false, cost = this.gridFor(u)) {
     const congestion = traffic ? new Map() : null;
     if (traffic) {
       // Penalize occupied cells instead of closing a narrow bridge or loading bay.

@@ -3239,3 +3239,83 @@ test("enemy landing ships ferry a mixed force that attacks HQ on all three oppos
     assert(hit, id + " landed troops fire on HQ after resuming the crossing");
   }
 });
+
+test("a distant mine and well share a paid forward refinery and unload there after a checkpoint", () => {
+  let b = game("foothold");
+  const enemyBuildings = () =>
+    [...b.facilities, ...b.sites].filter(
+      (o) => o.team === "enemy" && o.hp > 0 && (o.built || o.remaining),
+    );
+  const depots = () =>
+    b.facilities.filter((o) => o.team === "enemy" && o.type === "refinery");
+  const fields = b.operation.frontier
+    .slice(0, 2)
+    .map(([, x, y]) => b.sites.find((s) => s.x === x && s.y === y));
+  const ids = fields.map((s) => s.id);
+  b.nextDecision = 1e8;
+  b.enemyStock.metal = 449;
+  assert(!b.buildForwardRefinery(enemyBuildings()));
+  for (const s of fields) assert(b.build(s, s.type, "enemy"));
+  b.updateBuildings(8);
+  assert(!b.buildForwardRefinery(enemyBuildings()));
+  const oldDistances = fields.map((s) => b.enemyHaulDistance(depots()[0], s));
+  b.enemyStock.metal++;
+  assert(b.buildForwardRefinery(enemyBuildings()));
+  assert.equal(b.enemyStock.metal, 0);
+  const forwardId = depots()[1].id;
+  assert.equal(depots()[1].remaining, 10);
+  b.enemyStock.metal = 1000;
+  assert(!b.buildForwardRefinery(enemyBuildings()));
+  b = unpackCheckpoint(
+    packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [] }),
+  ).battle;
+  assert.equal(b.refineries("enemy").length, 1);
+  advance(b, 10.1);
+  const forward = depots().find((d) => d.id === forwardId);
+  assert(forward.built);
+  const remote = ids.map((id) => b.sites.find((s) => s.id === id));
+  assert(
+    remote.every(
+      (s, i) => b.enemyHaulDistance(forward, s) < oldDistances[i] - 4,
+    ),
+  );
+  assert(!b.buildForwardRefinery(enemyBuildings()));
+  const trucks = b.units.filter(
+    (u) => u.type === "truck" && u.team === "enemy",
+  );
+  // Add a hauler already bringing a full load home along the old route.
+  const relief = b.spawn(
+    "truck",
+    { x: remote[1].x + 1.55, y: remote[1].y + 0.55 },
+    "enemy",
+  );
+  Object.assign(relief, {
+    job: remote[1],
+    manual: true,
+    cargo: 60,
+    cargoType: "oil",
+    depot: depots()[0],
+  });
+  trucks.push(relief);
+  b.staffEnemyExtractors(enemyBuildings(), trucks);
+  const delivered = new Set(),
+    dock = b.exitPoint(forward);
+  for (let i = 0; i < 1000 && delivered.size < 2; i++) {
+    const loaded = trucks
+      .filter((t) => t.depot === forward && t.cargo)
+      .map((t) => [t, t.cargoType]);
+    b.tick(0.05);
+    for (const [truck, type] of loaded)
+      if (!truck.cargo && Math.hypot(truck.x - dock.x, truck.y - dock.y) < 0.32)
+        delivered.add(type);
+  }
+  assert.deepEqual([...delivered].sort(), ["metal", "oil"]);
+  forward.hp = 0;
+  b.removeDestroyedStructures();
+  b.staffEnemyExtractors(enemyBuildings(), trucks);
+  assert(
+    trucks
+      .filter((t) => ids.includes(t.job?.id))
+      .every((t) => t.depot === depots()[0]),
+  );
+});

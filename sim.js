@@ -3080,33 +3080,102 @@ class Battle {
     ];
     return this.enemy.outposts;
   }
-  enemyHaulDistance(depot, site) {
-    const dock = this.exitPoint(depot),
-      bay = { x: site.x + 1.55, y: site.y + 0.55 };
+  haulRouteLength(dock, bay, grid) {
     if (
       islandRegion(dock, this.operation) !== islandRegion(bay, this.operation)
     )
       return Infinity;
     if (!this.nav) return distance(dock, bay);
-    if (this.haulMapVersion !== this.nav.version) {
-      this.haulMapVersion = this.nav.version;
+    const path = this.nav.route({ ...dock, type: "truck" }, bay, false, grid);
+    if (!path.length || distance(path.at(-1), bay) >= 0.45) return Infinity;
+    let length = 0,
+      previous = dock;
+    for (const point of path) {
+      length += distance(previous, point);
+      previous = point;
+    }
+    return length;
+  }
+  enemyHaulDistance(depot, site) {
+    if (!this.haulDistances || this.haulMapVersion !== this.nav?.version) {
+      this.haulMapVersion = this.nav?.version;
       this.haulDistances = new Map();
     }
     const key = depot.id + "/" + site.id;
     if (!this.haulDistances.has(key)) {
-      const path = this.nav.route({ ...dock, type: "truck" }, bay);
-      let length = 0,
-        previous = dock;
-      for (const point of path) {
-        length += distance(previous, point);
-        previous = point;
-      }
+      const bay = { x: site.x + 1.55, y: site.y + 0.55 };
       this.haulDistances.set(
         key,
-        path.length && distance(previous, bay) < 0.45 ? length : Infinity,
+        this.haulRouteLength(this.exitPoint(depot), bay),
       );
     }
     return this.haulDistances.get(key);
+  }
+  buildForwardRefinery(buildings) {
+    const depots = buildings.filter((b) => b.type === "refinery");
+    if (
+      !depots.length ||
+      depots.some((b) => !b.built) ||
+      !this.canBuy("refinery", "enemy")
+    )
+      return false;
+    const remote = buildings
+      .filter((b) => b.built && TYPES[b.type].extractionRate)
+      .map((site) => ({
+        site,
+        haul: Math.min(...depots.map((d) => this.enemyHaulDistance(d, site))),
+      }))
+      .filter((route) => route.haul >= 7.5)
+      .sort((a, b) => b.haul - a.haul);
+    const [width, depth] = TYPES.refinery.tiles;
+    for (const { site, haul } of remote) {
+      const bay = { x: site.x + 1.55, y: site.y + 0.55 };
+      const neighbors = remote.filter(
+        (other) => other.site !== site && distance(site, other.site) <= 9,
+      );
+      const limit = Math.min(6, haul - 4);
+      const candidates = [];
+      for (let dx = -6; dx <= 6; dx++)
+        for (let dy = -6; dy <= 6; dy++) {
+          const point = {
+            type: "refinery",
+            x: Math.floor(bay.x) + dx + 0.5,
+            y: Math.round(bay.y) + dy,
+          };
+          const dock = this.exitPoint(point);
+          const length = distance(dock, bay);
+          if (length > limit) continue;
+          const score = neighbors.reduce(
+            (sum, other) =>
+              sum +
+              Math.hypot(
+                dock.x - other.site.x - 1.55,
+                dock.y - other.site.y - 0.55,
+              ),
+            length,
+          );
+          candidates.push({ point, dock, score, length });
+        }
+      candidates.sort((a, b) => a.score - b.score || a.length - b.length);
+      let grid;
+      for (const { point, dock } of candidates) {
+        if (!this.footprint("refinery", point, "enemy").valid) continue;
+        if (this.nav) {
+          if (this.nav.groundRegion(dock) !== this.nav.groundRegion(bay))
+            continue;
+          // Test the truck route with the proposed building already occupying its tiles.
+          grid ||= new Float32Array(this.nav.cost.length);
+          grid.set(this.nav.cost);
+          this.nav.blockFootprint(grid, point, width, depth);
+        }
+        if (
+          this.haulRouteLength(dock, bay, grid) <= limit &&
+          this.build(point, "refinery", "enemy")
+        )
+          return true;
+      }
+    }
+    return false;
   }
   staffEnemyExtractors(buildings, trucks) {
     const regions = new Map();
@@ -3180,6 +3249,11 @@ class Battle {
         best.depot = depot;
         if (best.job !== site || !best.manual) this.assign(best, site);
       }
+      // A shorter haul can leave spare trucks on their previous assignment.
+      for (const truck of available) {
+        const local = region.slots.find(slot => slot.site === truck.job);
+        if (local && !truck.service) truck.depot = local.depot;
+      }
       if (
         !ordered &&
         region.trucks.length + region.incoming < region.slots.length &&
@@ -3207,9 +3281,11 @@ class Battle {
       )
         continue;
       for (const depot of depots) {
-        if (distance(depot, site) > BUILD_RADIUS) continue;
+        if (distance(depot, site) > 28) continue;
         const length = this.enemyHaulDistance(depot, site);
-        if (length > 16) continue;
+        if (length > 28) continue;
+        if (length > 16 && this.enemyStock.metal < TYPES[site.type].cost[0] + TYPES.refinery.cost[0])
+          continue;
         if (
           !expansion ||
           (site.type === expansion.type && length < shortest) ||
@@ -3512,6 +3588,7 @@ class Battle {
     const trucks = troops.filter((u) => u.type === "truck");
     const mine = buildings.find((b) => b.type === "metal" && b.built);
     const well = buildings.find((b) => b.type === "oil" && b.built);
+    if (!contact && this.buildForwardRefinery(buildings)) return;
     if (this.staffEnemyExtractors(buildings, trucks)) return;
     for (const type of ["seaTurret", "airTurret"]) {
       const saving =
