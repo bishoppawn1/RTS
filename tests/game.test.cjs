@@ -851,7 +851,8 @@ test("a barracks opening can win either operation on standard pressure with earn
       lineup = ["rocketeer", "infantry", "gunner", "medic"];
     let produced = 0,
       nextPush = 0;
-    for (let i = 0; i < 9000 && !b.end; i++) {
+    // Allow reinforcements time to cross the expanded front between pushes.
+    for (let i = 0; b.time < 12 * 60 && !b.end; i++) {
       if (i % 30 === 0) {
         if (b.train(barracks, lineup[produced % 4])) produced++;
         const army = b.units.filter(
