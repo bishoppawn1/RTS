@@ -2560,6 +2560,7 @@ class Battle {
           (u) =>
             u.team === carrier.team &&
             u.hp > 0 &&
+            (!carrier.embarkIds || carrier.embarkIds.includes(u.id)) &&
             cargoSpace(carrier, u) > 0 &&
             (!landingShip || this.landingGround(u)) &&
             distance(u, point) <= TYPES[carrier.type].pickupRange,
@@ -2610,6 +2611,10 @@ class Battle {
           Object.assign(u, p, { aboard: false, stopped: false });
           delete u.pathKey;
           this.units.push(u);
+          if (carrier.team === "enemy" && carrier.landingRun) {
+            u.raiding = true;
+            this.command([u], this.hq, null, "attackMove");
+          }
           count++;
         }
       }
@@ -2955,6 +2960,7 @@ class Battle {
       barracks: [-4.5, -18],
       factory: [-2.5, -11],
       helipad: [-6.5, -11],
+      navalBureau: [-12, -14],
       shipyard: [shore(this.enemy.y) + 3.5, -13],
     };
     const [originalX, originalY] = anchors[type];
@@ -3220,13 +3226,104 @@ class Battle {
     this.enemy.nextExpansionRecruit = this.recruitIndex + 4;
     return true;
   }
+  assaultBeach(ship, loading) {
+    const base = loading ? this.enemy : this.hq;
+    const region = this.nav.groundRegion(this.nav.snap(base));
+    const offsets = [7, -7, 11, -11, 4, -4, 15, -15];
+    for (let i = 0; i < offsets.length; i++) {
+      const y = base.y + offsets[(i + (ship.beachAttempt || 0)) % offsets.length];
+      const banks = waterBanks(y, this.operation);
+      const point = { x: loading ? banks[1] + 1.3 : banks[0] - 1.3, y };
+      if (this.nav.groundRegion(point) !== region) continue;
+      const berth = this.beachBerth(point);
+      if (berth && this.nav.route(ship, berth).length) return point;
+    }
+    return null;
+  }
+  directLandingShip(ship, troops) {
+    if (ship.mission) {
+      // A new coastal structure can cut off a berth while the ship is en route.
+      if (!ship.goal || ship.pathKey !== this.nav.cell(ship.goal) + ":" + this.nav.version ||
+          ship.pathEnd) return;
+      this.stopUnits([ship]);
+      delete ship.stagingBeach;
+      ship.beachAttempt = (ship.beachAttempt || 0) + 1;
+    }
+    if (ship.landingRun && !ship.passengers.length) {
+      delete ship.landingRun;
+      delete ship.embarkIds;
+      delete ship.stagingBeach;
+    }
+    const embarked = ship.passengers;
+    if (embarked.some(u => TYPES[u.type].armor) && embarked.some(u => TYPES[u.type].infantry))
+      ship.landingRun = true;
+    if (ship.landingRun) {
+      const point = this.assaultBeach(ship, false);
+      if (point && this.airlift(ship, point, "unload"))
+        ship.beachAttempt = (ship.beachAttempt || 0) + 1;
+      return;
+    }
+    const beach = ship.stagingBeach;
+    if (!beach || !this.beachBerth(beach))
+      ship.stagingBeach = this.assaultBeach(ship, true);
+    if (!ship.stagingBeach) return;
+    const available = troops.filter(u => !u.raiding && !u.service && !u.retaliation &&
+      this.nav.groundRegion(u) === this.nav.groundRegion(ship.stagingBeach));
+    const tank = available.find(u => u.type === "tank" || u.type === "lightTank");
+    const infantry = available.filter(u => TYPES[u.type].infantry && TYPES[u.type].damage);
+    const squad = [...(tank && !embarked.some(u => TYPES[u.type].armor) ? [tank] : []),
+      ...infantry.slice(0, Math.max(0, 3 - embarked.filter(u => TYPES[u.type].infantry).length))];
+    ship.embarkIds = squad.map(u => u.id);
+    for (const u of squad)
+      if (distance(u, ship.stagingBeach) > 1.85 &&
+          (!u.goal || distance(u.goal, ship.stagingBeach) > 0.5))
+        this.command([u], ship.stagingBeach, null, "move");
+    const party = [...embarked, ...squad];
+    if (party.some(u => TYPES[u.type].armor) && party.some(u => TYPES[u.type].infantry) &&
+        squad.every(u => distance(u, ship.stagingBeach) <= TYPES.landingShip.pickupRange))
+      this.airlift(ship, ship.stagingBeach, "pickup");
+  }
+  fundLandingForce(buildings, troops, factory, barracks) {
+    if (!this.recruitIndex) return false;
+    const yard = buildings.find(b => b.type === "shipyard");
+    if (!yard) {
+      this.enemyConstruction("shipyard");
+      return true;
+    }
+    if (!yard.built) return false;
+    if (!this.hasResearch("enemy", "amphibiousLift")) {
+      const bureau = buildings.find(b => b.type === "navalBureau");
+      if (!bureau) {
+        this.enemyConstruction("navalBureau");
+        return true;
+      }
+      if (!bureau.built || bureau.project) return false;
+      this.startResearch(bureau, "amphibiousLift", "enemy");
+      return true;
+    }
+    const ship = troops.find(u => u.type === "landingShip");
+    if (!ship && !yard.queue.some(j => j.type === "landingShip")) {
+      this.train(yard, "landingShip", "enemy");
+      return true;
+    }
+    const home = troops.filter(u => !u.raiding && islandRegion(u, this.operation) === islandRegion(this.enemy, this.operation));
+    if (!home.some(u => u.type === "tank" || u.type === "lightTank") &&
+        !factory.queue.some(j => j.type === "lightTank"))
+      return this.train(factory, "lightTank", "enemy");
+    if (home.filter(u => u.type === "infantry").length + barracks.queue.filter(j => j.type === "infantry").length < 3)
+      return this.train(barracks, "infantry", "enemy");
+    return false;
+  }
   enemyTurn() {
     const buildings = [...this.facilities, ...this.sites].filter(
       (b) => b.team === "enemy" && (b.built || b.remaining) && b.hp > 0,
     );
     const troops = this.units.filter((u) => u.team === "enemy" && u.hp > 0);
+    const ferry = this.operation.oppositeShore && this.nav && troops.find(u => u.type === "landingShip");
+    if (ferry && !ferry.service) this.directLandingShip(ferry, troops);
     for (const unit of troops)
       if (
+        unit !== ferry && !ferry?.embarkIds?.includes(unit.id) &&
         !unit.raiding &&
         !unit.carrierDefense &&
         !unit.returningToDeck &&
@@ -3240,6 +3337,7 @@ class Battle {
     outposts.sort((a, b) => distance(a, this.enemy) - distance(b, this.enemy));
     const reinforcements = troops.filter(
       (u) =>
+        u !== ferry && !ferry?.embarkIds?.includes(u.id) &&
         u.type !== "truck" && u.type !== "scoutCar" &&
         !u.aboard && !u.onPad && !u.retaliation && !u.raiding &&
         !u.service &&
@@ -3442,6 +3540,8 @@ class Battle {
       this.enemyConstruction(missing);
       return;
     }
+    if (this.operation.oppositeShore && this.nav && factory && barracks &&
+        this.fundLandingForce(buildings, troops, factory, barracks)) return;
     if (!contact && this.expandEnemyHarvest()) return;
     if (reinforcements.length >= 9 || !factory || !barracks) return;
     if (

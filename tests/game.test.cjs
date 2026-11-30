@@ -3216,3 +3216,26 @@ test("the northern economy staffs every working island extractor and replaces a 
   assert(!staff(), "the paid replacement remains reserved after reloading");
   assert.equal(b.enemyStock.metal, 500);
 });
+
+test("enemy landing ships ferry a mixed force that attacks HQ on all three opposite-shore maps", () => {
+  for (const id of ["tidewater", "narrows", "saltmarsh"]) {
+    let b = game(id), shipId, hit = false;
+    const cargo = new Set();
+    for (let i = 0; i < 3500 && !hit; i++) {
+      b.tick(0.1);
+      const ship = b.units.find(u => u.team === "enemy" && u.type === "landingShip");
+      if (!shipId && ship?.landingRun && ship.mission === "unload") {
+        shipId = ship.id;
+        assert(b.hasResearch("enemy", "amphibiousLift"), id);
+        assert(ship.passengers.some(u => u.type === "tank" || u.type === "lightTank"), id);
+        assert(ship.passengers.some(u => u.type === "infantry"), id);
+        for (const u of ship.passengers) cargo.add(u.id);
+        const save = packCheckpoint(b, {camera:{x:0,y:0,zoom:1},selection:[]});
+        b = unpackCheckpoint(save).battle;
+      }
+      hit = b.shots.some(s => s.tx === b.hq.x && s.ty === b.hq.y &&
+        b.units.some(u => cargo.has(u.id) && u.raiding && u.x === s.x && u.y === s.y));
+    }
+    assert(hit, id + " landed troops fire on HQ after resuming the crossing");
+  }
+});
