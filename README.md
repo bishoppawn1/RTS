@@ -1,6 +1,6 @@
 # Iron Basin
 
-A single-player isometric strategy game about keeping a supply line running while an opposing base builds its own army. Both 80 × 80 maps have distant starting bases and forward clearings with metal and oil that either side can claim.
+A single-player isometric strategy game about keeping a supply line running while an opposing base builds its own army. All six 80 × 80 maps have distant starting bases and forward clearings with metal and oil that either side can claim.
 
 - [Play Foothold](https://bishoppawn1.github.io/RTS/) to command ground forces and helicopters in the river basin.
 - [Play Tidewater](https://bishoppawn1.github.io/RTS/?operation=tidewater) to launch patrol boats and coastal monitors from a shipyard.
