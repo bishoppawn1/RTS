@@ -3319,3 +3319,49 @@ test("a distant mine and well share a paid forward refinery and unload there aft
       .every((t) => t.depot === depots()[0]),
   );
 });
+
+test("escorts engage a spotted beach battery before the convoy unloads", () => {
+  const b = game("tidewater");
+  b.oil = 100;
+  const battery = b.build(plot(b, "seaTurret", {x:9, y:5}), "seaTurret");
+  let held = false, engaged = false, landed = false;
+  const cargo = new Set();
+  for (let tick = 0; tick < 5200 && !landed; tick++) {
+    b.tick(0.1);
+    const ferry = b.units.find(u => u.type === "landingShip" && u.team === "enemy");
+    if (!ferry) continue;
+    if (ferry.landingRun) {
+      for (const u of ferry.passengers) cargo.add(u.id);
+      if (ferry.batteryContact === battery.id && battery.hp > 0) {
+        held ||= ferry.waitForEscort && ferry.passengers.length > 0;
+        engaged ||= b.units.some(u => ferry.escortIds.includes(u.id) &&
+          u.order === battery && battery.hp < battery.maxHp);
+      }
+    }
+    landed = b.units.some(u => cargo.has(u.id) && u.raiding);
+    if (landed) assert(battery.hp <= 0);
+  }
+  assert(held && engaged && landed);
+});
+
+test("new starts offer more factory placements and keep both relocated deposits accessible", () => {
+  for (const id of ["foothold","tidewater","switchback","longreach","narrows","saltmarsh","brokenIsles"]) {
+    const old = game(id, 5), fresh = game(id);
+    const placements = b => {
+      let count = 0;
+      for (let x = -14; x <= 10; x++)
+        for (let y = -13; y <= 11; y++)
+          if (b.footprint("factory", {x, y}).valid) count++;
+      return count;
+    };
+    assert(placements(fresh) > placements(old), id);
+    assert.equal(fresh.sites.length, old.sites.length);
+    for (const site of fresh.sites.slice(2,4)) {
+      assert(Math.hypot(site.x - fresh.hq.x, site.y - fresh.hq.y) > 15, id);
+      const bay = {x:site.x+1.55, y:site.y+.55};
+      assert(fresh.nav.cost[fresh.nav.cell(site)] && fresh.nav.cost[fresh.nav.cell(bay)], id);
+    }
+    const saved = unpackCheckpoint(packCheckpoint(old, {camera:{x:0,y:0,zoom:1}, selection:[]})).battle;
+    assert.deepEqual(saved.sites.slice(2,4).map(s => [s.x,s.y]), old.sites.slice(2,4).map(s => [s.x,s.y]));
+  }
+});

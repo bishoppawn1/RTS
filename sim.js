@@ -1153,7 +1153,7 @@ function bound(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 class Battle {
-  constructor(operationId = "foothold", pressure = "standard", layout = 5) {
+  constructor(operationId = "foothold", pressure = "standard", layout = 6) {
     this.operationId = Object.hasOwn(OPERATIONS, operationId)
       ? operationId
       : "foothold";
@@ -1190,11 +1190,12 @@ class Battle {
     this.oilDelivered = false;
     this.hq = this.make("hq", BASE);
     this.enemy = this.make("enemyHQ", this.operation.enemy, "enemy");
+    const spareFields = layout >= 6 ? expansionFields[this.operationId] : [[-9, 3.4], [-10, -9]];
     this.sites = [
       ["metal", 0, -5.5, true],
       ["oil", this.operation.oil.x, this.operation.oil.y, false],
-      ["metal", -9, 3.4, false],
-      ["oil", -10, -9, false],
+      ["metal", ...spareFields[0], false],
+      ["oil", ...spareFields[1], false],
       ["metal", this.campX(-12), -44 + shift.y, true, "enemy"],
       ["oil", this.campX(-13), -48 + shift.y, false, "enemy"],
     ].map(([type, x, y, built, team]) => ({
@@ -2540,6 +2541,10 @@ class Battle {
   }
   finishAirlift(carrier) {
     const mission = carrier.mission;
+    if (mission === "unload" && carrier.landingRun && carrier.team === "enemy") {
+      this.directEscorts(carrier, this.units.filter(u => u.team === "enemy" && u.hp > 0));
+      if (carrier.waitForEscort) return;
+    }
     carrier.mission = null;
     const manifest = carrier.passengers;
     const landingShip = TYPES[carrier.type].landingCraft,
@@ -3316,6 +3321,51 @@ class Battle {
     }
     return null;
   }
+  directEscorts(ship, troops) {
+    const outbound = ship.landingRun && ship.mission === "unload";
+    const oldIds = ship.escortIds || [];
+    const ships = troops.filter(u => !u.service && (u.type === "monitor" || u.type === "patrolBoat"))
+      .sort((a, b) => Number(oldIds.includes(b.id)) - Number(oldIds.includes(a.id)) ||
+        distance(a, ship) - distance(b, ship));
+    const escorts = [...ships.filter(u => u.type === "monitor").slice(0, ship.batteryContact ? 3 : 1),
+      ...ships.filter(u => u.type === "patrolBoat").slice(0, 1)];
+    ship.escortIds = escorts.map(u => u.id);
+    let battery;
+    if (outbound) {
+      battery = this.facilities.find(b => b.team === "ally" && b.type === "seaTurret" &&
+        b.hp > 0 && b.built && distance(b, ship.beachPoint) <= TYPES.seaTurret.range + 2 &&
+        (b.id === ship.batteryContact || troops.some(u =>
+          distance(u, b) <= sightRadius(u.type) || u.retaliation === b || u.engagement === b)));
+    }
+    ship.batteryContact = battery?.id;
+    let screen = ship;
+    if (outbound) {
+      const berth = ship.goal || this.beachBerth(ship.beachPoint);
+      if (berth) {
+        const key = this.nav.cell(berth) + ":" + this.nav.version;
+        const path = ship.pathKey === key ? ship.path : this.nav.route(ship, berth);
+        screen = path?.[Math.min(20, path.length - 1)] || berth;
+      }
+    }
+    // Advance behind an escort along the actual sailing lane, including around tidal bars.
+    const closeCover = escorts.some(u => u.type === "monitor" &&
+      (distance(u, ship) < 12 || distance(u, screen) < 7));
+    ship.waitForEscort = outbound && (!!battery || !closeCover || !escorts.some(u => distance(u, screen) < 7));
+    for (const u of escorts) {
+      if (!oldIds.includes(u.id)) this.stopUnits([u]);
+      u.raiding = false;
+      // Leave the last few tiles of the beach approach free for the transport.
+      const point = outbound && distance(screen, ship.beachPoint) < 6
+        ? this.nav.snap({x: screen.x + 3, y: screen.y + (u.type === "monitor" ? -3 : 3)}, this.nav.waterCost)
+        : screen;
+      if (battery) {
+        if (u.order !== battery) this.command([u], battery, battery);
+      } else if (distance(u, point) > (outbound ? 4 : 5) &&
+          (!u.goal || u.order || distance(u.goal, point) > 2)) {
+        this.command([u], point, null, outbound ? "attackMove" : "move");
+      }
+    }
+  }
   directLandingShip(ship, troops) {
     if (ship.mission) {
       // A new coastal structure can cut off a berth while the ship is en route.
@@ -3382,6 +3432,12 @@ class Battle {
       this.train(yard, "landingShip", "enemy");
       return true;
     }
+    if (ship) {
+      const monitors = troops.filter(u => u.type === "monitor").length +
+        yard.queue.filter(job => job.type === "monitor").length;
+      if (monitors < (ship.batteryContact ? 3 : 1))
+        return this.train(yard, "monitor", "enemy");
+    }
     const home = troops.filter(u => !u.raiding && islandRegion(u, this.operation) === islandRegion(this.enemy, this.operation));
     if (!home.some(u => u.type === "tank" || u.type === "lightTank") &&
         !factory.queue.some(j => j.type === "lightTank"))
@@ -3396,10 +3452,13 @@ class Battle {
     );
     const troops = this.units.filter((u) => u.team === "enemy" && u.hp > 0);
     const ferry = this.operation.oppositeShore && this.nav && troops.find(u => u.type === "landingShip");
-    if (ferry && !ferry.service) this.directLandingShip(ferry, troops);
+    if (ferry && !ferry.service) {
+      this.directLandingShip(ferry, troops);
+      this.directEscorts(ferry, troops);
+    }
     for (const unit of troops)
       if (
-        unit !== ferry && !ferry?.embarkIds?.includes(unit.id) &&
+        unit !== ferry && !ferry?.embarkIds?.includes(unit.id) && !ferry?.escortIds?.includes(unit.id) &&
         !unit.raiding &&
         !unit.carrierDefense &&
         !unit.returningToDeck &&
@@ -3413,7 +3472,7 @@ class Battle {
     outposts.sort((a, b) => distance(a, this.enemy) - distance(b, this.enemy));
     const reinforcements = troops.filter(
       (u) =>
-        u !== ferry && !ferry?.embarkIds?.includes(u.id) &&
+        u !== ferry && !ferry?.embarkIds?.includes(u.id) && !ferry?.escortIds?.includes(u.id) &&
         u.type !== "truck" && u.type !== "scoutCar" &&
         !u.aboard && !u.onPad && !u.retaliation && !u.raiding &&
         !u.service &&
@@ -3966,7 +4025,7 @@ class Battle {
     this.updateDeckReturns(dt);
     this.prepareMarch();
     for (const carrier of this.units)
-      if (carrier.mission && !carrier.goal && carrier.hp > 0)
+      if (carrier.mission && !carrier.goal && !carrier.waitForEscort && carrier.hp > 0)
         this.finishAirlift(carrier);
     const targets = { ally: [], enemy: [] };
     for (const unit of this.units) targets[unit.team].push(unit);
@@ -4002,6 +4061,7 @@ class Battle {
       const stats = TYPES[u.type],
         range = stats.range;
       if (stats.seats) {
+        if (u.waitForEscort) continue;
         if (u.goal && this.move(u, u.goal, dt, stats.speed)) u.goal = null;
         continue;
       }

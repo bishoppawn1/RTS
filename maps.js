@@ -516,3 +516,14 @@ for (const [id, x, y, northernCoast, beach, brief] of [
   op.roads = trimTerrainRoads(op);
   OPERATIONS[id] = op;
 }
+
+// Move the spare starting deposits off the construction plots in fresh matches.
+const expansionFields = {
+  foothold: [[-19, 7], [-20, -6]],
+  tidewater: [[-19, 7], [-26, -4]],
+  narrows: [[-19, 7], [-20, -6]],
+  saltmarsh: [[-19, 7], [-20, -6]],
+  switchback: [[-18, 12], [-22, -13]],
+  longreach: [[-18, 7], [-20, -6]],
+  brokenIsles: [[-25, 19], [5, -34]],
+};
