@@ -2267,7 +2267,7 @@ test("allied and enemy units separate by movement layer, including large hulls",
   assert.equal(heli.y, truck.y);
 });
 
-test("six haulers keep a shared mine working with one loader and spaced approaches", () => {
+test("six overlapping haulers keep a shared mine working with one loader", () => {
   const b = game();
   b.nextDecision = 1e8;
   const first = b.units.find((u) => u.team === "ally" && u.type === "truck");
@@ -2284,9 +2284,14 @@ test("six haulers keep a shared mine working with one loader and spaced approach
     assert(haulers.filter((u) => u.progress > 0).length <= 1);
   }
   assert(b.stats.ally.metalDelivered >= 210);
-  for (const [i, u] of haulers.entries())
-    for (const v of haulers.slice(0, i))
-      assert(Math.hypot(u.x - v.x, u.y - v.y) > 0.78);
+  const held = b.spawn("heavyTank", first);
+  b.stopUnits(haulers);
+  for (const u of haulers) {
+    u.x = held.x;
+    u.y = held.y;
+  }
+  advance(b, 0.5);
+  assert(haulers.every((u) => u.x === held.x && u.y === held.y));
 });
 
 test("strafing survives a checkpoint mid-burst, respects armor and only hits hostile ground troops", () => {
@@ -2359,6 +2364,198 @@ test("strike aircraft circle back on focused armor and land heavier forward hits
   assert.equal(hits, 4);
 });
 
+test("a mixed formation matches pace and releases a member on a new order", () => {
+  const b = new Battle();
+  b.units = [];
+  b.nextDecision = 1e8;
+  const types = ["infantry", "lightTank", "heavyTank", "gunner"];
+  const squad = types.map((t, i) =>
+    b.spawn(t, { x: -20 + (i % 2) * 1.28, y: -21 + Math.floor(i / 2) * 1.28 }),
+  );
+  b.command(squad, { x: -6.36, y: -20.36 }, null, "move");
+  const original = squad.map((u) => ({ ...u }));
+  advance(b, 7);
+  const travel = squad.map((u, i) =>
+    Math.hypot(u.x - original[i].x, u.y - original[i].y),
+  );
+  assert(
+    Math.min(...travel) > 4.5 &&
+      Math.max(...travel) - Math.min(...travel) < 0.1,
+  );
+  const light = squad[1];
+  b.command([light], { x: -3, y: -20 }, null, "move");
+  assert(!light.march);
+  assert.equal(
+    new Set(squad.filter((u) => u !== light).map((u) => u.march.id)).size,
+    1,
+  );
+  advance(b, 25);
+  assert(squad.every((u) => !u.goal));
+});
+
+test("two mixed columns pass a blocker on the Foothold bridge and regain their slots after a checkpoint", () => {
+  let b = game();
+  b.units = [];
+  b.nextDecision = 1e8;
+  const center = 14.5;
+  const blocker = b.spawn("heavyTank", { x: center, y: 2 });
+  b.stopUnits([blocker]);
+  const goals = new Map();
+  for (const dir of [1, -1]) {
+    const group = [
+      "heavyTank",
+      "infantry",
+      "lightTank",
+      "gunner",
+      "tank",
+      "medic",
+    ].map((t, i) =>
+      b.spawn(
+        t,
+        b.nav.snap({
+          x: center - dir * (7 + (i % 3) * 1.3),
+          y: 5 + Math.floor(i / 3) * 1.4,
+        }),
+      ),
+    );
+    b.command(
+      group,
+      { x: center + dir * 9, y: 8 },
+      null,
+      dir === 1 ? "move" : "attackMove",
+    );
+    for (const u of group) goals.set(u.id, { ...u.goal });
+  }
+  let checkpoint = false;
+  const crossed = new Set();
+  for (let i = 0; i < 2200; i++) {
+    b.tick(0.05);
+    for (const u of b.units.filter((u) => goals.has(u.id))) {
+      assert(b.nav.cost[b.nav.cell(u)], "troops stay on navigable ground");
+      if (Math.abs(u.x - center) < 0.55 && Math.abs(u.y - 2.65) < 1.5)
+        crossed.add(u.id);
+    }
+    if (!checkpoint && crossed.size >= 2) {
+      b = unpackCheckpoint(
+        packCheckpoint(b, {
+          camera: { x: center, y: 2, zoom: 1 },
+          selection: [],
+        }),
+      ).battle;
+      checkpoint = true;
+    }
+  }
+  assert(checkpoint);
+  assert.equal(crossed.size, goals.size);
+  for (const u of b.units.filter((u) => goals.has(u.id))) {
+    const dest = goals.get(u.id);
+    assert(!u.goal && Math.hypot(u.x - dest.x, u.y - dest.y) < 0.25);
+  }
+});
+
+test("trucks drive through parked troops in either direction and still take damage", () => {
+  const b = new Battle();
+  b.units = [];
+  b.nextDecision = 1e8;
+  const tank = b.spawn("heavyTank", { x: -14, y: -20 });
+  const a = b.spawn("truck", { x: -18, y: -20 }),
+    c = b.spawn("truck", { x: -10, y: -20 });
+  b.command([a], c, null, "move");
+  b.command([c], { x: -18, y: -20 }, null, "move");
+  let nearest = 10;
+  for (let i = 0; i < 160; i++) {
+    b.tick(0.05);
+    nearest = Math.min(nearest, Math.abs(a.x - tank.x));
+    assert.equal(a.y, -20);
+    assert.equal(c.y, -20);
+  }
+  assert(nearest < 0.08 && a.x > -10.05 && c.x < -17.95);
+  assert.equal(tank.x, -14);
+  const foe = b.spawn("infantry", { x: a.x + 1, y: a.y }, "enemy");
+  b.command([foe], a, a);
+  b.tick(0.05);
+  assert(a.hp < a.maxHp);
+});
+
+test("a carrier cycles its included wing through combat, moving-deck recovery, refueling and relaunch", () => {
+  const b = game("tidewater");
+  b.nextDecision = 1e8;
+  b.oil = 200;
+  const deck = b.deploy(b.build(plot(b, "shipyard"), "shipyard"), "carrier");
+  Object.assign(deck, { x: 20, y: -18 });
+  const [fighter, strike] = deck.passengers;
+  const contact = b.spawn("monitor", { x: 27, y: -18 }, "enemy");
+  contact.cool = 1000;
+  b.tick(0.05);
+  assert(fighter.carrierDefense && strike.order === contact && !strike.aboard);
+  b.command([deck], { x: 24, y: -13 }, null, "move");
+  strike.fuel = 12;
+  b.tick(0.05);
+  assert(strike.returningToDeck && !strike.carrierDefense);
+  for (let i = 0; i < 300 && !strike.aboard; i++) b.tick(0.05);
+  assert(strike.aboard && strike.fuel < 13);
+  assert.equal(b.launchWing(deck, contact, contact), 0);
+  const restored = unpackCheckpoint(
+    packCheckpoint(b, {
+      camera: { x: 20, y: -18, zoom: 1 },
+      selection: [deck],
+    }),
+  );
+  const saved = restored.selection[0],
+    plane = saved.passengers.find((u) => u.id === strike.id);
+  assert.equal(plane.fuel, strike.fuel);
+  advance(restored.battle, 6);
+  assert(plane.aboard);
+  advance(restored.battle, 4);
+  assert(!plane.aboard && plane.carrierDefense && plane.fuel > 75);
+});
+
+test("fixed-wing aircraft divert to surviving helipads, refuel, or run dry without a base", () => {
+  const b = new Battle();
+  b.nextDecision = 1e8;
+  b.units = [];
+  const makePad = (x, team) => {
+    const pad = Object.assign(b.make("helipad", { x, y: -20 }, team), {
+      built: true,
+      remaining: 0,
+      queue: [],
+    });
+    b.facilities.push(pad);
+    return pad;
+  };
+  const near = makePad(-12, "ally"),
+    backup = makePad(-18, "ally");
+  makePad(-11, "enemy");
+  const plane = b.spawn("maritimePlane", { x: -10, y: -20 });
+  plane.fuel = 13.5;
+  b.tick(0.05);
+  assert.equal(plane.fuelPad, near.id);
+  near.hp = 0;
+  b.removeDestroyedStructures();
+  b.tick(0.05);
+  assert.equal(plane.fuelPad, backup.id);
+  advance(b, 5);
+  assert(plane.onPad && plane.fuel < 40);
+  const old = JSON.parse(
+    packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [plane] }),
+  );
+  const loaded = unpackCheckpoint(JSON.stringify(old));
+  advance(loaded.battle, 10);
+  assert(!loaded.selection[0].onPad && loaded.selection[0].fuel > 70);
+  const record = old.records.find((o) => o.id === plane.id);
+  delete record.fuel;
+  delete record.onPad;
+  delete record.fuelPad;
+  delete record.fuelSlot;
+  assert.equal(unpackCheckpoint(JSON.stringify(old)).selection[0].fuel, 80);
+  backup.hp = 0;
+  b.removeDestroyedStructures();
+  plane.fuel = 0.1;
+  advance(b, 0.3);
+  assert(!b.units.includes(plane));
+  assert.equal(b.stats.ally.lost, 1);
+});
+
 test("each new front connects both bases and its distinct forward deposits", () => {
   const layouts = new Set();
   for (const id of ["switchback", "longreach", "narrows", "saltmarsh"]) {
@@ -2414,4 +2611,13 @@ test("reserves intercept supply threats and raiders resume their advance after c
   b.enemyTurn();
   assert(!raider.supplyRaid && !raider.order);
   assert(Math.hypot(raider.goal.x-b.hq.x, raider.goal.y-b.hq.y) < 2);
+});
+
+test("mixed columns use the actual riverbanks on Switchback", () => {
+  const b = new Battle("switchback");
+  const group = ["tank", "infantry"].map((type, i) =>
+    b.spawn(type, {x: -2, y: -23 + i}),
+  );
+  b.command(group, {x: 8, y: -23}, null, "move");
+  assert(group.every(u => u.march.crossing === 1));
 });

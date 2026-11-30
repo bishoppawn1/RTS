@@ -46,7 +46,9 @@ class Navigation {
       }
       if (
         inWater(x, y, operation, -0.13) &&
-        (operation.coastal || Math.abs(y - 2.65) > 0.42)
+        (operation.coastal ||
+          Math.abs(y - BRIDGE.y) > BRIDGE.halfWidth ||
+          Math.abs(x - BRIDGE.x) > BRIDGE.halfLength)
       )
         continue;
       const paved = this.sim.operation.roads.some((path) =>
@@ -62,6 +64,7 @@ class Navigation {
     return cost;
   }
   rebuild() {
+    this.bridgeLanes = new Map();
     this.version++;
     this.waterCost.set(this.waterTerrain);
     this.deepWaterCost.set(this.deepWaterTerrain);
@@ -79,6 +82,17 @@ class Navigation {
         this.blockFootprint(this.deepWaterCost, s, w + 5.8, d + 5.8);
       }
     }
+  }
+  bridgeLane(dir) {
+    if (!this.bridgeLanes.has(dir)) {
+      const y = BRIDGE.y - dir * 0.68,
+        bank = BRIDGE.halfLength + 0.85;
+      this.bridgeLanes.set(dir, {
+        entry: this.snap({ x: BRIDGE.x - dir * bank, y }),
+        exit: this.snap({ x: BRIDGE.x + dir * bank, y }),
+      });
+    }
+    return this.bridgeLanes.get(dir);
   }
   blockFootprint(grid, s, w, d) {
     // Cells precisely on the footprint boundary remain traversable.
@@ -148,6 +162,7 @@ class Navigation {
       for (const peer of this.sim.units) {
         if (
           peer === u ||
+          peer.type === "truck" ||
           TYPES[peer.type].altitude ||
           !!TYPES[peer.type].naval !== !!TYPES[u.type].naval ||
           distance(u, peer) > 6

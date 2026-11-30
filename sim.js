@@ -956,10 +956,16 @@ function distance(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 function unitAltitude(unit) {
+  if (unit.onPad) return 0.15;
   return unit.deckAltitude ?? TYPES[unit.type]?.altitude ?? 0;
 }
 const FIGHTER_FIRE_HALF_ANGLE = Math.PI / 10;
 const CARRIER_ALERT_RANGE = 11;
+const FLIGHT_FUEL = 80;
+const REFUEL_RATE = 8;
+function flightReady(plane) {
+  return (plane.fuel ?? FLIGHT_FUEL) >= FLIGHT_FUEL;
+}
 
 function flyFighterHeading(u, heading, dt) {
   const stats = TYPES[u.type];
@@ -1003,10 +1009,11 @@ function movementLayer(type) {
 }
 function unitRadius(type) {
   const t = TYPES[type];
+  if (type === "truck") return 0;
   if (t.naval) return t.hullLength ? Math.min(1.2, t.hullLength * 0.24) : 0.65;
   if (t.infantry) return 0.24;
   if (type === "heavyTank") return 0.57;
-  return type === "truck" || t.altitude ? 0.42 : 0.48;
+  return t.altitude ? 0.42 : 0.48;
 }
 function displaceUnit(unit, dx, dy, nav) {
   const grid = nav && !TYPES[unit.type].altitude && nav.gridFor(unit);
@@ -1190,17 +1197,31 @@ class Battle {
   updateSight() {
     this.visibleTiles.fill(0);
     for (const source of [...this.units, ...this.structures]) {
-      if (source.team !== "ally" || source.hp <= 0 || source.aboard ||
-          (source.angle === undefined && !source.built && source !== this.hq)) continue;
+      if (
+        source.team !== "ally" ||
+        source.hp <= 0 ||
+        source.aboard ||
+        (source.angle === undefined && !source.built && source !== this.hq)
+      )
+        continue;
       const stats = TYPES[source.type];
-      const radius = stats.altitude || source.type === "scoutCar" ? 15 :
-        Math.max(11, (stats.range || 0) + 3);
-      for (let y = Math.max(MAP.top, Math.ceil(source.y - radius - 0.5));
-           y <= Math.min(MAP.bottom - 1, source.y + radius - 0.5); y++) {
-        const width = Math.sqrt(Math.max(0, radius ** 2 - (y + 0.5 - source.y) ** 2));
+      const radius =
+        stats.altitude || source.type === "scoutCar"
+          ? 15
+          : Math.max(11, (stats.range || 0) + 3);
+      for (
+        let y = Math.max(MAP.top, Math.ceil(source.y - radius - 0.5));
+        y <= Math.min(MAP.bottom - 1, source.y + radius - 0.5);
+        y++
+      ) {
+        const width = Math.sqrt(
+          Math.max(0, radius ** 2 - (y + 0.5 - source.y) ** 2),
+        );
         const row = (y - MAP.top) * MAP.size - MAP.left;
-        const start = row + Math.max(MAP.left, Math.ceil(source.x - width - 0.5));
-        const end = row + Math.min(MAP.right, Math.floor(source.x + width - 0.5) + 1);
+        const start =
+          row + Math.max(MAP.left, Math.ceil(source.x - width - 0.5));
+        const end =
+          row + Math.min(MAP.right, Math.floor(source.x + width - 0.5) + 1);
         this.visibleTiles.fill(1, start, end);
         this.explored.fill(1, start, end);
       }
@@ -1209,12 +1230,18 @@ class Battle {
     this.sightVersion = (this.sightVersion || 0) + 1;
   }
   inSight(x, y, tiles = this.visibleTiles) {
-    if (x < MAP.left || x >= MAP.right || y < MAP.top || y >= MAP.bottom) return false;
-    return !!tiles[(Math.floor(y) - MAP.top) * MAP.size + Math.floor(x) - MAP.left];
+    if (x < MAP.left || x >= MAP.right || y < MAP.top || y >= MAP.bottom)
+      return false;
+    return !!tiles[
+      (Math.floor(y) - MAP.top) * MAP.size + Math.floor(x) - MAP.left
+    ];
   }
   spotted(o) {
-    return (o.team === "ally" && (o.built || o.remaining || o === this.hq || o.angle !== undefined)) ||
-      this.inSight(o.x, o.y);
+    return (
+      (o.team === "ally" &&
+        (o.built || o.remaining || o === this.hq || o.angle !== undefined)) ||
+      this.inSight(o.x, o.y)
+    );
   }
   make(type, p, team = "ally") {
     return {
@@ -1240,6 +1267,7 @@ class Battle {
       progress: 0,
     };
     if (TYPES[type].seats) u.passengers = [];
+    if (TYPES[type].fixedWing) u.fuel = FLIGHT_FUEL;
     return u;
   }
   spawn(type, p, team = "ally") {
@@ -1553,7 +1581,11 @@ class Battle {
     unit,
     rally,
     peers = this.units.filter(
-      (u) => u !== unit && u.sourceId === unit.sourceId && u.hp > 0,
+      (u) =>
+        u !== unit &&
+        u.type !== "truck" &&
+        u.sourceId === unit.sourceId &&
+        u.hp > 0,
     ),
   ) {
     const center = rally || unit;
@@ -1777,6 +1809,7 @@ class Battle {
           this.units.filter(
             (v) =>
               v !== unit &&
+              v.type !== "truck" &&
               v.hp > 0 &&
               movementLayer(v.type) === movementLayer(unit.type),
           ),
@@ -1847,16 +1880,107 @@ class Battle {
       }
     }
   }
+  prepareMarch() {
+    this.marchSteps = new Map();
+    const groups = new Map();
+    for (const u of this.units) {
+      if (!u.march || !u.goal || u.hp <= 0) continue;
+      if (!groups.has(u.march.id)) groups.set(u.march.id, []);
+      groups.get(u.march.id).push(u);
+    }
+    for (const group of groups.values()) {
+      const pace = Math.min(...group.map((u) => TYPES[u.type].speed));
+      const progress = (u) => u.march.length - distance(u, u.goal);
+      const tail = Math.min(...group.map(progress));
+      const queue = new Map();
+      for (const u of group.sort((a, b) => a.march.rank - b.march.rank)) {
+        const m = u.march,
+          dir = m.crossing;
+        let point = u.goal,
+          speed = pace;
+        if (dir) {
+          const along = (u.x - BRIDGE.x) * dir;
+          const mouth = BRIDGE.halfLength + 0.85;
+          const laneY = BRIDGE.y - dir * 0.68;
+          const lane = this.nav?.bridgeLane(dir) || {
+            entry: { x: BRIDGE.x - dir * mouth, y: laneY },
+            exit: { x: BRIDGE.x + dir * mouth, y: laneY },
+          };
+          const ahead = queue.get(dir) || 0;
+          if (
+            along >= mouth - 0.18 ||
+            (m.entered && distance(u, lane.exit) < 0.24)
+          ) {
+            m.crossing = 0;
+            m.crossed = true;
+          } else {
+            const entry = {
+              x: lane.entry.x - dir * (ahead % 6) * 1.3,
+              y: lane.entry.y - dir * Math.floor(ahead / 6) * 1.3,
+            };
+            if (
+              !m.entered &&
+              !ahead &&
+              (distance(u, entry) < 0.4 ||
+                (along >= -mouth && Math.abs(u.y - lane.entry.y) < 0.65))
+            )
+              m.entered = true;
+            point = m.entered ? lane.exit : entry;
+            if (!m.entered || along < -mouth + 1.2) queue.set(dir, ahead + 1);
+          }
+        } else if (
+          !m.crossed ||
+          Math.abs(u.x - BRIDGE.x) > BRIDGE.halfLength + 2.5
+        ) {
+          // A leader eases off while a squadmate detours. A separated member can still close the gap.
+          speed *= bound(1.25 - (progress(u) - tail) * 0.22, 0.35, 1);
+        }
+        this.marchSteps.set(u, { point, speed });
+      }
+    }
+  }
   move(u, p, dt, speed) {
+    const stepOrder = p === u.goal && u.march && this.marchSteps?.get(u);
+    const intermediate = stepOrder && stepOrder.point !== u.goal;
+    if (stepOrder) {
+      p = stepOrder.point;
+      speed = Math.min(speed, stepOrder.speed);
+    }
     const routed = this.nav && !TYPES[u.type].altitude;
     if (routed) {
       const cell = this.nav.cell(p);
       const key = cell + ":" + this.nav.version;
-      const detour = u.inTraffic && this.time >= (u.detourAt || 0);
+      let detour =
+        u.type !== "truck" && u.inTraffic && this.time >= (u.detourAt || 0);
+      if (stepOrder && this.time >= (u.lookAheadAt || 0)) {
+        u.lookAheadAt = this.time + 0.65;
+        const next = u.path?.[0] || p;
+        const length = distance(u, next);
+        if (length > 0.05) {
+          const ahead = {
+            x: u.x + (next.x - u.x) * Math.min(1, 1.5 / length),
+            y: u.y + (next.y - u.y) * Math.min(1, 1.5 / length),
+          };
+          detour ||= this.units.some(
+            (v) =>
+              v !== u &&
+              v.type !== "truck" &&
+              !movementLayer(v.type) &&
+              v.hp > 0 &&
+              (!v.goal || v.march?.id !== u.march.id) &&
+              distance(v, ahead) <
+                unitRadius(v.type) + unitRadius(u.type) + 0.18 &&
+              distance(v, ahead) < distance(v, u),
+          );
+        }
+      }
       if (u.pathKey !== key || detour) {
         if (detour) u.detourAt = this.time + 1 + (u.id % 5) * 0.1;
         u.pathKey = key;
-        u.path = this.nav.route(u, p, detour);
+        u.path =
+          stepOrder && !detour && this.nav.clearSegment(u, p, this.nav.cost)
+            ? [{ x: p.x, y: p.y }]
+            : this.nav.route(u, p, detour);
         u.pathEnd = u.path.at(-1);
       }
       // A goal may move within its half-tile between route calculations.
@@ -1867,7 +1991,7 @@ class Battle {
       while (u.path.length && distance(u, u.path[0]) < 0.045) u.path.shift();
       if (!u.path.length) {
         if (!u.pathEnd) return false;
-        if (distance(u, u.pathEnd) < 0.045) return true;
+        if (distance(u, u.pathEnd) < 0.045) return !intermediate;
         u.path.push(u.pathEnd);
       }
       // Once pushed off a waypoint, rejoin the route ahead if that segment is clear.
@@ -1883,13 +2007,13 @@ class Battle {
     const dx = p.x - u.x,
       dy = p.y - u.y,
       d = Math.hypot(dx, dy);
-    if (d < 0.045) return true;
+    if (d < 0.045) return !intermediate;
     const step = Math.min(d, speed * dt);
     u.x += (dx * step) / d;
     u.y += (dy * step) / d;
     u.angle = Math.atan2(dy, dx);
     if (TYPES[u.type].armor) u.aimAngle = u.angle;
-    return step === d && (!routed || u.path.length === 1);
+    return !intermediate && step === d && (!routed || u.path.length === 1);
   }
   assign(truck, site) {
     if (truck?.type !== "truck" || truck.hp <= 0) return false;
@@ -1951,19 +2075,8 @@ class Battle {
     }
     const s = u.job;
     if (!s) return;
-    const dock = { x: s.x + 1.55, y: s.y + 0.55 };
-    if (
-      s.loader === null &&
-      distance(u, dock) < 1.5 &&
-      s.reserve >= 12 &&
-      (!this.nav || this.nav.clearSegment(u, dock, this.nav.cost))
-    )
-      s.loader = u.id;
+    const p = { x: s.x + 1.55, y: s.y + 0.55 };
     const waiting = s.loader !== null && s.loader !== u.id;
-    const p = {
-      x: s.x + 1.55 + (waiting ? 0.55 : 0),
-      y: s.y + 0.55 + (waiting ? 0.45 * (1 + (u.id % 3)) : 0),
-    };
     this.move(u, p, dt, TYPES.truck.speed);
     if (distance(u, p) >= 0.45 || waiting || s.reserve < 1) return;
     if (s.loader === null) {
@@ -2001,12 +2114,18 @@ class Battle {
       !carrier.passengers.length
     )
       return 0;
-    const wing = defense
-      ? carrier.passengers.filter((p) => TYPES[p.type].airOnly)
-      : carrier.passengers;
-    carrier.passengers = defense
-      ? carrier.passengers.filter((p) => !TYPES[p.type].airOnly)
-      : [];
+    const wing = carrier.passengers.filter(
+      (plane) =>
+        flightReady(plane) &&
+        (!defense ||
+          (defense === "strike"
+            ? plane.type === "strikeJet"
+            : TYPES[plane.type].airOnly)),
+    );
+    if (!wing.length) return 0;
+    carrier.passengers = carrier.passengers.filter(
+      (plane) => !wing.includes(plane),
+    );
     for (const [i, plane] of wing.entries()) {
       const along = 0.55 + i * 0.42;
       Object.assign(plane, {
@@ -2043,6 +2162,7 @@ class Battle {
         !TYPES[plane.type].fixedWing ||
         plane.hp <= 0 ||
         plane.aboard ||
+        plane.onPad ||
         plane.team !== carrier.team ||
         !this.units.includes(plane)
       )
@@ -2060,7 +2180,9 @@ class Battle {
   updateCarrierDefense(carrier) {
     let alert = false,
       airContact = null,
-      nearest = Infinity;
+      surfaceContact = null,
+      nearest = Infinity,
+      nearestSurface = Infinity;
     if (carrier.autoLaunch !== false) {
       for (const contact of this.units) {
         if (contact.team === carrier.team || contact.hp <= 0 || contact.aboard)
@@ -2071,10 +2193,26 @@ class Battle {
         if (TYPES[contact.type].altitude && d < nearest) {
           airContact = contact;
           nearest = d;
+        } else if (
+          !TYPES[contact.type].altitude &&
+          TYPES[contact.type].damage &&
+          d < nearestSurface
+        ) {
+          nearestSurface = d;
+          surfaceContact = contact;
         }
       }
     }
-    if (alert && carrier.passengers.some((p) => TYPES[p.type].airOnly)) {
+    if (
+      surfaceContact &&
+      this.launchWing(carrier, surfaceContact, surfaceContact, "strike") &&
+      carrier.team === "ally"
+    )
+      this.notice("Carrier strike aircraft launched");
+    if (
+      alert &&
+      carrier.passengers.some((p) => TYPES[p.type].airOnly && flightReady(p))
+    ) {
       this.launchWing(carrier, airContact || carrier, airContact, true);
       if (carrier.team === "ally")
         this.notice(
@@ -2093,13 +2231,124 @@ class Battle {
         distance(carrier, target) <= 15
       )
         continue;
-      if (airContact) {
-        this.command([plane], airContact, airContact);
+      const contact = plane.type === "strikeJet" ? surfaceContact : airContact;
+      if (contact) {
+        this.command([plane], contact, contact);
         plane.carrierDefense = true;
-      } else if (alert) {
+      } else if (alert && plane.type !== "strikeJet") {
         plane.order = plane.goal = null;
         plane.orbit = { x: carrier.x, y: carrier.y };
       } else this.recoverPlanes(carrier, [plane]);
+    }
+  }
+  fuelBase(plane) {
+    const pads = this.facilities.filter(
+      (b) =>
+        b.type === "helipad" && b.team === plane.team && b.built && b.hp > 0,
+    );
+    const decks = this.units.filter(
+      (u) =>
+        TYPES[u.type].flightDeck &&
+        u.hp > 0 &&
+        u.team === plane.team &&
+        (u.id === plane.homeDeck ||
+          u.passengers.length + this.wingAtSea(u).length < TYPES[u.type].seats),
+    );
+    return [...pads, ...decks].sort(
+      (a, b) => distance(plane, a) - distance(plane, b) || a.id - b.id,
+    )[0];
+  }
+  returnForFuel(plane, base = this.fuelBase(plane)) {
+    if (!TYPES[plane.type].fixedWing || plane.aboard || plane.onPad || !base)
+      return false;
+    if (TYPES[base.type].flightDeck) return !!this.recoverPlanes(base, [plane]);
+    this.stopUnits([plane]);
+    plane.stopped = false;
+    plane.fuelPad = base.id;
+    const taken = new Set(
+      this.units
+        .filter((u) => u !== plane && u.fuelPad === base.id)
+        .map((u) => u.fuelSlot),
+    );
+    let slot = 0;
+    while (taken.has(slot)) slot++;
+    plane.fuelSlot = slot;
+    return true;
+  }
+  updateFuel(dt) {
+    const pads = this.facilities.filter(
+      (b) => b.type === "helipad" && b.built && b.hp > 0,
+    );
+    for (const u of this.units) {
+      if (TYPES[u.type].flightDeck) {
+        for (const p of u.passengers)
+          p.fuel = Math.min(
+            FLIGHT_FUEL,
+            (p.fuel ?? FLIGHT_FUEL) + dt * REFUEL_RATE,
+          );
+        continue;
+      }
+      if (!TYPES[u.type].fixedWing || u.hp <= 0) continue;
+      const pad =
+        u.fuelPad && pads.find((b) => b.id === u.fuelPad && b.team === u.team);
+      if (u.fuelPad && !pad) {
+        delete u.onPad;
+        delete u.fuelPad;
+        delete u.fuelSlot;
+      }
+      if (u.onPad) {
+        u.fuel = Math.min(FLIGHT_FUEL, u.fuel + dt * REFUEL_RATE);
+        if (flightReady(u)) {
+          delete u.onPad;
+          delete u.fuelPad;
+          delete u.fuelSlot;
+          u.deckAltitude = 0.2;
+        }
+        continue;
+      }
+      u.fuel = Math.max(0, (u.fuel ?? FLIGHT_FUEL) - dt);
+      if (pad) {
+        const ring = Math.ceil((u.fuelSlot || 0) / 6);
+        const angle = ((u.fuelSlot || 0) * Math.PI) / 3;
+        const berth = {
+          x: pad.x + ring * Math.cos(angle),
+          y: pad.y + ring * Math.sin(angle),
+        };
+        u.deckAltitude = Math.min(
+          TYPES[u.type].altitude,
+          0.2 + distance(u, berth) * 0.35,
+        );
+        if (this.move(u, berth, dt, TYPES[u.type].speed)) {
+          u.onPad = true;
+          continue;
+        }
+      }
+      if (!u.fuel) {
+        u.hp = 0;
+        if (u.team === "ally")
+          this.notice(TYPES[u.type].name + " lost · fuel exhausted");
+        continue;
+      }
+      if (pad || u.returningToDeck) continue;
+      // Even from opposite map corners a fresh tank can reach a landing site.
+      const speed = TYPES[u.type].speed;
+      if (
+        !u.divert &&
+        u.fuel >
+          Math.hypot(MAP.size, MAP.size) / (speed - TYPES.carrier.speed) + 6
+      )
+        continue;
+      const base = this.fuelBase(u);
+      if (base) {
+        const closingSpeed =
+          speed - (TYPES[base.type].flightDeck ? TYPES.carrier.speed : 0);
+        if (
+          u.divert ||
+          u.fuel <= Math.max(14, distance(u, base) / closingSpeed + 6)
+        )
+          this.returnForFuel(u, base);
+      } else if (u.team === "ally" && u.fuel <= 14 && u.fuel + dt > 14)
+        this.notice("Low fuel · no landing site");
     }
   }
   updateDeckReturns(dt) {
@@ -2230,6 +2479,7 @@ class Battle {
             this.units.some(
               (other) =>
                 other.hp > 0 &&
+                other.type !== "truck" &&
                 !TYPES[other.type].altitude &&
                 distance(other, p) <
                   (landingShip &&
@@ -2270,6 +2520,7 @@ class Battle {
       !Number.isFinite(point.y) ||
       unit.hp <= 0 ||
       unit.aboard ||
+      unit.onPad ||
       !this.units.includes(unit)
     )
       return false;
@@ -2355,8 +2606,15 @@ class Battle {
     }
   }
   clearRoute(unit) {
+    delete unit.march;
+    delete unit.divert;
+    delete unit.lookAheadAt;
     if (unit.mission) unit.mission = null;
     delete unit.beachPoint;
+    if (!unit.onPad) {
+      delete unit.fuelPad;
+      delete unit.fuelSlot;
+    }
     delete unit.returningToDeck;
     if (TYPES[unit.type].turnRate) {
       delete unit.airTarget;
@@ -2384,6 +2642,19 @@ class Battle {
   }
   startLeg(unit, leg) {
     unit.goal = leg.goal;
+    if (leg.march) {
+      const dir = riverSide(leg.goal, this.operation);
+      const crosses =
+        !this.operation.coastal &&
+        dir !== 0 &&
+        riverSide(unit, this.operation) === -dir;
+      unit.march = {
+        id: leg.march,
+        rank: leg.rank,
+        length: distance(unit, leg.goal),
+        crossing: crosses ? dir : 0,
+      };
+    } else delete unit.march;
     unit.order =
       leg.target?.hp > 0 &&
       !leg.target.aboard &&
@@ -2397,6 +2668,41 @@ class Battle {
     unit.movement = leg.movement;
   }
   command(units, p, target, kind = "context", append = false) {
+    const ground = units.filter(
+      (u) => u.type !== "truck" && movementLayer(u.type) === 0,
+    );
+    const march =
+      ground.length > 1 &&
+      (!target || target.team === units[0]?.team) &&
+      ["context", "move", "attackMove"].includes(kind)
+        ? ++this.orderId
+        : 0;
+    // Match nearby troops to nearby slots before the column starts to move.
+    if (march) {
+      const sorted = ground
+        .slice()
+        .sort((a, b) => a.y - b.y || a.x - b.x || a.id - b.id);
+      const width = Math.ceil(Math.sqrt(sorted.length));
+      for (let i = 0; i < sorted.length; i += width) {
+        const row = sorted
+          .slice(i, i + width)
+          .sort((a, b) => a.x - b.x || a.id - b.id);
+        sorted.splice(i, row.length, ...row);
+      }
+      units = [
+        ...sorted,
+        ...units.filter(
+          (u) => u.type === "truck" || movementLayer(u.type) !== 0,
+        ),
+      ];
+    }
+    const ranks = new Map(
+      (march ? ground.slice() : [])
+        .sort(
+          (a, b) => distance(a, BRIDGE) - distance(b, BRIDGE) || a.id - b.id,
+        )
+        .map((u, i) => [u, i]),
+    );
     const columns = Math.ceil(Math.sqrt(units.length));
     const rows = Math.ceil(units.length / columns);
     const spacing = units.reduce(
@@ -2407,9 +2713,35 @@ class Battle {
         ),
       0,
     );
+    const slots = units.map((_, i) => {
+      const row = Math.floor(i / columns),
+        rowSize = Math.min(columns, units.length - row * columns);
+      return mapPoint(
+        p.x + ((i % columns) - (rowSize - 1) / 2) * spacing,
+        p.y + (row - (rows - 1) / 2) * spacing,
+      );
+    });
+    const shoreSide = riverSide(p, this.operation);
+    if (
+      march &&
+      !this.operation.coastal &&
+      shoreSide !== 0 &&
+      ground.every((u) => riverSide(u, this.operation) === -shoreSide)
+    ) {
+      // The first troops out of the lane fill the back of the destination first.
+      const farthest = slots
+        .slice(0, ground.length)
+        .sort((a, b) => distance(b, BRIDGE) - distance(a, BRIDGE));
+      units.forEach((u, i) => {
+        if (ranks.has(u)) slots[i] = farthest[ranks.get(u)];
+      });
+    }
     const ordered = new Set(units);
-    const neighbors = this.units.filter((u) => !ordered.has(u) && u.hp > 0);
+    const neighbors = this.units.filter(
+      (u) => !ordered.has(u) && u.hp > 0 && u.type !== "truck",
+    );
     units.forEach((u, i) => {
+      if (u.onPad) return;
       if (
         kind === "context" &&
         u.type === "truck" &&
@@ -2420,23 +2752,27 @@ class Battle {
         this.assign(u, target);
         return;
       }
-      const row = Math.floor(i / columns),
-        rowSize = Math.min(columns, units.length - row * columns);
-      let goal = mapPoint(
-        p.x + ((i % columns) - (rowSize - 1) / 2) * spacing,
-        p.y + (row - (rows - 1) / 2) * spacing,
-      );
+      let goal = slots[i];
       if (this.nav && !TYPES[u.type].altitude)
         goal = this.nav.snap(goal, this.nav.gridFor(u));
-      if (!target && !append && kind !== "patrol" && !TYPES[u.type].turnRate) {
+      if (
+        !target &&
+        !append &&
+        kind !== "patrol" &&
+        u.type !== "truck" &&
+        !TYPES[u.type].turnRate
+      ) {
         const peers = neighbors.filter(
           (v) =>
             v.team === u.team &&
             movementLayer(v.type) === movementLayer(u.type),
         );
         goal = this.rallySlot(u, goal, peers);
+        if (march && ranks.has(u))
+          neighbors.push({ type: u.type, team: u.team, goal });
       }
       const leg = {
+        ...(march && ranks.has(u) ? { march, rank: ranks.get(u) } : {}),
         goal,
         target:
           kind === "context" &&
@@ -2550,13 +2886,23 @@ class Battle {
     }
     // Protect a threatened supply line even before a specialist has trained.
     const supply = [...buildings, ...troops.filter((u) => u.type === "truck")];
-    contact ||= intruders[0] || this.units.find((u) =>
-      u.team === "ally" && u.hp > 0 && TYPES[u.type].damage &&
-      supply.some((asset) => distance(asset, u) <= 7));
-    const specialist = counter && reinforcements.find((u) => u.type === counter);
-    const guard = specialist || (contact && reinforcements
-      .filter((u) => canEngage(u, contact) && !TYPES[u.type].naval)
-      .sort((a, b) => distance(a, contact) - distance(b, contact))[0]);
+    contact ||=
+      intruders[0] ||
+      this.units.find(
+        (u) =>
+          u.team === "ally" &&
+          u.hp > 0 &&
+          TYPES[u.type].damage &&
+          supply.some((asset) => distance(asset, u) <= 7),
+      );
+    const specialist =
+      counter && reinforcements.find((u) => u.type === counter);
+    const guard =
+      specialist ||
+      (contact &&
+        reinforcements
+          .filter((u) => canEngage(u, contact) && !TYPES[u.type].naval)
+          .sort((a, b) => distance(a, contact) - distance(b, contact))[0]);
     if (
       guard &&
       distance(guard, contact) > TYPES[guard.type].range &&
@@ -2573,12 +2919,23 @@ class Battle {
       this.notice("Enemy force advancing on HQ");
     }
     // Raiders divert to economic targets they encounter, then resume their advance.
-    const assets = [...this.units, ...this.sites, ...this.facilities].filter((o) =>
-      o.team === "ally" && o.hp > 0 && (o.type === "truck" ||
-      (o.built && ["refinery", "metal", "oil"].includes(o.type))));
+    const assets = [...this.units, ...this.sites, ...this.facilities].filter(
+      (o) =>
+        o.team === "ally" &&
+        o.hp > 0 &&
+        (o.type === "truck" ||
+          (o.built && ["refinery", "metal", "oil"].includes(o.type))),
+    );
     for (const u of troops) {
-      if (!u.raiding || u.service || TYPES[u.type].naval || TYPES[u.type].airOnly) continue;
-      const target = assets.filter((a) => distance(u, a) < 9 && canEngage(u, a))
+      if (
+        !u.raiding ||
+        u.service ||
+        TYPES[u.type].naval ||
+        TYPES[u.type].airOnly
+      )
+        continue;
+      const target = assets
+        .filter((a) => distance(u, a) < 9 && canEngage(u, a))
         .sort((a, b) => distance(u, a) - distance(u, b))[0];
       if (target && u.order !== target) {
         this.command([u], target, target);
@@ -2663,6 +3020,12 @@ class Battle {
     for (const b of lost) {
       for (const u of this.units) {
         if (u.order === b) u.order = null;
+        if (u.fuelPad === b.id) {
+          u.divert = true;
+          delete u.fuelPad;
+          delete u.onPad;
+          delete u.fuelSlot;
+        }
         if (u.airTarget === b) {
           delete u.airTarget;
           delete u.passLeft;
@@ -2876,13 +3239,15 @@ class Battle {
     const cellSize = 2.5;
     const stride = Math.ceil(MAP.size / cellSize) + 3;
     const layerSize = stride * stride;
-    const bodies = this.units.filter((u) => u.hp > 0 && !u.aboard);
+    const bodies = this.units.filter(
+      (u) => u.hp > 0 && !u.aboard && u.type !== "truck",
+    );
     for (const u of bodies) delete u.inTraffic;
     for (let pass = 0; pass < 3; pass++) {
       const cells = new Map();
       let contacts = 0;
       for (const u of bodies) {
-        const layer = movementLayer(u.type);
+        const layer = u.onPad ? 3 : movementLayer(u.type);
         const col = Math.floor((u.x - MAP.left) / cellSize) + 1;
         const row = Math.floor((u.y - MAP.top) / cellSize) + 1;
         const key = layer * layerSize + row * stride + col;
@@ -2925,10 +3290,12 @@ class Battle {
       this.nextDecision = this.time + 3;
       this.enemyTurn();
     }
+    this.updateFuel(dt);
     for (const ship of this.units)
       if (ship.hp > 0 && TYPES[ship.type].flightDeck)
         this.updateCarrierDefense(ship);
     this.updateDeckReturns(dt);
+    this.prepareMarch();
     for (const carrier of this.units)
       if (carrier.mission && !carrier.goal && carrier.hp > 0)
         this.finishAirlift(carrier);
@@ -2945,10 +3312,11 @@ class Battle {
     for (const u of this.units) {
       if (u.hp <= 0) continue;
       u.cool = Math.max(0, u.cool - dt);
-      if (u.deckAltitude !== undefined && !u.returningToDeck) {
+      if (u.deckAltitude !== undefined && !u.returningToDeck && !u.fuelPad) {
         u.deckAltitude += dt * 1.5;
         if (u.deckAltitude >= TYPES[u.type].altitude) delete u.deckAltitude;
       }
+      if (u.fuelPad) continue;
       if (u.service) {
         if (u.service.hp > 0) this.updateService(u, dt);
         continue;
@@ -3029,6 +3397,7 @@ class Battle {
       this.stats[u.team].lost++;
       if (TYPES[u.type].flightDeck)
         for (const plane of this.wingAtSea(u)) {
+          if (plane.returningToDeck) plane.divert = true;
           delete plane.homeDeck;
           delete plane.carrierDefense;
           delete plane.returningToDeck;

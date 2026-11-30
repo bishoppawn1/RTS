@@ -158,6 +158,30 @@ function unpackCheckpoint(text) {
       obj.maxHp <= 0
     )
       invalid();
+    if (TYPES[obj.type].fixedWing && obj.fuel === undefined)
+      obj.fuel = FLIGHT_FUEL;
+    if (
+      obj.fuel !== undefined &&
+      (!TYPES[obj.type].fixedWing ||
+        !Number.isFinite(obj.fuel) ||
+        obj.fuel < 0 ||
+        obj.fuel > FLIGHT_FUEL)
+    )
+      invalid();
+    if (obj.onPad && !obj.fuelPad) invalid();
+    if (
+      obj.fuelPad &&
+      (!Number.isSafeInteger(obj.fuelSlot) || obj.fuelSlot < 0)
+    )
+      invalid();
+    if (
+      obj.march &&
+      (!Number.isSafeInteger(obj.march.id) ||
+        !Number.isFinite(obj.march.length) ||
+        !Number.isSafeInteger(obj.march.rank) ||
+        ![-1, 0, 1].includes(obj.march.crossing))
+    )
+      invalid();
     if (obj.strafe) {
       const r = obj.strafe;
       if (
@@ -264,6 +288,17 @@ function unpackCheckpoint(text) {
   const embarked = new Set();
   for (const carrier of b.units) {
     if (carrier.aboard) invalid();
+    if (carrier.fuelPad) {
+      const pad = byId.get(carrier.fuelPad);
+      if (
+        !TYPES[carrier.type].fixedWing ||
+        !pad?.built ||
+        pad.type !== "helipad" ||
+        pad.team !== carrier.team ||
+        !b.facilities.includes(pad)
+      )
+        invalid();
+    }
     if (carrier.homeDeck !== undefined || carrier.returningToDeck) {
       const deck = byId.get(carrier.homeDeck);
       if (

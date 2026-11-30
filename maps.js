@@ -57,6 +57,7 @@ function river(y) {
   return 12.9 + Math.sin(y * 0.27) * 1.75 + Math.sin(y * 0.69) * 0.45;
 }
 
+const BRIDGE = { x: river(2.65), y: 2.65, halfWidth: 1.45, halfLength: 2.65 };
 function shore(y) {
   return 3.6 + Math.sin(y * 0.25) * 0.83 + Math.sin(y * 0.58) * 0.36;
 }
@@ -146,6 +147,10 @@ function waterBanks(y, operation) {
     ];
   const center = river(y) + bend;
   return [center - 1.52, center + 1.52];
+}
+function riverSide(point, operation) {
+  const [west, east] = waterBanks(point.y, operation);
+  return point.x < west ? -1 : point.x > east ? 1 : 0;
 }
 function inWater(x, y, operation, inset = 0) {
   const [left, right] = waterBanks(y, operation);

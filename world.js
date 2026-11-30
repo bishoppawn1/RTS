@@ -447,11 +447,15 @@ class Field {
       p.y = 0;
     }
     if (!coast) {
-      p.x = river(2.65);
-      p.y = 2.65;
-      p.box(-1.98, -0.46, 0, 3.96, 0.92, 0.1, "#8d8d74");
-      for (let i = -1.95; i < 1.95; i += 0.16)
-        p.line([i, -0.45, 0.11], [i, 0.45, 0.11], "#727b6c", 0.027);
+      p.x = BRIDGE.x;
+      p.y = BRIDGE.y;
+      const w = BRIDGE.halfWidth,
+        l = BRIDGE.halfLength;
+      p.box(-l, -w, 0, 2 * l, 2 * w, 0.1, "#8d8d74");
+      for (let i = -l; i < l; i += 0.2)
+        p.line([i, -w, 0.11], [i, w, 0.11], "#727b6c", 0.027);
+      for (let i = -l; i < l - 0.4; i += 0.95)
+        p.line([i, 0, 0.12], [i + 0.42, 0, 0.12], "#d2c4a0", 0.065);
     }
     this.groundCenter = { x: this.cx, y: this.cy };
     this.terrainVersion = this.sim.nav.version;

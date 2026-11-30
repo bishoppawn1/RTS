@@ -91,6 +91,12 @@ const orders = {
     icon: "radar",
     hint: "Fighter defense",
   },
+  refuel: {
+    name: "Return for fuel",
+    key: "L",
+    icon: "patrol",
+    hint: "Land and refuel",
+  },
   recoverWing: {
     name: "Recover planes",
     key: "J",
@@ -172,6 +178,7 @@ function contextTypes() {
   if (!units.length) return [];
   return [
     "move",
+    ...(units.some((u) => TYPES[u.type].fixedWing) ? ["refuel"] : []),
     ...(units.some((u) => TYPES[u.type].strafeDamage) ? ["strafe"] : []),
     ...(units.some((u) => u.type === "transport") ? ["pickup", "unload"] : []),
     ...(units.some((u) => TYPES[u.type].landingCraft)
@@ -195,6 +202,20 @@ function locked(type) {
     !selected.some((u) => TYPES[u.type].flightDeck && u.passengers.length)
   )
     return "No planes on deck";
+  if (
+    type === "launchWing" &&
+    !selected.some(
+      (u) => TYPES[u.type].flightDeck && u.passengers.some(flightReady),
+    )
+  )
+    return "Deck crew refueling";
+  if (
+    type === "refuel" &&
+    !selected.some(
+      (u) => TYPES[u.type].fixedWing && !u.onPad && sim.fuelBase(u),
+    )
+  )
+    return "No available landing site";
   if (
     type === "recoverWing" &&
     !selected.some(
@@ -284,9 +305,14 @@ function drawCards(host, types) {
           ? "Stop (X) · Hold here and clear orders"
           : type === "repair"
             ? "Repair (V) · 1 metal per 8 HP at a compatible producer"
-            : type === "recoverWing"
-              ? "Recall assigned aircraft (J)"
-              : order.name + " (" + order.key + "), then click the battlefield";
+            : type === "refuel"
+              ? "Return to a friendly carrier or helipad (L)"
+              : type === "recoverWing"
+                ? "Recall assigned aircraft (J)"
+                : order.name +
+                  " (" +
+                  order.key +
+                  "), then click the battlefield";
     } else {
       const item = TYPES[type] || PROJECTS[type];
       const count = item.trainTime ? selected.length : 1;
@@ -667,6 +693,15 @@ function action(type) {
     ui();
     return;
   }
+  if (type === "refuel") {
+    const count = selected.filter(
+      (u) => TYPES[u.type].fixedWing && sim.returnForFuel(u),
+    ).length;
+    cancelMode();
+    notify(count + " aircraft returning for fuel");
+    ui();
+    return;
+  }
   if (type === "recoverWing") {
     let count = 0;
     for (const deck of selected.filter(
@@ -885,8 +920,14 @@ function ui() {
     detail =
       "One per building · Queues " +
       selected.map((b) => b.queue.length + "/5").join(" · ");
-  else if (selected.length > 1) detail = "Right-click to issue an order";
-  else if (o?.remaining) detail = "Under construction";
+  else if (selected.length > 1) {
+    const marching = selected.filter((u) => u.march && u.goal);
+    detail = marching.length
+      ? marching.some((u) => u.march.crossing)
+        ? "Filing across bridge"
+        : "Moving in formation"
+      : "Right-click to issue an order";
+  } else if (o?.remaining) detail = "Under construction";
   else if (o === sim.hq) detail = "Sets the default rally point";
   else if (o?.type === "refinery") detail = "Receives metal and oil shipments";
   else if (TYPES[o?.type]?.research)
@@ -985,6 +1026,15 @@ function ui() {
             " units aboard"
           : o.passengers.length + " / " + stats.seats + " aboard");
   }
+  if (selected.length === 1 && TYPES[o?.type]?.fixedWing) {
+    if (o.fuelPad)
+      detail = o.onPad ? "Refueling on helipad" : "Returning to helipad";
+    detail = "Fuel " + Math.ceil(o.fuel ?? FLIGHT_FUEL) + "s · " + detail;
+  }
+  if (selected.length === 1 && TYPES[o?.type]?.flightDeck)
+    detail += " · " + o.passengers.filter(flightReady).length + " ready";
+  if (o?.march && o.goal && selected.length === 1)
+    detail = o.march.crossing ? "Forming bridge column" : "Moving in formation";
   if (selected.length === 1 && o?.waypoints?.length)
     detail += " · " + o.waypoints.length + " queued";
   if (selected.length === 1 && TYPES[o?.type]?.range)
@@ -1974,6 +2024,9 @@ function manual() {
       if (u.heal)
         description +=
           " Restores " + u.heal + " infantry HP every " + u.reload + "s.";
+      if (u.fixedWing)
+        description +=
+          " Carries 80 seconds of fuel. L returns to the nearest available friendly carrier or helipad.";
       if (u.altitude) description += " Flies over water and buildings.";
       if (u.naval)
         description += u.antiAir
