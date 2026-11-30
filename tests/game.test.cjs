@@ -15,15 +15,17 @@ const {
   Painter,
   radarProjection,
   inWater,
+  islandRegion,
+  waterBanks,
   Field,
   packCheckpoint,
   unpackCheckpoint,
 } = vm.runInContext(
-  "({Battle, Navigation, generateTerrain, Painter, radarProjection, inWater, Field, packCheckpoint, unpackCheckpoint})",
+  "({Battle, Navigation, generateTerrain, Painter, radarProjection, inWater, islandRegion, waterBanks, Field, packCheckpoint, unpackCheckpoint})",
   runtime,
 );
-function game(operation) {
-  const b = new Battle(operation);
+function game(operation, layout) {
+  const b = new Battle(operation, "standard", layout);
   b.nav = new Navigation(b, generateTerrain(b).things);
   return b;
 }
@@ -556,7 +558,7 @@ test("shipyards require twelve clear water tiles within reach and deploy paid bo
     const y = team === "ally" ? -3 : Math.round(b.enemy.y);
     assert.equal(b.build({ x: 3.5, y }, "shipyard", team), null);
     assert.equal(b.build({ x: 17.5, y }, "shipyard", team), null);
-    const port = b.build({ x: 7, y }, "shipyard", team);
+    const port = b.build({ x: team === "ally" ? 7 : b.enemy.x - 8, y }, "shipyard", team);
     assert(port);
     assert.equal(b.build(port, "shipyard", team), null);
     assert(!b.nav.waterCost[b.nav.cell(port)]);
@@ -575,13 +577,13 @@ test("shipyards require twelve clear water tiles within reach and deploy paid bo
     for (const unit of b.units) unit.cool = 1e6;
     const at = { x: 13, y: -4 };
     b.command([boat], at, null, "move");
-    for (let i = 0; i < 1100 && boat.goal; i++) {
+    for (let i = 0; i < 2000 && boat.goal; i++) {
       b.tick(0.05);
       assert(b.nav.waterCost[b.nav.cell(boat)], "boats stay in the bay");
     }
     assert(Math.hypot(boat.x - at.x, boat.y - at.y) < 0.05);
     b.command([boat], { x: -6, y: -4 }, null, "move");
-    for (let i = 0; i < 1100 && boat.goal; i++) b.tick(0.05);
+    for (let i = 0; i < 2000 && boat.goal; i++) b.tick(0.05);
     assert.equal(boat.goal, null);
     assert(b.nav.waterCost[b.nav.cell(boat)]);
     assert(boat.x > 2);
@@ -589,7 +591,7 @@ test("shipyards require twelve clear water tiles within reach and deploy paid bo
     b.removeDestroyedStructures();
     assert(!b.facilities.includes(port));
     assert(b.nav.waterCost[b.nav.cell(port)]);
-    b.command([boat], { x: port.x + 8, y: port.y }, null, "move");
+    b.command([boat], { x: port.x + (team === "ally" ? 8 : -8), y: port.y }, null, "move");
     for (let i = 0; i < 1000 && boat.goal; i++) b.tick(0.05);
     assert(b.footprint("shipyard", port, team).valid);
   }
@@ -854,9 +856,9 @@ test("combat alerts prioritize HQ and after-action figures count actual deliveri
   assert.equal(b.alert, null);
   assert.equal(b.stats.enemy.lost, 1);
 });
-test("a barracks opening can win either operation on standard pressure with earned resources", () => {
+test("a barracks opening can win the inland and legacy western coast fronts with earned resources", () => {
   for (const map of ["foothold", "tidewater"]) {
-    const b = game(map);
+    const b = game(map, map === "tidewater" ? 4 : undefined);
     const barracks = b.build(plot(b, "barracks"), "barracks");
     const sent = new Set(),
       lineup = ["rocketeer", "infantry", "gunner", "medic"];
@@ -1106,7 +1108,7 @@ test("coastal monitors are paid shipyard units, prefer structures, and require a
   b.updateBuildings(0.2);
   const ship = b.units.find((u) => u.type === "monitor");
   assert(ship && b.nav.waterCost[b.nav.cell(ship)]);
-  ship.x = b.enemy.x + 7;
+  ship.x = b.enemy.x - 7;
   ship.y = b.enemy.y;
   const fighter = b.spawn("helicopter", { x: ship.x + 1, y: ship.y }, "enemy");
   const small = b.spawn("patrolBoat", { x: ship.x + 2, y: ship.y }, "enemy");
@@ -1147,12 +1149,9 @@ test("a captured midfield extractor extends nearby construction only for its cur
       b.nav.size === 289 &&
         Math.hypot(b.hq.x - b.enemy.x, b.hq.y - b.enemy.y) > 45,
     );
-    assert(
-      b.nav.route(
-        b.units.find((u) => u.type === "tank"),
-        b.enemy,
-      ).length > 65,
-    );
+    const column = b.nav.route(b.units.find(u => u.type === "tank"), b.enemy);
+    if (b.operation.oppositeShore) assert.equal(column.length, 0);
+    else assert(column.length > 65);
     const p = { x: -24, y: -33 };
     assert(Math.abs(b.nav.position(b.nav.cell(p)).y - p.y) < 0.01);
     const site = b.sites.find((s) => s.contested);
@@ -2575,7 +2574,7 @@ test("fixed-wing aircraft divert to surviving helipads, refuel, or run dry witho
   assert.equal(b.stats.ally.lost, 1);
 });
 
-test("each new front connects both bases and its distinct forward deposits", () => {
+test("ground routes reach mainland objectives on the same shore", () => {
   const layouts = new Set();
   for (const id of ["foothold", "tidewater", "switchback", "longreach", "narrows", "saltmarsh"]) {
     const b = game(id);
@@ -2585,8 +2584,8 @@ test("each new front connects both bases and its distinct forward deposits", () 
     assert.equal(deposits.length, id === "saltmarsh" ? 20 : 18);
     layouts.add(JSON.stringify(deposits.map(s => [s.x, s.y])));
     for (const objective of [...deposits, b.enemy]) {
-      const island = id === "saltmarsh" && b.operation.islands.some(([x,y]) => objective.x === x && objective.y === y);
-      assert.equal(b.nav.route(tank, objective).length > 0, !island, id + " route to " + objective.type);
+      const acrossWater = b.operation.oppositeShore && islandRegion(objective, b.operation) !== islandRegion(tank, b.operation);
+      assert.equal(b.nav.route(tank, objective).length > 0, !acrossWater, id + " route to " + objective.type);
     }
     if (b.operation.coastal) {
       const boat = {type: "patrolBoat", x: 8, y: 1};
@@ -2802,6 +2801,7 @@ test("a battleship approaching the northern shore triggers a paid in-range offsh
     b.enemyTurn();
     assert(!b.enemy.defenseReports.seaTurret);
     ship.y = b.enemy.y;
+    ship.x = b.enemy.x - 11;
     b.enemyStock = {metal:209, oil:35};
     b.enemyTurn();
     assert(!b.facilities.some(s => s.type === "seaTurret"));
@@ -3115,7 +3115,7 @@ test("Switchback mesas block ground traffic and keep the resource passes open", 
 test("the bay, strait and tidal sound have distinct navigable shapes and saved coastlines", () => {
   const tide = new Battle("tidewater").operation;
   const strait = game("narrows"), marsh = game("saltmarsh");
-  assert(inWater(68, -70, tide) && !inWater(45, -8, tide));
+  assert(inWater(40, -70, tide) && !inWater(45, -8, tide));
   assert(inWater(45, -54, strait.operation) && !inWater(45, -22, strait.operation));
   const battleship = {type: "battleship", x: 30, y: -55}, dest = {x: 30, y: 1};
   const route = strait.nav.route(battleship, dest);
@@ -3127,5 +3127,32 @@ test("the bay, strait and tidal sound have distinct navigable shapes and saved c
     const saved = unpackCheckpoint(packCheckpoint(old, {camera:{x:0, y:0, zoom:1}, selection:[]})).battle;
     assert.equal(saved.layout, 3);
     assert(!saved.operation.mesas && !saved.operation.coastline);
+  }
+});
+
+test("both fleets can reach the opposing coast and armor can land near the eastern HQ", () => {
+  for (const id of ["tidewater", "narrows", "saltmarsh"]) {
+    const b = game(id);
+    b.oil = 100;
+    const port = b.build(plot(b, "shipyard"), "shipyard");
+    b.enemyStock = {metal: 500, oil: 100};
+    b.enemyConstruction("shipyard");
+    const enemyPort = b.facilities.find(f => f.team === "enemy" && f.type === "shipyard");
+    assert(enemyPort, id);
+    for (const [yard, target] of [[port, b.enemy], [enemyPort, b.hq]]) {
+      const ship = {type: "battleship", ...b.exitPoint(yard, "battleship")};
+      const end = b.nav.route(ship, target).at(-1);
+      assert(end && Math.hypot(end.x - target.x, end.y - target.y) <= 10.4, id);
+    }
+    const ferry = {type: "landingShip", ...b.exitPoint(port, "landingShip")};
+    const y = b.enemy.y + 8, x = waterBanks(y, b.operation)[1] + 1.5;
+    const berth = b.beachBerth({x, y});
+    assert(berth && b.nav.route(ferry, berth).length, id);
+    assert(b.nav.route({type: "tank", x, y}, b.enemy).length, id);
+    const old = new Battle(id, "standard", 4);
+    const saved = unpackCheckpoint(packCheckpoint(old, {camera:{x:0,y:0,zoom:1}, selection:[]})).battle;
+    assert.equal(saved.layout, 4);
+    assert.equal(saved.enemy.x, old.enemy.x);
+    assert(saved.enemy.x < 0 && b.enemy.x > 0);
   }
 });

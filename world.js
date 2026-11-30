@@ -18,7 +18,7 @@ function clearLand(x, y, b, clearings) {
   );
 }
 function generateTerrain(b) {
-  const additions = b.layout >= 3 ? nearbyFields[b.operationId] : [];
+  const additions = b.layout >= 3 ? (b.operation.nearbyFields || nearbyFields[b.operationId]) : [];
   // Carve new loading bays after generating the established seeded terrain.
   const original = b.structures.filter(o => !additions.some(([x, y]) => o.x === x && o.y === y));
   const clearings = [...original, { x: 2, y: 2 }];

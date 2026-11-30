@@ -1153,7 +1153,7 @@ function bound(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 class Battle {
-  constructor(operationId = "foothold", pressure = "standard", layout = 4) {
+  constructor(operationId = "foothold", pressure = "standard", layout = 5) {
     this.operationId = Object.hasOwn(OPERATIONS, operationId)
       ? operationId
       : "foothold";
@@ -1161,6 +1161,7 @@ class Battle {
     this.operation =
       (layout === 1 && PREVIOUS_OPERATIONS[this.operationId]) ||
       (layout < 4 && EARLIER_FRONTS[this.operationId]) ||
+      (layout === 4 && WESTERN_CAMPS[this.operationId]) ||
       OPERATIONS[this.operationId];
     const shift = this.operation.shift || { x: 0, y: 0 };
     this.id = 0;
@@ -1194,8 +1195,8 @@ class Battle {
       ["oil", this.operation.oil.x, this.operation.oil.y, false],
       ["metal", -9, 3.4, false],
       ["oil", -10, -9, false],
-      ["metal", -12 + shift.x, -44 + shift.y, true, "enemy"],
-      ["oil", -13 + shift.x, -48 + shift.y, false, "enemy"],
+      ["metal", this.campX(-12), -44 + shift.y, true, "enemy"],
+      ["oil", this.campX(-13), -48 + shift.y, false, "enemy"],
     ].map(([type, x, y, built, team]) => ({
       ...this.make(type, { x, y }, team),
       built,
@@ -1211,10 +1212,10 @@ class Battle {
     for (const deposit of [...midfield, ...outer, ...this.operation.frontier])
       this.addDeposit(...deposit);
     this.spawn("tank", { x: 2.2, y: 3.9 });
-    this.spawn("tank", { x: -4.5 + shift.x, y: -42.3 + shift.y }, "enemy");
+    this.spawn("tank", { x: this.campX(-4.5), y: -42.3 + shift.y }, "enemy");
     for (const [team, x, y] of [
       ["ally", -3.5, -3],
-      ["enemy", -9.5 + shift.x, -47 + shift.y],
+      ["enemy", this.campX(-9.5), -47 + shift.y],
     ]) {
       const refinery = {
         ...this.make("refinery", { x, y }, team),
@@ -1229,11 +1230,16 @@ class Battle {
       );
     }
     if (layout >= 3)
-      nearbyFields[this.operationId].forEach(([x, y], i) =>
+      (this.operation.nearbyFields || nearbyFields[this.operationId]).forEach(([x, y], i) =>
         this.addDeposit(i % 2 ? "oil" : "metal", x, y));
     this.visibleTiles = new Uint8Array(MAP.size ** 2);
     this.explored = new Uint8Array(MAP.size ** 2);
     this.updateSight();
+  }
+  campX(originalX) {
+    if (this.operation.oppositeShore)
+      return this.operation.enemy.x - (originalX - PREVIOUS_OPERATIONS.tidewater.enemy.x);
+    return originalX + (this.operation.shift?.x || 0);
   }
   addDeposit(type, x, y) {
     this.sites.push({
@@ -1528,7 +1534,7 @@ class Battle {
     if (building.type === "shipyard") {
       const large = TYPES[type]?.hullLength;
       const point = mapPoint(
-        building.x + width / 2 + (large ? 3.25 : 1),
+        building.x + (building.team === "enemy" && this.operation.oppositeShore ? -1 : 1) * (width / 2 + (large ? 3.25 : 1)),
         building.y,
       );
       if (!this.nav) return point;
@@ -1612,7 +1618,7 @@ class Battle {
       if (!unit.goal && unit.team === "enemy") {
         const y = Math.max(MAP.top + 1, this.enemy.y - 2);
         const muster = TYPES[type].naval
-          ? this.operation.ocean
+          ? this.operation.ocean || this.operation.oppositeShore
             ? this.exitPoint(building, type)
             : { x: shore(y) + 2.5, y }
           : { x: this.enemy.x - 1.5, y };
@@ -2952,7 +2958,7 @@ class Battle {
       shipyard: [shore(this.enemy.y) + 3.5, -13],
     };
     const [originalX, originalY] = anchors[type];
-    const x = originalX + (this.operation.shift?.x || 0);
+    const x = this.campX(originalX);
     const y =
       originalY -
       30 +
@@ -3028,7 +3034,8 @@ class Battle {
     const scout = troops.find(u => u.type === "scoutCar" && !u.service && !u.retaliation);
     if (scout && (!scout.scouting || !scout.goal || this.time >= scout.nextSearch)) {
       // Survey known resource locations, independent of who currently owns them.
-      const sites = this.sites.filter((s) => s.contested);
+      const sites = this.sites.filter((s) => s.contested && (!this.operation.oppositeShore ||
+        islandRegion(s, this.operation) === islandRegion(scout, this.operation)));
       const index = (this.enemy.searchIndex || 0) % sites.length;
       const site = sites[index];
       if (site) {
@@ -3138,9 +3145,11 @@ class Battle {
       (!guard.goal || distance(guard.goal, contact) > 2)
     )
       this.command([guard], contact, null, "attackMove");
-    const wave = guard
-      ? reinforcements.filter((u) => u !== guard)
-      : reinforcements;
+    const wave = reinforcements.filter(u => {
+      if (u === guard) return false;
+      if (!this.operation.oppositeShore || TYPES[u.type].naval || TYPES[u.type].altitude) return true;
+      return outposts.some(p => islandRegion(u, this.operation) === islandRegion(p, this.operation));
+    });
     // Armor can spearhead a smaller raid. Unarmed support accompanies it.
     const strength = wave.reduce((sum, u) => {
       const stats = TYPES[u.type];
@@ -3310,7 +3319,9 @@ class Battle {
       this.enemy.nextScout = this.time + 75;
       return;
     }
-    const pattern = [
+    const pattern = this.operation.oppositeShore ? [
+      "patrolBoat", "helicopter", "patrolBoat", "monitor", "interceptor",
+    ] : [
       "lightTank",
       "infantry",
       "tank",
@@ -3321,7 +3332,7 @@ class Battle {
       "helicopter",
       "interceptor",
     ];
-    if (this.operation.coastal) {
+    if (this.operation.coastal && !this.operation.oppositeShore) {
       pattern.splice(2, 0, "patrolBoat");
       pattern.push("monitor");
     }

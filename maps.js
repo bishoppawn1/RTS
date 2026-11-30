@@ -316,7 +316,7 @@ function insideOval(x, y, [cx, cy, rx, ry], expand = 0) {
   return square <= shorelineScale(Math.atan2(dy, dx), cx, cy) ** 2;
 }
 function islandRegion(point, op) {
-  if (!op.islands) return 0;
+  if (!op.islands) return op.oppositeShore ? riverSide(point, op) : 0;
   const island = op.islands.findIndex((shape) =>
     insideOval(point.x, point.y, shape),
   );
@@ -488,4 +488,31 @@ function onMesa(x, y, operation) {
       return (bx - ax) * (y - ay) >= (by - ay) * (x - ax);
     }),
   );
+}
+
+// Keep the original western camps when resuming a layout-four match.
+const WESTERN_CAMPS = { ...OPERATIONS };
+for (const [id, x, y, northernCoast, beach, brief] of [
+  ["tidewater", 49, -59, [[-98,4,58],[-68,3.6,45],[-54,3.6,45],[-46,3.6,60]], [40,-8],
+    "Cross the open bay to the eastern cape. Coastal monitors can bombard the enemy HQ from the water."],
+  ["narrows", 49, -67, [[-98,1,48],[-75,4,45],[-61,0,45],[-54,-5,59]], [39,-22],
+    "Sail through the central strait to reach the enemy on the northeast shore. Land armor on the eastern headland."],
+  ["saltmarsh", 55, -70, [[-98,3,57],[-76,3.6,51],[-64,1,51],[-53,-3,58]], [64,-10],
+    "Escort landing ships between the tidal bars. The enemy holds the far shore beyond the marsh islands."],
+]) {
+  const old = WESTERN_CAMPS[id];
+  const farFields = [[x + 8, y + 8], [x + 11, y - 9], [beach[0], beach[1]], [beach[0] + 4, beach[1] + 5]];
+  const op = {
+    ...old, oppositeShore: true, enemy: {x, y}, shift: {x: x + 1.2, y: y + 45.4}, brief,
+    coastline: [...northernCoast, ...old.coastline.filter(([row]) => row > northernCoast.at(-1)[0])],
+    nearbyFields: nearbyFields[id].map((p, i) => farFields[i - 2] || p),
+    roads: [...old.roads, [[x + 3, y + 2], [x + 8, y + 4], [x + 12, y + 11]]],
+  };
+  if (id === "saltmarsh") {
+    // Leave a deep-water passage around the central bar and the starting shipyard.
+    op.islands = old.islands.map(([cx, cy, rx, ry]) =>
+      [cx, cy, cx === 16 || cx === 36 ? rx - 2 : rx, cy === -50 ? ry - 4 : ry]);
+  }
+  op.roads = trimTerrainRoads(op);
+  OPERATIONS[id] = op;
 }
