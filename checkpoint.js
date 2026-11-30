@@ -169,6 +169,16 @@ function unpackCheckpoint(text) {
         obj.fuel > FLIGHT_FUEL)
     )
       invalid();
+    if (
+      obj.replacements !== undefined &&
+      (!TYPES[obj.type].flightDeck ||
+        !Array.isArray(obj.replacements) ||
+        obj.replacements.length > TYPES[obj.type].seats ||
+        !obj.replacements.every((job) =>
+          TYPES[job?.type]?.fixedWing && Number.isFinite(job.left) &&
+          job.left > 0 && job.left <= TYPES[job.type].trainTime * CARRIER_BUILD_MULTIPLIER
+        ))
+    ) invalid();
     if (obj.onPad && !obj.fuelPad) invalid();
     if (
       obj.fuelPad &&
@@ -335,8 +345,7 @@ function unpackCheckpoint(text) {
     if (
       occupiedSpace(carrier) > TYPES[carrier.type].seats ||
       (TYPES[carrier.type].flightDeck &&
-        carrier.passengers.length + b.wingAtSea(carrier).length >
-          TYPES[carrier.type].seats)
+        b.freeDeckSlots(carrier) < 0)
     )
       invalid();
   }

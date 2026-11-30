@@ -2684,3 +2684,63 @@ test("80-tile checkpoints retain explored coordinates on the expanded battlefiel
   assert(!loaded.inSight(-55, -71, loaded.explored));
   assert(loaded.sites.some(o => o.x === -49 && o.contested));
 });
+
+test("carriers replace actual wing losses for free, in order, across a checkpoint", () => {
+  const b = new Battle("tidewater");
+  b.units = [];
+  b.nextDecision = 1e8;
+  b.metal = b.oil = 0;
+  const deck = b.deploy(b.make("shipyard", { x: 18, y: -10 }), "carrier");
+  deck.autoLaunch = false;
+  const [fighter, strike] = deck.passengers;
+  b.launchWing(deck, deck);
+  for (const type of ["twinTail", "maritimePlane"])
+    assert.equal(b.recoverPlanes(deck, [b.spawn(type, deck)]), 1);
+  advance(b, 1);
+  assert.equal(deck.passengers.length, 2);
+  assert.equal(deck.replacements?.length || 0, 0);
+  fighter.hp = strike.hp = 0;
+  b.tick(0.05);
+  assert.deepEqual(Array.from(deck.replacements, j => j.left), [60, 78]);
+  const spare = b.spawn("interceptor", deck);
+  assert.equal(b.recoverPlanes(deck, [spare]), 0);
+  assert.equal(b.fuelBase(spare), undefined);
+  advance(b, 24);
+  const view = {camera: {x: 0, y: 0, zoom: 1}, selection: [deck]};
+  const {battle, selection: [saved]} = unpackCheckpoint(packCheckpoint(b, view));
+  advance(battle, 35.9);
+  assert.equal(saved.passengers.length, 2);
+  advance(battle, 0.2);
+  const replacement = saved.passengers.find(p => p.type === "interceptor");
+  assert(replacement.aboard && replacement.hp === replacement.maxHp && replacement.fuel === 80);
+  assert.notEqual(replacement.id, fighter.id);
+  assert.equal(replacement.homeDeck, saved.id);
+  assert(saved.replacements[0].left > 77);
+  advance(battle, 78);
+  assert.equal(saved.passengers.length, 4);
+  assert.equal(saved.replacements.length, 0);
+  assert.equal(battle.stats.ally.produced, 2);
+  assert.equal(battle.metal + battle.oil, 0);
+  assert.equal(battle.launchWing(saved, saved), 4);
+});
+
+test("an assigned specialist is replaced by its current carrier only while that ship survives", () => {
+  const b = new Battle("tidewater");
+  b.units = [];
+  b.nextDecision = 1e8;
+  const origin = b.deploy(b.make("shipyard", {x: 15, y: -12}, "enemy"), "carrier");
+  const destination = b.deploy(b.make("shipyard", {x: 21, y: -12}, "enemy"), "carrier");
+  const jet = b.spawn("twinTail", origin, "enemy");
+  assert.equal(b.recoverPlanes(origin, [jet]), 1);
+  assert.equal(b.recoverPlanes(destination, [jet]), 1);
+  jet.hp = 0;
+  b.tick(0.05);
+  assert.equal(origin.replacements?.length || 0, 0);
+  assert.equal(destination.replacements[0].type, "twinTail");
+  assert.equal(destination.replacements[0].left, 84);
+  destination.hp = 0;
+  advance(b, 90);
+  assert(!b.units.includes(destination));
+  assert.equal(b.stats.enemy.produced, 0);
+  assert.equal(origin.passengers.length, 2);
+});

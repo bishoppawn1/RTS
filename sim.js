@@ -974,6 +974,7 @@ const FIGHTER_FIRE_HALF_ANGLE = Math.PI / 10;
 const CARRIER_ALERT_RANGE = 11;
 const FLIGHT_FUEL = 80;
 const REFUEL_RATE = 8;
+const CARRIER_BUILD_MULTIPLIER = 6;
 function flightReady(plane) {
   return (plane.fuel ?? FLIGHT_FUEL) >= FLIGHT_FUEL;
 }
@@ -1558,14 +1559,9 @@ class Battle {
       (building.team === "ally" ? this.hq : this.enemy).rally ||
       null;
     unit.sourceId = building.id;
-    if (TYPES[type].flightDeck) {
-      for (const aircraft of ["interceptor", "strikeJet"]) {
-        const plane = this.makeUnit(aircraft, unit, unit.team);
-        plane.homeDeck = unit.id;
-        plane.aboard = true;
-        unit.passengers.push(plane);
-      }
-    }
+    if (TYPES[type].flightDeck)
+      for (const aircraft of ["interceptor", "strikeJet"])
+        this.addDeckPlane(unit, aircraft);
     if (type !== "truck") {
       if (!unit.goal && unit.team === "enemy") {
         const y = Math.max(MAP.top + 1, this.enemy.y - 2);
@@ -2109,6 +2105,31 @@ class Battle {
       !!this.nav?.cost[this.nav.cell(p)]
     );
   }
+  addDeckPlane(carrier, type) {
+    const plane = this.makeUnit(type, carrier, carrier.team);
+    plane.homeDeck = carrier.id;
+    plane.aboard = true;
+    carrier.passengers.push(plane);
+  }
+  freeDeckSlots(carrier) {
+    // A casualty retains its slot until the end of this tick queues its replacement.
+    const assigned = this.units.filter((u) => u.homeDeck === carrier.id).length;
+    return TYPES[carrier.type].seats - carrier.passengers.length - assigned -
+      (carrier.replacements?.length || 0);
+  }
+  rebuildWing(carrier, dt) {
+    const queue = carrier.replacements;
+    if (!queue?.length) return;
+    queue[0].left -= dt;
+    while (queue.length && queue[0].left <= 0) {
+      const job = queue.shift();
+      this.addDeckPlane(carrier, job.type);
+      this.stats[carrier.team].produced++;
+      if (carrier.team === "ally")
+        this.notice(TYPES[job.type].name + " replacement ready on deck");
+      if (queue.length) queue[0].left += job.left;
+    }
+  }
   wingAtSea(carrier) {
     return this.units.filter(
       (u) => u.homeDeck === carrier.id && u.team === carrier.team && u.hp > 0,
@@ -2159,10 +2180,7 @@ class Battle {
   }
   recoverPlanes(carrier, planes = this.wingAtSea(carrier)) {
     if (!TYPES[carrier.type].flightDeck || carrier.hp <= 0) return 0;
-    let free =
-        TYPES[carrier.type].seats -
-        carrier.passengers.length -
-        this.wingAtSea(carrier).length,
+    let free = this.freeDeckSlots(carrier),
       count = 0;
     for (const plane of planes) {
       if (
@@ -2259,7 +2277,7 @@ class Battle {
         u.hp > 0 &&
         u.team === plane.team &&
         (u.id === plane.homeDeck ||
-          u.passengers.length + this.wingAtSea(u).length < TYPES[u.type].seats),
+          this.freeDeckSlots(u) > 0),
     );
     return [...pads, ...decks].sort(
       (a, b) => distance(plane, a) - distance(plane, b) || a.id - b.id,
@@ -3299,8 +3317,10 @@ class Battle {
     }
     this.updateFuel(dt);
     for (const ship of this.units)
-      if (ship.hp > 0 && TYPES[ship.type].flightDeck)
+      if (ship.hp > 0 && TYPES[ship.type].flightDeck) {
+        this.rebuildWing(ship, dt);
         this.updateCarrierDefense(ship);
+      }
     this.updateDeckReturns(dt);
     this.prepareMarch();
     for (const carrier of this.units)
@@ -3402,6 +3422,16 @@ class Battle {
       if (u.hp > 0) return true;
       this.leaveService(u);
       this.stats[u.team].lost++;
+      if (u.homeDeck && TYPES[u.type].fixedWing) {
+        const carrier = this.units.find(
+          (v) => v.id === u.homeDeck && v.hp > 0 && v.team === u.team,
+        );
+        if (carrier)
+          (carrier.replacements ||= []).push({
+            type: u.type,
+            left: TYPES[u.type].trainTime * CARRIER_BUILD_MULTIPLIER,
+          });
+      }
       if (TYPES[u.type].flightDeck)
         for (const plane of this.wingAtSea(u)) {
           if (plane.returningToDeck) plane.divert = true;

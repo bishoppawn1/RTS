@@ -1033,8 +1033,14 @@ function ui() {
       detail = o.onPad ? "Refueling on helipad" : "Returning to helipad";
     detail = "Fuel " + Math.ceil(o.fuel ?? FLIGHT_FUEL) + "s · " + detail;
   }
-  if (selected.length === 1 && TYPES[o?.type]?.flightDeck)
+  if (selected.length === 1 && TYPES[o?.type]?.flightDeck) {
     detail += " · " + o.passengers.filter(flightReady).length + " ready";
+    if (o.replacements?.length) {
+      const [job, ...waiting] = o.replacements;
+      detail = "Rebuilding " + TYPES[job.type].name + " · " + Math.ceil(job.left) + "s" +
+        (waiting.length ? " · " + waiting.length + " queued" : "") + " · " + detail;
+    }
+  }
   if (o?.march && o.goal && selected.length === 1)
     detail = o.march.crossing ? "Forming bridge column" : "Moving in formation";
   if (selected.length === 1 && o?.waypoints?.length)
