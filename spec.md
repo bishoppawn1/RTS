@@ -4,11 +4,13 @@ Iron Basin is a single-player, modern-setting real-time strategy game played on 
 
 ## Operations
 
-All six operations cover 144 × 144 tiles. Each operation adds three districts with a metal deposit and an oil field in each. Branch roads lead west, north and south to groves, rocky high ground and clearings. Coastal channels widen or narrow beyond the old shoreline, while inland rivers open into wider reaches. A western supply road leads to an outlying metal deposit and a northern oil field. The two headquarters are approximately 45–47 tiles apart, with two forward clearings and unclaimed metal and oil in between. Either side can build an extractor on an unclaimed deposit. Destroying that extractor opens the deposit for either side again.
+All seven operations cover 144 × 144 tiles. New matches put headquarters roughly 71–89 tiles apart. The six mainland operations include outer resource districts. Either side can claim a deposit by building its extractor. Older checkpoints retain their original terrain and base positions.
+
+**Broken Isles** has two home islands and four neutral resource islands separated by open sea. Scout by air or sea. Place a refinery on the same island as the extractor so its free truck can collect there. Landing ships can ferry infantry, armor and supply trucks between beaches. [Play Broken Isles](https://bishoppawn1.github.io/RTS/?operation=brokenIsles)
 
 **Foothold** is the inland opening map with a winding river and a road bridge. **Tidewater** is fought along a bay with a beach on each side and open water for shipyards. Each operation uses the same starting economy and HQ victory condition. Open the operation selector at the top left or from the pause menu. Deploying starts a fresh match. The Tidewater map can also be opened directly through [its Pages link](https://bishoppawn1.github.io/RTS/?operation=tidewater).
 
-**Switchback** splits forward metal and oil between western hairpins and an eastern shortcut. **Long Reach** has an eastern highway beside a broad river bend. **The Narrows** has a peninsula and a pinched shipping channel. **Saltmarsh** sends the road around a deep inlet. Both coastal variants support shipyards and fleets.
+**Switchback** splits forward metal and oil between western hairpins, rocky ridges and an eastern shortcut. **Long Reach** crosses open dry country between three separate lakes. **The Narrows** has a peninsula and a pinched shipping channel. **Saltmarsh** adds offshore metal and oil islands to a deep inlet. Both coastal variants support shipyards and fleets.
 
 Friendly troops, HQ and completed structures reveal nearby terrain on the field and tactical map. Sight normally reaches at least 11 tiles. Scout cars and aircraft see 15. Explored ground stays dim after observers leave, while enemy markers and labels disappear. Checkpoints retain exploration. On older saves, sight starts around surviving friendly forces.
 
@@ -16,7 +18,7 @@ Enemy reserves intercept armed threats near their supply trucks and facilities. 
 
 ## Construction and production
 
-Open **Build** from anywhere on the map. Place facilities on the highlighted grid. Every tile must be within ten tiles of the center of a completed friendly building or HQ. Buildings under construction begin extending that reach when they finish. Completed extractors and offshore shipyards can support further expansion. Each footprint snaps to whole tiles. Roads, water, occupied tiles, deposits, loading areas, and units constrain placement. Metal mines and oil wells go directly on their matching deposits.
+Open **Build** from anywhere on the map. Place facilities on the highlighted grid. Every tile must be within 10 tiles of a completed friendly building or HQ, or within 32 tiles of a completed construction pylon. Buildings under construction begin extending that reach when they finish. Completed extractors and offshore shipyards can support further expansion. Each footprint snaps to whole tiles. Roads, water, occupied tiles, deposits, loading areas, and units constrain placement. Metal mines and oil wells go directly on their matching deposits.
 
 Construction spends the cost and reserves the site immediately. Scaffolding and a percentage show progress. Extraction, the refinery’s free hauler, and unit production become available when construction finishes. Timers use game time and stop when paused.
 
@@ -25,6 +27,7 @@ Construction spends the cost and reserves the site immediately. Scaffolding and 
 | Refinery | 150 | 0 | 10 s | 3 × 2 tiles. Receives both resources. Each completed refinery supplies one hauler. |
 | Barracks | 110 | 0 | 8 s | 3 × 2 tiles. Trains infantry. |
 | Vehicle factory | 190 | 0 | 14 s | 4 × 3 tiles. Builds haulers, tanks, scout cars, flak carriers, and advanced chassis designs. |
+| Construction pylon | 125 | 0 | 12 s | 1 × 1 clear land or water tile. Extends construction reach to 32 tiles, including across shorelines. Losing a pylon removes its reach. |
 | Defense turret | 135 | 0 | 9 s | 1 × 1 tiles. Automatically guards against hostile ground units and buildings within 7.4 tiles. |
 | Air-defense turret | 145 | 0 | 10 s | 1 × 1 land tile. Engages aircraft within 9.5 tiles. |
 | Sea-defense battery | 210 | 35 | 14 s | 2 × 2 open-water tiles on coastal maps. Engages ships within 14 tiles. |
@@ -137,7 +140,7 @@ A surviving carrier automatically rebuilds each destroyed assigned plane for fre
 
 With automatic launches enabled, the included strike aircraft also launches against an armed enemy surface unit within 11 tiles. It returns to the deck when the contact clears. Select a carrier to see how many planes are ready, or an aircraft to see its remaining flight time.
 
-A landing ship has eight cargo spaces. An infantry unit uses one space and an armored vehicle uses three. Bring the troops to a beach, select the ship, press **G**, and click clear shoreline near them. The ship boards eligible friendly units closest first within 2.2 tiles of that point. Press **U** and click a clear beach to land the troops. The ship stays afloat while the troops take separate positions on land. Units that cannot fit at the landing site remain aboard. New Tidewater matches have an eastern shore across the bay. Earlier checkpoints keep their original coastline.
+A landing ship has eight cargo spaces. An infantry unit uses one space, a supply truck uses two, and an armored vehicle uses three. Bring the troops to a beach, select the ship, press **G**, and click clear shoreline near them. The ship boards eligible friendly units closest first within 2.2 tiles of that point. Press **U** and click a clear beach to land the troops. The ship stays afloat while the troops take separate positions on land. Units that cannot fit at the landing site remain aboard. New Tidewater matches have an eastern shore across the bay. Earlier checkpoints keep their original coastline.
 
 A transport helicopter has six seats. Select it, press **G**, and click a squad or pickup point. Right-clicking a friendly soldier also orders pickup. The helicopter takes the nearest friendly infantry within 2.2 tiles on arrival. Embarked soldiers retain their health and control groups and cannot act or be targeted independently. Press **U** and click open land on the field or tactical map to unload. Passengers without a free landing spot stay aboard. Losing the helicopter costs everyone aboard.
 

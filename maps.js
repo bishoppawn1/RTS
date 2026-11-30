@@ -166,7 +166,143 @@ for (const [id, op] of Object.entries(OPERATIONS)) {
   });
   op.roads.push(...op.frontierRoads);
 }
+// Keep previous terrain available to matches saved before the new coastlines.
+const PREVIOUS_OPERATIONS = { ...OPERATIONS };
+const enemyCamps = {
+  foothold: [-25, MAP.top + 10],
+  tidewater: [-1.2, MAP.top + 18],
+  switchback: [-43, MAP.top + 11],
+  longreach: [37, MAP.top + 13],
+  narrows: [-2, MAP.top + 13],
+  saltmarsh: [-4, MAP.top + 11],
+};
+for (const [id, [x, y]] of Object.entries(enemyCamps)) {
+  const old = OPERATIONS[id];
+  const shift = { x: x - old.enemy.x, y: y - old.enemy.y };
+  const access = [
+    [old.enemy.x, old.enemy.y],
+    [x + 3, y + 6],
+    [x + 3, y + 2],
+  ];
+  OPERATIONS[id] = {
+    ...old,
+    shift,
+    enemy: { x, y },
+    roads: [...old.roads, access],
+  };
+}
+OPERATIONS.switchback.ridges = [
+  [
+    [-18, 6],
+    [-12, 2],
+  ],
+  [
+    [-9, -12],
+    [-17, -19],
+  ],
+  [
+    [-23, -28],
+    [-33, -34],
+  ],
+  [
+    [-7, -32],
+    [4, -43],
+  ],
+  [
+    [-37, -48],
+    [-45, -57],
+  ],
+];
+Object.assign(OPERATIONS.longreach, {
+  lakes: [
+    [-15, -26, 8, 5],
+    [26, -34, 12, 6],
+    [-29, 16, 6, 10],
+  ],
+  brief:
+    "Cross dry open country between three lakes. The eastern highway leads to the far plateau.",
+});
+Object.assign(OPERATIONS.saltmarsh, {
+  islands: [
+    [13, -24, 7, 6],
+    [16, 5, 5, 8],
+    [20, -44, 4, 7],
+  ],
+  deposits: [
+    ...OPERATIONS.saltmarsh.deposits,
+    ["metal", 13, -24],
+    ["oil", 16, 5],
+  ],
+});
+const islandEnemy = { x: 32, y: MAP.top + 12 };
+OPERATIONS.brokenIsles = {
+  name: "Broken Isles",
+  number: "07",
+  seed: 41237,
+  coastal: true,
+  eastShore: true,
+  ocean: true,
+  brief:
+    "Establish island refineries. Ferry armor across open sea to the enemy's home island.",
+  ground: [172, 185, 141],
+  enemy: islandEnemy,
+  shift: { x: islandEnemy.x + 1.2, y: islandEnemy.y + 45.4 },
+  oil: { x: -5.6, y: 6.1 },
+  frontier: [],
+  frontierRoads: [],
+  outerRoads: [],
+  islands: [
+    [-5, -1, 14.5, 14],
+    [19, -12, 9, 7],
+    [8, -34, 10, 8],
+    [-29, 17, 11, 8],
+    [-32, -40, 12, 9],
+    [islandEnemy.x - 5, islandEnemy.y - 1, 10.5, 11],
+  ],
+  deposits: [
+    ["metal", 18, -13],
+    ["oil", 22, -10],
+    ["oil", 8, -34],
+    ["metal", -29, 17],
+    ["metal", -32, -40],
+  ],
+  roads: [
+    [
+      [-10, 2.7],
+      [1.65, 2.7],
+      [1.65, -5.15],
+    ],
+    [
+      [15, -11],
+      [22, -11],
+    ],
+    [
+      [islandEnemy.x - 9, islandEnemy.y + 3],
+      [islandEnemy.x + 4, islandEnemy.y + 3],
+    ],
+  ],
+};
+function shorelineScale(angle, cx, cy) {
+  return 1 + 0.07 * Math.sin(3 * angle + cx) + 0.045 * Math.cos(5 * angle + cy);
+}
+function insideOval(x, y, [cx, cy, rx, ry], expand = 0) {
+  const dx = (x - cx) / (rx + expand),
+    dy = (y - cy) / (ry + expand);
+  const square = dx * dx + dy * dy;
+  if (square < 0.78) return true;
+  if (square > 1.25) return false;
+  return square <= shorelineScale(Math.atan2(dy, dx), cx, cy) ** 2;
+}
+function islandRegion(point, op) {
+  if (!op.islands) return 0;
+  const island = op.islands.findIndex((shape) =>
+    insideOval(point.x, point.y, shape),
+  );
+  if (island !== -1) return island + 1;
+  return point.x < waterBanks(point.y, op)[0] ? -1 : -2;
+}
 function waterBanks(y, operation) {
+  if (operation.ocean || operation.lakes) return [MAP.left-10,MAP.right+10];
   // Blend into the original waterways around both bases and the inland bridge.
   const bend = operation.bend && y < -8 && y > -38
     ? operation.bend * Math.sin(Math.PI * (-y - 8) / 30) ** 2 : 0;
@@ -185,12 +321,15 @@ function waterBanks(y, operation) {
   return [center - width, center + width];
 }
 function riverSide(point, operation) {
+  if (operation.lakes) return 0;
   const [west, east] = waterBanks(point.y, operation);
   return point.x < west ? -1 : point.x > east ? 1 : 0;
 }
 function inWater(x, y, operation, inset = 0) {
   const [left, right] = waterBanks(y, operation);
-  return x >= left + inset && x <= right - inset;
+  if (operation.lakes) return operation.lakes.some(shape=>insideOval(x,y,shape,-inset));
+  return x >= left + inset && x <= right - inset &&
+    !operation.islands?.some(shape=>insideOval(x,y,shape,inset));
 }
 function waterTile(col, row, operation) {
   if (
@@ -204,8 +343,8 @@ function waterTile(col, row, operation) {
     return false;
   // Check both sides along the entire tile. The inset covers shoreline curvature between samples.
   for (let i = 0; i <= 4; i++) {
-    const [left, right] = waterBanks(row + i / 4, operation);
-    if (col < left + 0.06 || col + 1 > right - 0.06) return false;
+    for (const x of [col,col+0.5,col+1])
+      if (!inWater(x,row+i/4,operation,0.06)) return false;
   }
   return true;
 }
@@ -218,4 +357,30 @@ function waterOutline(operation, inset = 0) {
     right.push([b - inset, y]);
   }
   return left.concat(right.reverse());
+}
+
+// Roads end at the beach. Keep intact roads unchanged for the scenery generator.
+for (const op of Object.values(OPERATIONS)) {
+  if (!op.lakes && !op.islands) continue;
+  op.roads = op.roads.flatMap(path => {
+    const stretches = [];
+    let run = [], crossedWater = false;
+    for (let i=1; i<path.length; i++) {
+      const [ax,ay]=path[i-1], [bx,by]=path[i];
+      const count=Math.ceil(Math.hypot(bx-ax,by-ay)*2);
+      for (let j=i===1 ? 0 : 1; j<=count; j++) {
+        const x=ax+(bx-ax)*j/count, y=ay+(by-ay)*j/count;
+        if (inWater(x,y,op,-0.35)) {
+          crossedWater=true;
+          if (run.length>1) stretches.push(run);
+          run=[];
+        } else {
+          if (run.length>1 && j>1) run.pop();
+          run.push([x,y]);
+        }
+      }
+    }
+    if (run.length>1) stretches.push(run);
+    return crossedWater ? stretches : [path];
+  });
 }

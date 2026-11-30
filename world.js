@@ -168,7 +168,7 @@ function generateTerrain(b) {
       x = b.operation.coastal
         ? banks[0] - 0.28 + r() * 0.5
         : banks[r() < 0.5 ? 0 : 1] + (r() - 0.5) * 0.31;
-    things.push({ type: "rock", x, y, h: 0.11 + r() * 0.35, k: i });
+    if (!b.operation.ocean && !b.operation.lakes) things.push({ type: "rock", x, y, h: 0.11 + r() * 0.35, k: i });
   }
   for (let i = 0; i < 5; i++)
     things.push({ type: "fence", x: -3.38 + i * 0.66, y: -0.35 });
@@ -193,6 +193,28 @@ function generateTerrain(b) {
         h: i === 1 ? 0.25 + frontierRandom() * 0.65 : 1.2 + frontierRandom(), k: n,
       });
     }
+  }
+  for (const [a, bEnd] of b.operation.ridges || []) {
+    const n = Math.ceil(Math.hypot(bEnd[0] - a[0], bEnd[1] - a[1]) * 3);
+    for (let i = 0; i <= n; i++) {
+      const x = a[0] + ((bEnd[0] - a[0]) * i) / n + frontierRandom() - 0.5;
+      const y = a[1] + ((bEnd[1] - a[1]) * i) / n + frontierRandom() - 0.5;
+      if (clearLand(x, y, b, clearings))
+        things.push({
+          type: "rock",
+          x,
+          y,
+          h: 0.7 + frontierRandom() * 1.1,
+          k: i,
+        });
+    }
+  }
+  if (b.operation.lakes) {
+    for (const o of things)
+      if (o.type === "pine") {
+        o.type = "rock";
+        o.h *= 0.38;
+      }
   }
   return { things, ground, tufts, tiles, water, marks };
 }
@@ -411,7 +433,7 @@ class Field {
     }
     const coast = this.sim.operation.coastal;
     const bank = (inset, color) =>
-      p.poly(waterOutline(this.sim.operation, inset), color);
+      p.water(this.sim.operation, inset, color);
     bank(coast ? -0.92 : -0.36, coast ? "#acac8e" : "#8b957a");
     bank(coast ? -0.65 : -0.12, coast ? "#d5c9a5" : "#abc0a7");
     bank(0, coast ? "#92bdb3" : "#7a9f98");
@@ -447,7 +469,7 @@ class Field {
       if (visible(x, y, 5))
         p.line([x, y], [x + s, y], "rgba(119,108,84,.27)", 0.015);
     for (const o of this.sim.structures) {
-      if (TYPES[o.type].offshore || o.team === "enemy") continue;
+      if (TYPES[o.type].offshore || (TYPES[o.type].amphibious && inWater(o.x,o.y,this.sim.operation)) || o.team === "enemy") continue;
       if (!visible(o.x, o.y)) continue;
       p.x = o.x;
       p.y = o.y;
@@ -477,7 +499,7 @@ class Field {
       p.x = 0;
       p.y = 0;
     }
-    if (!coast) {
+    if (!coast && !this.sim.operation.lakes) {
       p.x = BRIDGE.x;
       p.y = BRIDGE.y;
       const w = BRIDGE.halfWidth,
@@ -701,7 +723,7 @@ class Field {
   rangeRing(p, unit) {
     const stats = TYPES[unit.type];
     const range =
-      stats.range ||
+      stats.buildRadius || stats.range ||
       stats.pickupRange ||
       (stats.flightDeck && unit.autoLaunch !== false && CARRIER_ALERT_RANGE);
     if (!range) return;
@@ -764,7 +786,7 @@ class Field {
     const nav = this.sim.nav;
     const signature = [
       nav.version,
-      water,
+      type,
       structures.filter((b) => b.team === "ally" && b.built).length,
     ].join("/");
     if (this.gridNav !== nav || this.gridSignature !== signature) {
@@ -791,7 +813,7 @@ class Field {
         let state = this.buildTiles[index];
         if (!state) {
           if (
-            water !== inWater(x + 0.5, y + 0.5, this.sim.operation) ||
+            (!TYPES[type].amphibious && water !== inWater(x + 0.5, y + 0.5, this.sim.operation)) ||
             !this.sim.inBuildReach(x + 0.5, y + 0.5, "ally", structures)
           )
             state = -1;
@@ -953,7 +975,7 @@ class Field {
       if (o.angle === undefined) this.labels.push(o);
     }
     if (footprint) {
-      if (TYPES[mode].defense)
+      if (TYPES[mode].defense || TYPES[mode].buildRadius)
         this.rangeRing(p, { ...footprint, type: mode });
       p.x = footprint.x;
       p.y = footprint.y;

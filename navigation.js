@@ -46,7 +46,7 @@ class Navigation {
       }
       if (
         inWater(x, y, operation, -0.13) &&
-        (operation.coastal ||
+        (operation.coastal || operation.lakes ||
           Math.abs(y - BRIDGE.y) > BRIDGE.halfWidth ||
           Math.abs(x - BRIDGE.x) > BRIDGE.halfLength)
       )
@@ -87,7 +87,7 @@ class Navigation {
         TYPES[s.type].tiles ||
         (base ? [3.4, 2.84] : [2.76, 2.06]);
       this.blockFootprint(this.cost, s, w, d);
-      if (TYPES[s.type].offshore) {
+      if (TYPES[s.type].offshore || (TYPES[s.type].amphibious && inWater(s.x,s.y,this.sim.operation))) {
         this.blockFootprint(this.waterCost, s, w + 1, d + 1);
         this.blockFootprint(this.deepWaterCost, s, w + 5.8, d + 5.8);
       }

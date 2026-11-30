@@ -544,7 +544,7 @@ test("shipyards require twelve clear water tiles within reach and deploy paid bo
     const account = b.stock(team);
     account.metal = 1000;
     account.oil = 200;
-    const y = team === "ally" ? -3 : -46;
+    const y = team === "ally" ? -3 : Math.round(b.enemy.y);
     assert.equal(b.build({ x: 3.5, y }, "shipyard", team), null);
     assert.equal(b.build({ x: 17.5, y }, "shipyard", team), null);
     const port = b.build({ x: 7, y }, "shipyard", team);
@@ -2570,10 +2570,12 @@ test("each new front connects both bases and its distinct forward deposits", () 
     assert.equal(b.operationId, id);
     const tank = b.units.find(u => u.type === "tank" && u.team === "ally");
     const deposits = b.sites.filter(s => s.contested);
-    assert.equal(deposits.length, 10);
+    assert.equal(deposits.length, id === "saltmarsh" ? 12 : 10);
     layouts.add(JSON.stringify(deposits.map(s => [s.x, s.y])));
-    for (const objective of [...deposits, b.enemy])
-      assert(b.nav.route(tank, objective).length, id + " route to " + objective.type);
+    for (const objective of [...deposits, b.enemy]) {
+      const island = id === "saltmarsh" && b.operation.islands.some(([x,y]) => objective.x === x && objective.y === y);
+      assert.equal(b.nav.route(tank, objective).length > 0, !island, id + " route to " + objective.type);
+    }
     if (b.operation.coastal) {
       const boat = {type: "patrolBoat", x: 8, y: 1};
       assert(b.nav.route(boat, {x: 9, y: -43}).length, id + " shipping lane");
@@ -2915,4 +2917,97 @@ test("Hold Position survives contact, traffic and a checkpoint until given a new
   assert(saved.selection[0].holdingPosition);
   saved.battle.command(saved.selection, {x:-7,y:4}, null, "move");
   assert(!saved.selection[0].holdingPosition);
+});
+
+test("an offshore pylon supplies a 32-tile radius only once completed", () => {
+  const b = game("brokenIsles");
+  b.nextDecision = 1e8;
+  b.metal = 3000;
+  const relay = b.build({ x: 5.5, y: 0.5 }, "pylon");
+  assert(relay);
+  assert(!b.inBuildReach(24, -10, "ally", b.structures));
+  b.updateBuildings(12);
+  const sea = b.build({ x: 13.5, y: 1.5 }, "pylon");
+  assert(sea);
+  assert(!b.nav.waterCost[b.nav.cell(sea)]);
+  b.updateBuildings(12);
+  const inside = { x: sea.x + 31.9, y: sea.y };
+  assert(b.inBuildReach(inside.x, inside.y, "ally", b.structures));
+  assert(!b.inBuildReach(sea.x + 32.1, sea.y, "ally", b.structures));
+  assert(!b.inBuildReach(inside.x, inside.y, "enemy", b.structures));
+  sea.hp = 0;
+  b.removeDestroyedStructures();
+  assert(!b.inBuildReach(inside.x, inside.y, "ally", b.structures));
+  assert(b.nav.waterCost[b.nav.cell(sea)]);
+});
+
+test("Broken Isles ferries a truck to a separate resource island and delivers locally", () => {
+  const b = game("brokenIsles");
+  b.nextDecision = 1e8;
+  b.metal = 4000;
+  const mine = b.sites.find((s) => s.x === 18 && s.type === "metal");
+  const truck = b.units.find((u) => u.type === "truck" && u.team === "ally");
+  assert(!b.nav.route(truck, mine).length);
+  assert(b.build(mine, "metal"));
+  b.updateBuildings(7);
+  assert(!b.assign(truck, mine));
+  const shore = (min, max, y) => {
+    for (let x = min; x <= max; x += 0.25)
+      if (b.beachBerth({ x, y })) return { x, y };
+    throw Error("No landing");
+  };
+  const home = shore(5, 10, 0),
+    island = shore(8, 17, -12);
+  Object.assign(truck, home);
+  b.stopUnits([truck]);
+  const ferry = b.spawn("landingShip", b.beachBerth(home));
+  assert(b.airlift(ferry, home, "pickup"));
+  advance(b, 0.2);
+  assert(ferry.passengers.includes(truck));
+  assert(b.airlift(ferry, island, "unload"));
+  advance(b, 30);
+  assert(!truck.aboard && b.assign(truck, mine));
+  let station = null;
+  for (let x = 13; x <= 25 && !station; x++)
+    for (let y = -16; y <= -8 && !station; y++)
+      station = b.build({ x, y }, "refinery");
+  assert(station);
+  b.updateBuildings(10);
+  let picked = false,
+    delivered = false;
+  for (let i = 0; i < 3000 && !delivered; i++) {
+    b.tick(0.05);
+    picked ||= truck.cargo > 0;
+    delivered = picked && !truck.cargo && truck.depot === station;
+  }
+  assert(delivered);
+});
+
+test("new starts expand headquarters separation while legacy saves retain the old fronts", () => {
+  for (const id of [
+    "foothold",
+    "tidewater",
+    "longreach",
+    "switchback",
+    "saltmarsh",
+    "narrows",
+    "brokenIsles",
+  ]) {
+    const b = new Battle(id);
+    assert(Math.hypot(b.hq.x - b.enemy.x, b.hq.y - b.enemy.y) >= 70, id);
+    assert(
+      b.units
+        .filter((u) => u.team === "enemy")
+        .every((u) => Math.hypot(u.x - b.enemy.x, u.y - b.enemy.y) < 16),
+      id,
+    );
+  }
+  const b = new Battle("longreach", "standard", 1);
+  const raw = JSON.parse(
+    packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [] }),
+  );
+  delete raw.layout;
+  const old = unpackCheckpoint(JSON.stringify(raw)).battle;
+  assert(!old.operation.lakes && old.enemy.y === b.enemy.y);
+  assert(new Battle("longreach").operation.lakes.length === 3);
 });

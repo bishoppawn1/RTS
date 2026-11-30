@@ -66,7 +66,7 @@ function notify(s) {
 function buildTypes() {
   const types = ["refinery", "barracks", "factory", "metal", "oil", "helipad"];
   if (sim.operation.coastal) types.push("shipyard");
-  types.push("turret", "armory", "infantrySchool", "avionicsLab");
+  types.push("pylon", "turret", "armory", "infantrySchool", "avionicsLab");
   if (sim.operation.coastal) types.push("navalBureau");
   types.push("airTurret");
   if (sim.operation.coastal) types.push("seaTurret");
@@ -764,7 +764,7 @@ function action(type) {
         TYPES[type].name +
         " · " +
         dims.join(" × ") +
-        (TYPES[type].offshore
+        (TYPES[type].amphibious ? " · Land or water · 32-tile build radius" : TYPES[type].offshore
           ? " · Open water within build range"
           : " · Clear tiles within build range");
     } else {
@@ -941,6 +941,7 @@ function ui() {
       : "Right-click to issue an order";
   } else if (o?.remaining) detail = "Under construction";
   else if (o === sim.hq) detail = "Sets the default rally point";
+  else if (o?.type === "pylon") detail = "Extends build range to 32 tiles";
   else if (o?.type === "refinery") detail = "Receives metal and oil shipments";
   else if (TYPES[o?.type]?.research)
     detail = o.project
@@ -1152,7 +1153,7 @@ function paintMapTerrain(g, p, w, h, operation) {
     p.line([v, MAP.top], [v, MAP.bottom], "#59634f", 0.06);
   for (let v = MAP.top; v <= MAP.bottom; v += 10)
     p.line([MAP.left, v], [MAP.right, v], "#59634f", 0.06);
-  p.poly(waterOutline(operation), operation.coastal ? "#5f8687" : "#738f83");
+  p.water(operation,0,operation.coastal ? "#5f8687" : "#738f83");
   for (const road of operation.roads)
     for (let j = 1; j < road.length; j++)
       p.line(road[j - 1], road[j], "#9b977a", 0.35);
@@ -1163,7 +1164,7 @@ function minimap() {
     h = cv.clientHeight;
   if (!w || !h) return;
   const d = Math.min(devicePixelRatio || 1, 2),
-    key = [w, h, d, sim.operationId, sim.operation.eastShore].join("/"),
+    key = [w, h, d, sim.operationId, sim.layout, sim.operation.eastShore].join("/"),
     c = cv.getContext("2d"),
     p = radarProjection(w, h);
   if (key !== radarKey) {
@@ -1550,9 +1551,9 @@ function click(p, e) {
       } else
         notify(
           TYPES[mode].offshore
-            ? "Place the entire footprint on clear water within 10 tiles of a friendly building"
+            ? "Place the entire footprint on clear water within friendly build range"
             : onGrid
-              ? "Use clear tiles within 10 tiles of a completed friendly building and leave the exit open"
+              ? "Use clear tiles within friendly build range and leave the exit open"
               : "Select the marked " + TYPES[mode].siteName.toLowerCase(),
         );
     }
@@ -2029,7 +2030,7 @@ function manual() {
           " Launch the interceptor and strike aircraft with F and click a destination. J recalls the wing and holds automatic launches. C toggles automatic fighter defense. Right-click the carrier with friendly fixed-wing planes to fill up to four slots.";
       else if (u.landingCraft)
         description +=
-          " G picks up friendly troops at a clear beach. U unloads them on a beach. The hold has eight spaces. Infantry use one and armored vehicles use three.";
+          " G picks up friendly troops at a clear beach. U unloads them on a beach. The hold has eight spaces. Infantry use one, supply trucks use two and armored vehicles use three.";
       else if (u.seats)
         description +=
           " Press G and click near friendly infantry to pick up. Press U and click open land to unload.";

@@ -31,6 +31,7 @@ function packCheckpoint(battle, view) {
   const payload = {
     version: CHECKPOINT_VERSION,
     operation: battle.operationId,
+    layout: battle.layout,
     mapSize: MAP.size,
     explored: battle.explored.join(""),
     eastShore: !!battle.operation.eastShore,
@@ -247,7 +248,8 @@ function unpackCheckpoint(text) {
     }
     if (restored.path?.length) restored.pathEnd = restored.path.at(-1);
   }
-  const b = new Battle(raw.operation, raw.pressure);
+  if (raw.layout !== undefined && ![1,2].includes(raw.layout)) invalid();
+  const b = new Battle(raw.operation, raw.pressure, raw.layout ?? 1);
   if (b.operation.coastal && !raw.eastShore)
     b.operation = { ...b.operation, eastShore: false };
   const terrain = generateTerrain(b);

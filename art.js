@@ -90,6 +90,35 @@ class Painter {
       color,
     );
   }
+  water(operation, inset, color) {
+    if (!operation.islands && !operation.lakes) {
+      this.poly(waterOutline(operation, inset), color);
+      return;
+    }
+    const c = this.c;
+    c.beginPath();
+    const loop = (points) => {
+      points.forEach(([x, y], i) =>
+        i ? c.lineTo(...this.point(x, y)) : c.moveTo(...this.point(x, y)),
+      );
+      c.closePath();
+    };
+    if (!operation.lakes) loop(waterOutline(operation, inset));
+    const expand = operation.lakes ? -inset : inset;
+    for (const [cx, cy, rx, ry] of operation.lakes || operation.islands)
+      loop(
+        Array.from({ length: 96 }, (_, i) => {
+          const angle = (i * Math.PI) / 48;
+          const k = shorelineScale(angle, cx, cy);
+          return [
+            cx + (rx + expand) * k * Math.cos(angle),
+            cy + (ry + expand) * k * Math.sin(angle),
+          ];
+        }),
+      );
+    c.fillStyle = color;
+    c.fill("evenodd");
+  }
   line(a, b, color, width = 0.04) {
     let c = this.c;
     c.beginPath();
@@ -1226,6 +1255,19 @@ function drawModel(p, type, opts) {
       if (opts.team === "enemy")
         p.box(0.65, 0.9, 0.12, 0.52, 0.1, 0.18, "#b16e55");
       break;
+    case "pylon": {
+      const color = opts.team === "enemy" ? "#ac755f" : "#70958b";
+      p.box(-0.45, -0.45, 0, 0.9, 0.9, 0.2, "#83948d");
+      for (const x of [-0.32, 0.32])
+        for (const y of [-0.32, 0.32]) {
+          p.line([x, y, 0.2], [x * 0.34, y * 0.34, 1.8], color, 0.09);
+          p.line([x, y, 0.22], [-x * 0.65, y * 0.65, 1.02], "#53645e", 0.055);
+        }
+      p.cyl(0, 0, 1.62, 0.23, 0.22, color, 8);
+      p.line([0, 0, 1.8], [0, 0, 2.35], "#596762", 0.07);
+      p.cyl(0, 0, 2.25, 0.09, 0.12, "#f4d78b", 8);
+      break;
+    }
     case "airTurret":
     case "seaTurret":
     case "turret": {
@@ -1244,8 +1286,9 @@ function drawModel(p, type, opts) {
           p.box(-0.26, y, 0.8, 0.65, 0.19, 0.22, "#566975");
           p.box(0.27, y, 0.96, 0.24, 0.19, 0.15, "#c2c7aa");
         }
-      } else for (const y of [-0.15, 0.15])
-        p.box(0.24, y - 0.05, 0.62, 0.76, 0.1, 0.1, "#49594c");
+      } else
+        for (const y of [-0.15, 0.15])
+          p.box(0.24, y - 0.05, 0.62, 0.76, 0.1, 0.1, "#49594c");
       p.rot = heading;
       break;
     }

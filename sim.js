@@ -76,6 +76,10 @@ const TYPES = {
       "landingShip",
     ],
   },
+  pylon: {
+    name:"Construction pylon", role:"Extends construction reach to 32 tiles on land or water",
+    buildTime:12, cost:[125,0], hp:340, tiles:[1,1], buildRadius:32, amphibious:true,
+  },
   carrier: {
     name: "Aircraft carrier",
     role: "Mobile flight deck with an interceptor and a strike aircraft",
@@ -1088,6 +1092,7 @@ function cargoSpace(carrier, unit) {
   const hold = TYPES[carrier.type],
     cargo = TYPES[unit.type];
   if (hold.flightDeck) return cargo.fixedWing ? 1 : 0;
+  if (hold.landingCraft && unit.type === "truck") return 2;
   if (hold.landingCraft && cargo.armor) return 3;
   return hold.seats && cargo.infantry ? 1 : 0;
 }
@@ -1136,11 +1141,15 @@ function bound(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 class Battle {
-  constructor(operationId = "foothold", pressure = "standard") {
+  constructor(operationId = "foothold", pressure = "standard", layout = 2) {
     this.operationId = Object.hasOwn(OPERATIONS, operationId)
       ? operationId
       : "foothold";
-    this.operation = OPERATIONS[this.operationId];
+    this.layout = layout;
+    this.operation =
+      (layout === 1 && PREVIOUS_OPERATIONS[this.operationId]) ||
+      OPERATIONS[this.operationId];
+    const shift = this.operation.shift || { x: 0, y: 0 };
     this.id = 0;
     this.orderId = 0;
     this.groups = [[], [], [], []];
@@ -1172,8 +1181,8 @@ class Battle {
       ["oil", this.operation.oil.x, this.operation.oil.y, false],
       ["metal", -9, 3.4, false],
       ["oil", -10, -9, false],
-      ["metal", -12, -44, true, "enemy"],
-      ["oil", -13, -48, false, "enemy"],
+      ["metal", -12 + shift.x, -44 + shift.y, true, "enemy"],
+      ["oil", -13 + shift.x, -48 + shift.y, false, "enemy"],
     ].map(([type, x, y, built, team]) => ({
       ...this.make(type, { x, y }, team),
       built,
@@ -1181,13 +1190,18 @@ class Battle {
       capacity: 160,
       loader: null,
     }));
-    const midfield = this.operation.deposits || [["metal", -18, -24], ["oil", -4, -21]];
-    for (const deposit of [...midfield, ...OUTER_DEPOSITS, ...this.operation.frontier]) this.addDeposit(...deposit);
+    const midfield = this.operation.deposits || [
+      ["metal", -18, -24],
+      ["oil", -4, -21],
+    ];
+    const outer = this.operation.ocean ? [] : OUTER_DEPOSITS;
+    for (const deposit of [...midfield, ...outer, ...this.operation.frontier])
+      this.addDeposit(...deposit);
     this.spawn("tank", { x: 2.2, y: 3.9 });
-    this.spawn("tank", { x: -4.5, y: -42.3 }, "enemy");
+    this.spawn("tank", { x: -4.5 + shift.x, y: -42.3 + shift.y }, "enemy");
     for (const [team, x, y] of [
       ["ally", -3.5, -3],
-      ["enemy", -9.5, -47],
+      ["enemy", -9.5 + shift.x, -47 + shift.y],
     ]) {
       const refinery = {
         ...this.make("refinery", { x, y }, team),
@@ -1208,7 +1222,11 @@ class Battle {
   addDeposit(type, x, y) {
     this.sites.push({
       ...this.make(type, { x, y }, "neutral"),
-      contested: true, built: false, reserve: 0, capacity: 160, loader: null,
+      contested: true,
+      built: false,
+      reserve: 0,
+      capacity: 160,
+      loader: null,
     });
   }
   updateSight() {
@@ -1346,11 +1364,15 @@ class Battle {
         b.team === team &&
         b.hp > 0 &&
         (b.built || b === this.hq || b === this.enemy) &&
-        (x - b.x) ** 2 + (y - b.y) ** 2 <= BUILD_RADIUS ** 2,
+        (x - b.x) ** 2 + (y - b.y) ** 2 <=
+          (TYPES[b.type].buildRadius || BUILD_RADIUS) ** 2,
     );
   }
   tileAvailable(col, row, team = "ally", type, structures = this.structures) {
-    const water = TYPES[type]?.offshore,
+    const amphibious = TYPES[type]?.amphibious;
+    const water =
+        TYPES[type]?.offshore ||
+        (amphibious && inWater(col + 0.5, row + 0.5, this.operation)),
       x = col + 0.5,
       y = row + 0.5;
     if (
@@ -1361,7 +1383,7 @@ class Battle {
       row < MAP.top ||
       row >= MAP.bottom ||
       !this.inBuildReach(x, y, team, structures) ||
-      (water && !this.operation.coastal)
+      (water && !amphibious && !this.operation.coastal)
     )
       return false;
     if (water) {
@@ -1392,6 +1414,7 @@ class Battle {
       // Keep an approach to each building exit and extractor loading bay.
       if (
         b.type !== "shipyard" &&
+        !TYPES[b.type].buildRadius &&
         !TYPES[b.type].defense &&
         !TYPES[b.type].research &&
         b !== this.hq &&
@@ -1532,6 +1555,7 @@ class Battle {
     return (
       !!o &&
       o.team === "ally" &&
+      !TYPES[o.type].buildRadius &&
       !TYPES[o.type].defense &&
       !TYPES[o.type].research &&
       (o === this.hq || o.built || o.remaining > 0)
@@ -1571,7 +1595,9 @@ class Battle {
       if (!unit.goal && unit.team === "enemy") {
         const y = Math.max(MAP.top + 1, this.enemy.y - 2);
         const muster = TYPES[type].naval
-          ? { x: shore(y) + 2.5, y }
+          ? this.operation.ocean
+            ? this.exitPoint(building, type)
+            : { x: shore(y) + 2.5, y }
           : { x: this.enemy.x - 1.5, y };
         unit.goal =
           this.nav && !TYPES[type].altitude
@@ -2027,7 +2053,11 @@ class Battle {
     if (truck?.type !== "truck" || truck.hp <= 0) return false;
     if (
       site !== null &&
-      (!this.sites.includes(site) || !site.built || truck.team !== site.team)
+      (!this.sites.includes(site) ||
+        !site.built ||
+        truck.team !== site.team ||
+        islandRegion(truck, this.operation) !==
+          islandRegion(site, this.operation))
     )
       return false;
     if (truck.job?.loader === truck.id) truck.job.loader = null;
@@ -2041,10 +2071,17 @@ class Battle {
     return true;
   }
   route(u, dt) {
-    if (!u.depot?.built || u.depot.hp <= 0)
-      u.depot = this.refineries(u.team).sort(
-        (a, b) => distance(u, a) - distance(u, b),
-      )[0];
+    if (
+      !u.depot?.built ||
+      u.depot.hp <= 0 ||
+      islandRegion(u, this.operation) !== islandRegion(u.depot, this.operation)
+    )
+      u.depot = this.refineries(u.team)
+        .filter(
+          (b) =>
+            islandRegion(b, this.operation) === islandRegion(u, this.operation),
+        )
+        .sort((a, b) => distance(u, a) - distance(u, b))[0];
     if (!u.depot) return;
     if (u.cargo) {
       const dock = this.exitPoint(u.depot);
@@ -2074,6 +2111,10 @@ class Battle {
       let best = -Infinity;
       for (const site of this.sites) {
         if (site.team !== u.team || !site.built || site.hp <= 0) continue;
+        if (
+          islandRegion(u, this.operation) !== islandRegion(site, this.operation)
+        )
+          continue;
         const score = site.reserve - 30 * (waiting.get(site) || 0);
         if (score > best) {
           best = score;
@@ -2119,8 +2160,12 @@ class Battle {
   freeDeckSlots(carrier) {
     // A casualty retains its slot until the end of this tick queues its replacement.
     const assigned = this.units.filter((u) => u.homeDeck === carrier.id).length;
-    return TYPES[carrier.type].seats - carrier.passengers.length - assigned -
-      (carrier.replacements?.length || 0);
+    return (
+      TYPES[carrier.type].seats -
+      carrier.passengers.length -
+      assigned -
+      (carrier.replacements?.length || 0)
+    );
   }
   rebuildWing(carrier, dt) {
     const queue = carrier.replacements;
@@ -2281,8 +2326,7 @@ class Battle {
         TYPES[u.type].flightDeck &&
         u.hp > 0 &&
         u.team === plane.team &&
-        (u.id === plane.homeDeck ||
-          this.freeDeckSlots(u) > 0),
+        (u.id === plane.homeDeck || this.freeDeckSlots(u) > 0),
     );
     return [...pads, ...decks].sort(
       (a, b) => distance(plane, a) - distance(plane, b) || a.id - b.id,
@@ -2417,6 +2461,18 @@ class Battle {
       inWater(point.x, point.y, this.operation)
     )
       return null;
+    if (this.operation.islands) {
+      for (let r = 0.75; r <= 3.5; r += 0.25)
+        for (let i = 0; i < 24; i++) {
+          const angle = (i * Math.PI) / 12;
+          const berth = {
+            x: point.x + r * Math.cos(angle),
+            y: point.y + r * Math.sin(angle),
+          };
+          if (this.nav.waterCost[this.nav.cell(berth)]) return berth;
+        }
+      return null;
+    }
     const [west, east] = waterBanks(point.y, this.operation);
     const onWest = point.x < west,
       edge = onWest ? west : east;
@@ -2870,8 +2926,13 @@ class Battle {
       helipad: [-6.5, -11],
       shipyard: [shore(this.enemy.y) + 3.5, -13],
     };
-    const [x, originalY] = anchors[type];
-    const y = originalY - 30 + (this.enemy.y - this.operation.enemy.y);
+    const [originalX, originalY] = anchors[type];
+    const x = originalX + (this.operation.shift?.x || 0);
+    const y =
+      originalY -
+      30 +
+      (this.operation.shift?.y || 0) +
+      (this.enemy.y - this.operation.enemy.y);
     for (let r = 0; r <= 5; r++)
       for (let dx = -r; dx <= r; dx++)
         for (let dy = -r; dy <= r; dy++) {
@@ -2880,28 +2941,40 @@ class Battle {
         }
   }
   observeDefenseThreats(buildings) {
-    const reports = this.enemy.defenseReports ||= {};
-    const anchors = [this.enemy, ...buildings.filter(b => b.built)];
+    const reports = (this.enemy.defenseReports ||= {});
+    const anchors = [this.enemy, ...buildings.filter((b) => b.built)];
     for (const type of ["airTurret", "seaTurret"]) {
       const sea = type === "seaTurret";
       if (sea && !this.operation.coastal) continue;
       if (reports[type]?.seen < this.time - 45) delete reports[type];
-      const contacts = this.units.filter(u => u.team === "ally" && u.hp > 0 &&
-        !u.aboard && !u.onPad && (sea ? TYPES[u.type].naval : TYPES[u.type].altitude) &&
-        anchors.some(b => distance(b, u) <= (sea ? 16 : 13)));
+      const contacts = this.units.filter(
+        (u) =>
+          u.team === "ally" &&
+          u.hp > 0 &&
+          !u.aboard &&
+          !u.onPad &&
+          (sea ? TYPES[u.type].naval : TYPES[u.type].altitude) &&
+          anchors.some((b) => distance(b, u) <= (sea ? 16 : 13)),
+      );
       if (!contacts.length) continue;
-      const contact = contacts.find(u => u.type === "battleship") || contacts[0];
+      const contact =
+        contacts.find((u) => u.type === "battleship") || contacts[0];
       const previous = reports[type];
       reports[type] = {
-        x: contact.x, y: contact.y, seen: this.time,
-        confirmed: contact.type === "battleship" || contacts.length >= 2 ||
+        x: contact.x,
+        y: contact.y,
+        seen: this.time,
+        confirmed:
+          contact.type === "battleship" ||
+          contacts.length >= 2 ||
           !!(previous && (previous.confirmed || this.time > previous.seen)),
       };
     }
     return reports;
   }
   buildEnemyDefense(type, report, buildings, saving) {
-    if (!report?.confirmed || buildings.some(b => b.type === type)) return false;
+    if (!report?.confirmed || buildings.some((b) => b.type === type))
+      return false;
     const funded = this.canBuy(type, "enemy");
     if (!funded && !saving) return false;
     const anchors = [this.enemy, ...buildings];
@@ -2911,40 +2984,61 @@ class Battle {
     for (let x = Math.ceil(report.x - reach); x <= report.x + reach; x++)
       for (let y = Math.ceil(report.y - reach); y <= report.y + reach; y++) {
         const half = (TYPES[type].tiles[0] % 2) / 2;
-        const point = {x: x + half, y: y + half};
-        if (distance(point, report) > reach ||
-            !this.inBuildReach(point.x, point.y, "enemy", anchors) ||
-            inWater(point.x, point.y, this.operation) !== !!TYPES[type].offshore) continue;
+        const point = { x: x + half, y: y + half };
+        if (
+          distance(point, report) > reach ||
+          !this.inBuildReach(point.x, point.y, "enemy", anchors) ||
+          inWater(point.x, point.y, this.operation) !== !!TYPES[type].offshore
+        )
+          continue;
         candidates.push(point);
       }
-    candidates.sort((a, b) => distance(a, this.enemy) - distance(b, this.enemy));
-    const site = candidates.find(p => this.footprint(type, p, "enemy").valid);
+    candidates.sort(
+      (a, b) => distance(a, this.enemy) - distance(b, this.enemy),
+    );
+    const site = candidates.find((p) => this.footprint(type, p, "enemy").valid);
     return !!site && (!funded || !!this.build(site, type, "enemy"));
   }
   scoutOutposts(troops, buildings) {
     const scout = troops.find(u => u.type === "scoutCar" && !u.service && !u.retaliation);
     if (scout && (!scout.scouting || !scout.goal || this.time >= scout.nextSearch)) {
       // Survey known resource locations, independent of who currently owns them.
-      const sites = this.sites.filter(s => s.contested);
+      const sites = this.sites.filter((s) => s.contested);
       const index = (this.enemy.searchIndex || 0) % sites.length;
       const site = sites[index];
       if (site) {
         this.enemy.searchIndex = index + 1;
         scout.scouting = true;
         scout.nextSearch = this.time + 150;
-        this.command([scout], {x: site.x - 2, y: site.y + 2}, null, "move");
+        this.command([scout], { x: site.x - 2, y: site.y + 2 }, null, "move");
       }
     }
-    const observers = [this.enemy, ...buildings.filter(b => b.built), ...troops];
-    const observed = p => observers.some(u => !u.aboard && !u.onPad &&
-      distance(u, p) <= sightRadius(u.type));
+    const observers = [
+      this.enemy,
+      ...buildings.filter((b) => b.built),
+      ...troops,
+    ];
+    const observed = (p) =>
+      observers.some(
+        (u) => !u.aboard && !u.onPad && distance(u, p) <= sightRadius(u.type),
+      );
     const known = this.enemy.outposts || [];
-    const visible = [...this.facilities, ...this.sites].filter(b =>
-      b.team === "ally" && b.hp > 0 && (b.built || b.remaining) &&
-      distance(b, this.hq) > 12 && observed(b));
+    const visible = [...this.facilities, ...this.sites].filter(
+      (b) =>
+        b.team === "ally" &&
+        b.hp > 0 &&
+        (b.built || b.remaining) &&
+        distance(b, this.hq) > 12 &&
+        observed(b),
+    );
     this.enemy.outposts = [
-      ...known.filter(p => this.time - p.seen < 180 && !observed(p)),
-      ...visible.map(b => ({idSeen: b.id, x: b.x, y: b.y, seen: this.time})),
+      ...known.filter((p) => this.time - p.seen < 180 && !observed(p)),
+      ...visible.map((b) => ({
+        idSeen: b.id,
+        x: b.x,
+        y: b.y,
+        seen: this.time,
+      })),
     ];
     return this.enemy.outposts;
   }
@@ -3022,19 +3116,28 @@ class Battle {
     const wave = guard
       ? reinforcements.filter((u) => u !== guard)
       : reinforcements;
-    const launching = wave.length >= PRESSURES[this.pressure].forceSize ? wave : [];
+    const launching =
+      wave.length >= PRESSURES[this.pressure].forceSize ? wave : [];
     const orders = new Map();
     for (const u of troops) {
       const joining = launching.includes(u);
       if (joining) u.raiding = true;
       if (!u.raiding || u.retaliation || u.service || u.returningToDeck || u.carrierDefense) continue;
       const stats = TYPES[u.type];
-      const objective = !stats.airOnly && outposts.find(p => {
-        if (stats.altitude) return true;
-        const [west, east] = waterBanks(p.y, this.operation);
-        if (stats.naval) return p.x >= west - stats.range + 1 && p.x <= east + stats.range - 1;
-        return !this.operation.coastal || riverSide(u, this.operation) === riverSide(p, this.operation);
-      });
+      const objective =
+        !stats.airOnly &&
+        outposts.find((p) => {
+          if (stats.altitude) return true;
+          const [west, east] = waterBanks(p.y, this.operation);
+          if (stats.naval)
+            return (
+              p.x >= west - stats.range + 1 && p.x <= east + stats.range - 1
+            );
+          return (
+            !this.operation.coastal ||
+            riverSide(u, this.operation) === riverSide(p, this.operation)
+          );
+        });
       if (!joining && u.raidSite === objective?.idSeen) continue;
       u.raidSite = objective?.idSeen;
       delete u.supplyRaid;
@@ -3046,20 +3149,33 @@ class Battle {
       this.command(group, destination, null, "attackMove");
       if (destination !== this.hq) continue;
       // Check a flank en route. Successive helicopter sorties sweep different sectors.
-      const flyer = group.find(u => u.type === "helicopter" && launching.includes(u));
+      const flyer = group.find(
+        (u) => u.type === "helicopter" && launching.includes(u),
+      );
       if (flyer) {
-        const sectors = [[39, -20], [-32, 12], [51, 28], [-54, -38]];
+        const sectors = [
+          [39, -20],
+          [-32, 12],
+          [51, 28],
+          [-54, -38],
+        ];
         const index = (this.enemy.flightSearch || 0) % sectors.length;
         this.enemy.flightSearch = index + 1;
         const [x, y] = sectors[index];
-        this.command([flyer], {x, y}, null, "attackMove");
+        this.command([flyer], { x, y }, null, "attackMove");
         this.command([flyer], this.hq, null, "attackMove", true);
       }
     }
     if (launching.length) {
-      const objective = outposts.find(p => launching.some(u => u.raidSite === p.idSeen));
+      const objective = outposts.find((p) =>
+        launching.some((u) => u.raidSite === p.idSeen),
+      );
       this.warn("Enemy force approaching", objective || this.hq, 1, 15);
-      this.notice(objective ? "Enemy force advancing on an outpost" : "Enemy force advancing on HQ");
+      this.notice(
+        objective
+          ? "Enemy force advancing on an outpost"
+          : "Enemy force advancing on HQ",
+      );
     }
     // Raiders divert to economic targets they encounter, then resume their advance.
     const assets = [...this.units, ...this.sites, ...this.facilities].filter(
@@ -3086,7 +3202,12 @@ class Battle {
         u.supplyRaid = true;
       } else if (!target && u.supplyRaid) {
         delete u.supplyRaid;
-        this.command([u], outposts.find(p => p.idSeen === u.raidSite) || this.hq, null, "attackMove");
+        this.command(
+          [u],
+          outposts.find((p) => p.idSeen === u.raidSite) || this.hq,
+          null,
+          "attackMove",
+        );
       }
     }
     const missing = ["metal", "refinery", "barracks", "factory", "oil"].find(
@@ -3112,8 +3233,13 @@ class Battle {
     )
       return;
     for (const type of ["seaTurret", "airTurret"]) {
-      const saving = !missing && mine && trucks.length >= 2 && (type === "airTurret" || well);
-      if (this.buildEnemyDefense(type, reports[type], buildings, saving)) return;
+      const saving =
+        !missing &&
+        mine &&
+        trucks.length >= 2 &&
+        (type === "airTurret" || well);
+      if (this.buildEnemyDefense(type, reports[type], buildings, saving))
+        return;
     }
     // Fund one local specialist when a matching force enters the outpost perimeter.
     if (
@@ -3134,8 +3260,12 @@ class Battle {
       return;
     }
     if (reinforcements.length >= 9 || !factory || !barracks) return;
-    if (!troops.some(u => u.type === "scoutCar") && !factory.queue.length &&
-        this.time >= (this.enemy.nextScout || 0) && this.train(factory, "scoutCar", "enemy")) {
+    if (
+      !troops.some((u) => u.type === "scoutCar") &&
+      !factory.queue.length &&
+      this.time >= (this.enemy.nextScout || 0) &&
+      this.train(factory, "scoutCar", "enemy")
+    ) {
       this.enemy.nextScout = this.time + 75;
       return;
     }
