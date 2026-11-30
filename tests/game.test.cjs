@@ -381,6 +381,15 @@ test("both factories produce three armor classes with distinct costs, speed, and
   advance(race, 1);
   assert(runners[0].x > runners[1].x && runners[1].x > runners[2].x);
 });
+test("a solo scout car covers a ten-tile Foothold route in under 3.5 seconds", () => {
+  const b = game();
+  const scout = b.spawn("scoutCar", { x: -8.5, y: 0.5 });
+  const destination = { x: -8.5, y: 10.5 };
+  b.command([scout], destination, null, "move");
+  advance(b, 3.45);
+  assert.equal(scout.goal, null);
+  assert(Math.hypot(scout.x - destination.x, scout.y - destination.y) < 0.25);
+});
 test("a sustained northern economy fields light and heavy armor in attack waves", () => {
   const b = game();
   b.hq.hp = b.hq.maxHp = 20000;

@@ -494,7 +494,7 @@ const TYPES = {
     hp: 90,
     trainTime: 5,
     armor: true,
-    speed: 2.1,
+    speed: 3.8,
     range: 5,
     damage: 6,
     versusInfantry: 13,
