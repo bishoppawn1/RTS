@@ -3234,6 +3234,21 @@ class Battle {
     }
     let ordered = false;
     for (const region of regions.values()) {
+      // A refinery's island hauler can rotate between extractors until more trucks arrive.
+      const primary = region.slots.filter((slot) => slot.priority === 0);
+      if (
+        !region.factories.length &&
+        region.trucks.length < primary.length &&
+        islandRegion(primary[0].site, this.operation) > 0
+      ) {
+        for (const truck of region.trucks) {
+          if (truck.service) continue;
+          truck.manual = false;
+          const route = primary.find((slot) => slot.site === truck.job);
+          if (route) truck.depot = route.depot;
+        }
+        continue;
+      }
       const available = new Set(region.trucks);
       region.slots.sort((a, b) => a.priority - b.priority);
       for (const { site, depot } of region.slots) {
@@ -3267,6 +3282,113 @@ class Battle {
         ordered = this.train(region.factories, "truck", "enemy");
     }
     return ordered;
+  }
+  extendIslandReach(site, anchors) {
+    const radius = (b) => TYPES[b.type].buildRadius || BUILD_RADIUS;
+    const from = anchors.reduce((best, b) =>
+      distance(b, site) - radius(b) < distance(best, site) - radius(best)
+        ? b
+        : best,
+    );
+    const range = radius(from),
+      remaining = distance(from, site);
+    const x = from.x + ((site.x - from.x) * range) / remaining;
+    const y = from.y + ((site.y - from.y) * range) / remaining;
+    const options = [];
+    // Search the edge of construction range, including alternate tiles along a shoreline.
+    for (let dx = -5; dx <= 5; dx++)
+      for (let dy = -5; dy <= 5; dy++) {
+        const point = {
+          x: Math.floor(x) + dx + 0.5,
+          y: Math.floor(y) + dy + 0.5,
+        };
+        if (
+          distance(from, point) <= range &&
+          distance(point, site) - TYPES.pylon.buildRadius <
+            remaining - range - 1
+        )
+          options.push(point);
+      }
+    options.sort((a, b) => distance(a, site) - distance(b, site));
+    for (const point of options)
+      if (this.build(point, "pylon", "enemy")) return true;
+    return false;
+  }
+  expandEnemyIsland(buildings) {
+    if (
+      !this.operation.islands ||
+      this.stats.enemy.metalDelivered < (this.enemy.nextIslandIncome ?? 900)
+    )
+      return false;
+    const region = (point) => islandRegion(point, this.operation);
+    const anchors = [this.enemy, ...buildings.filter((b) => b.built)];
+    let site = this.sites.find((s) => s.id === this.enemy.islandSiteId);
+    const claimed = new Set(
+      this.structures
+        .filter(
+          (b) => b.team === "ally" && b.hp > 0 && (b.built || b.remaining),
+        )
+        .map(region),
+    );
+    if (
+      !site ||
+      site.team === "ally" ||
+      (site.team === "neutral" && claimed.has(region(site)))
+    ) {
+      delete this.enemy.islandSiteId;
+      const home = region(this.enemy),
+        playerHome = region(this.hq);
+      const gap = (s) =>
+        Math.min(
+          ...anchors.map(
+            (b) => distance(b, s) - (TYPES[b.type].buildRadius || BUILD_RADIUS),
+          ),
+        );
+      const fields = this.sites.filter((s) => {
+        const island = region(s);
+        return (
+          s.contested &&
+          s.team === "neutral" &&
+          island > 0 &&
+          island !== home &&
+          island !== playerHome &&
+          !claimed.has(island)
+        );
+      });
+      fields.sort((a, b) => gap(a) - gap(b));
+      site = fields[0];
+      if (!site) return false;
+      this.enemy.islandSiteId = site.id;
+    }
+    if (site.built) {
+      if (
+        this.refineries("enemy").some((d) =>
+          Number.isFinite(this.enemyHaulDistance(d, site)),
+        )
+      ) {
+        delete this.enemy.islandSiteId;
+        this.enemy.nextIslandIncome = this.stats.enemy.metalDelivered + 900;
+        return false;
+      }
+      // The forward-refinery planner runs first and the completed building supplies a local truck.
+      return (
+        !buildings.some((b) => b.type === "refinery" && b.remaining > 0) &&
+        !this.canBuy("refinery", "enemy")
+      );
+    }
+    if (
+      site.remaining ||
+      buildings.some((b) => b.type === "pylon" && b.remaining > 0)
+    )
+      return false;
+    if (this.inBuildReach(site.x, site.y, "enemy", anchors))
+      return (
+        !this.canBuy(site.type, "enemy") ||
+        !!this.build(site, site.type, "enemy")
+      );
+    return (
+      !this.canBuy("pylon", "enemy") || this.extendIslandReach(site, anchors)
+    );
   }
   expandEnemyHarvest() {
     if (
@@ -3676,6 +3798,12 @@ class Battle {
       this.enemyConstruction(missing);
       return;
     }
+    if (
+      !contact && factory && barracks &&
+      buildings.some((b) => b.type === "shipyard" && b.built) &&
+      this.expandEnemyIsland(buildings)
+    )
+      return;
     if (this.operation.oppositeShore && this.nav && factory && barracks &&
         this.fundLandingForce(buildings, troops, factory, barracks)) return;
     if (!contact && this.expandEnemyHarvest()) return;

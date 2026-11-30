@@ -3165,8 +3165,10 @@ test("both fleets can reach the opposing coast and armor can land near the easte
   }
 });
 
-test("the northern economy staffs every working island extractor and replaces a lost hauler only once", () => {
+test("the northern economy staffs every working home extractor and replaces a lost hauler only once", () => {
   let b = game("brokenIsles");
+  // Isolate the home fleet before adding a disconnected mine below.
+  b.enemy.nextIslandIncome = 1e8;
   const deliveredBy = new Set(),
     prev = new Map();
   for (let i = 0; i < 3600; i++) {
@@ -3363,5 +3365,95 @@ test("new starts offer more factory placements and keep both relocated deposits 
     }
     const saved = unpackCheckpoint(packCheckpoint(old, {camera:{x:0,y:0,zoom:1}, selection:[]})).battle;
     assert.deepEqual(saved.sites.slice(2,4).map(s => [s.x,s.y]), old.sites.slice(2,4).map(s => [s.x,s.y]));
+  }
+});
+
+test("the enemy extends completed pylon chains to harvest neutral islands after a checkpoint", () => {
+  for (const operation of ["brokenIsles", "saltmarsh"]) {
+    let b = game(operation);
+    const region = (p) => islandRegion(p, b.operation);
+    const home = region(b.enemy),
+      playerHome = region(b.hq);
+    const isIsland = (p) =>
+      region(p) > 0 && region(p) !== home && region(p) !== playerHome;
+    const pylons = new Set();
+    let targetId,
+      truckId,
+      cargo,
+      unloaded = false;
+    for (let step = 0; step < 5000 && !unloaded; step++) {
+      const previouslyDelivered =
+        cargo && b.stats.enemy[cargo.type + "Delivered"];
+      b.tick(0.05);
+      for (const pylon of b.facilities.filter(
+        (f) => f.type === "pylon" && f.team === "enemy",
+      )) {
+        if (pylons.has(pylon.id)) continue;
+        assert(
+          b.inBuildReach(
+            pylon.x,
+            pylon.y,
+            "enemy",
+            b.structures.filter((s) => s !== pylon),
+          ),
+        );
+        assert(!pylon.built);
+        pylons.add(pylon.id);
+      }
+      if (!targetId && pylons.size) {
+        targetId = b.enemy.islandSiteId;
+        assert(isIsland(b.sites.find((s) => s.id === targetId)));
+        const save = packCheckpoint(b, {
+          camera: { x: 0, y: 0, zoom: 1 },
+          selection: [],
+        });
+        b = unpackCheckpoint(save).battle;
+        assert.equal(b.enemy.islandSiteId, targetId);
+        assert.equal(
+          b.facilities.filter((f) => pylons.has(f.id) && f.remaining > 0)
+            .length,
+          1,
+        );
+      }
+      const site = b.sites.find((s) => s.id === targetId);
+      if (!site || site.team !== "enemy") continue;
+      if (site.remaining > 0) {
+        assert(
+          b.inBuildReach(
+            site.x,
+            site.y,
+            "enemy",
+            b.structures.filter((s) => s !== site),
+          ),
+        );
+        assert(
+          b.facilities.some(
+            (p) =>
+              pylons.has(p.id) && p.built && inWater(p.x, p.y, b.operation),
+          ),
+        );
+      }
+      const depot = b
+        .refineries("enemy")
+        .find((d) => region(d) === region(site));
+      if (!depot) continue;
+      const truck = b.units.find(
+        (u) => u.type === "truck" && u.sourceId === depot.id,
+      );
+      assert(truck && region(truck) === region(site));
+      if (truck.job === site && truck.cargo) {
+        truckId = truck.id;
+        cargo = { type: truck.cargoType, amount: truck.cargo };
+      } else if (cargo && truck.id === truckId && !truck.cargo) {
+        const dock = b.exitPoint(depot);
+        assert(Math.hypot(truck.x - dock.x, truck.y - dock.y) < 0.32);
+        assert(
+          b.stats.enemy[cargo.type + "Delivered"] >=
+            previouslyDelivered + cargo.amount,
+        );
+        unloaded = true;
+      }
+    }
+    assert(unloaded, operation + " delivers a load from the island");
   }
 });
