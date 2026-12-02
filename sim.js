@@ -2541,6 +2541,11 @@ class Battle {
   }
   finishAirlift(carrier) {
     const mission = carrier.mission;
+    const guardDepot = carrier.guardDepot && this.refineries("enemy").find(b => b.id === carrier.guardDepot);
+    if (mission === "unload" && carrier.guardDepot && carrier.guardDepot !== this.enemy.id && !guardDepot) {
+      this.stopUnits([carrier]);
+      return;
+    }
     if (mission === "unload" && carrier.landingRun && carrier.team === "enemy") {
       this.directEscorts(carrier, this.units.filter(u => u.team === "enemy" && u.hp > 0));
       if (carrier.waitForEscort) return;
@@ -2599,6 +2604,7 @@ class Battle {
           };
           if (
             !this.landingGround(p) ||
+            (guardDepot && this.nav.groundRegion(p) !== this.nav.groundRegion(this.exitPoint(guardDepot))) ||
             this.units.some(
               (other) =>
                 other.hp > 0 &&
@@ -2616,7 +2622,10 @@ class Battle {
           Object.assign(u, p, { aboard: false, stopped: false });
           delete u.pathKey;
           this.units.push(u);
-          if (carrier.team === "enemy" && carrier.landingRun) {
+          if (guardDepot) {
+            u.guardIsland = islandRegion(guardDepot, this.operation);
+            this.command([u], this.exitPoint(guardDepot), null, "attackMove");
+          } else if (carrier.team === "enemy" && carrier.landingRun) {
             u.raiding = true;
             this.command([u], this.hq, null, "attackMove");
           }
@@ -3429,6 +3438,110 @@ class Battle {
     this.enemy.nextExpansionRecruit = this.recruitIndex + 4;
     return true;
   }
+  directIslandGuards(troops, depots) {
+    for (const guard of troops) {
+      if (!guard.guardIsland) continue;
+      const onIsland = (p) =>
+        islandRegion(p, this.operation) === guard.guardIsland;
+      const depot = depots.find(onIsland);
+      if (!depot || guard.retaliation || guard.engagement) continue;
+      const intruder = this.units.find(
+        (u) =>
+          u.team === "ally" &&
+          u.hp > 0 &&
+          onIsland(u) &&
+          distance(u, depot) <= TYPES.turret.range &&
+          canEngage(guard, u),
+      );
+      if (intruder && distance(guard, intruder) > TYPES[guard.type].range) {
+        if (!guard.goal || distance(guard.goal, intruder) > 1)
+          this.command([guard], intruder, null, "attackMove");
+      } else if (!intruder && !guard.goal) {
+        if (distance(guard, depot) > 4)
+          this.command([guard], this.exitPoint(depot), null, "attackMove");
+        else if (!guard.holdingPosition) this.holdPosition([guard]);
+      }
+    }
+  }
+  islandBeach(ship, base) {
+    const land = this.nav.groundRegion(
+      base.type === "refinery" ? this.exitPoint(base) : this.nav.snap(base),
+    );
+    const island = islandRegion(base, this.operation);
+    for (let radius = 2; radius <= 20; radius += 1)
+      for (let i = 0; i < 24; i++) {
+        const angle = ((i + (ship.beachAttempt || 0)) * Math.PI) / 12;
+        const p = {
+          x: base.x + radius * Math.cos(angle),
+          y: base.y + radius * Math.sin(angle),
+        };
+        if (
+          islandRegion(p, this.operation) !== island ||
+          this.nav.groundRegion(p) !== land
+        )
+          continue;
+        const berth = this.beachBerth(p);
+        if (berth && this.nav.route(ship, berth).length) return p;
+      }
+    return null;
+  }
+  buildIslandTurret(depots, buildings) {
+    for (const depot of depots) {
+      const island = islandRegion(depot, this.operation);
+      if (
+        buildings.some(
+          (b) =>
+            b.type === "turret" &&
+            islandRegion(b, this.operation) === island &&
+            distance(depot, b) <= TYPES.turret.range,
+        )
+      )
+        continue;
+      if (!this.canBuy("turret", "enemy")) return true;
+      const dock = this.exitPoint(depot);
+      const sites = buildings.filter(
+        (b) =>
+          b.built &&
+          TYPES[b.type].extractionRate &&
+          Number.isFinite(this.enemyHaulDistance(depot, b)),
+      );
+      const options = [];
+      for (let dx = -5; dx <= 5; dx++)
+        for (let dy = -5; dy <= 5; dy++) {
+          const point = {
+            x: Math.floor(depot.x) + dx + 0.5,
+            y: Math.floor(depot.y) + dy + 0.5,
+          };
+          if (
+            distance(point, depot) <= 5 &&
+            islandRegion(point, this.operation) === island
+          )
+            options.push(point);
+        }
+      options.sort((a, b) => distance(a, depot) - distance(b, depot));
+      // Keep the existing refinery dock and all connected loading bays accessible.
+      const grid = new Float32Array(this.nav.cost.length);
+      for (const point of options) {
+        if (!this.footprint("turret", point, "enemy").valid) continue;
+        grid.set(this.nav.cost);
+        this.nav.blockFootprint(grid, point, 1, 1);
+        if (
+          sites.every((s) =>
+            Number.isFinite(
+              this.haulRouteLength(
+                dock,
+                { x: s.x + 1.55, y: s.y + 0.55 },
+                grid,
+              ),
+            ),
+          ) &&
+          this.build(point, "turret", "enemy")
+        )
+          return true;
+      }
+    }
+    return false;
+  }
   assaultBeach(ship, loading) {
     const base = loading ? this.enemy : this.hq;
     const region = this.nav.groundRegion(this.nav.snap(base));
@@ -3488,7 +3601,14 @@ class Battle {
       }
     }
   }
-  directLandingShip(ship, troops) {
+  directLandingShip(ship, troops, unguarded, otherFerry) {
+    let depot = ship.guardDepot && this.refineries("enemy").find(d => d.id === ship.guardDepot);
+    if (ship.guardDepot && ship.guardDepot !== this.enemy.id && !depot && ship.passengers.length) {
+      this.stopUnits([ship]);
+      depot = unguarded;
+      // Bring the survivors home if their destination was lost during the crossing.
+      ship.guardDepot = depot?.id || this.enemy.id;
+    }
     if (ship.mission) {
       // A new coastal structure can cut off a berth while the ship is en route.
       if (!ship.goal || ship.pathKey !== this.nav.cell(ship.goal) + ":" + this.nav.version ||
@@ -3497,25 +3617,37 @@ class Battle {
       delete ship.stagingBeach;
       ship.beachAttempt = (ship.beachAttempt || 0) + 1;
     }
-    if (ship.landingRun && !ship.passengers.length) {
+    if ((ship.landingRun || ship.guardDepot) && !ship.passengers.length) {
+      delete ship.guardDepot;
       delete ship.landingRun;
       delete ship.embarkIds;
       delete ship.stagingBeach;
     }
     const embarked = ship.passengers;
-    if (embarked.some(u => TYPES[u.type].armor) && embarked.some(u => TYPES[u.type].infantry))
-      ship.landingRun = true;
-    if (ship.landingRun) {
-      const point = this.assaultBeach(ship, false);
+    if (ship.islandFerry && !unguarded && embarked.length && !ship.guardDepot)
+      ship.guardDepot = this.enemy.id;
+    if (!ship.landingRun && !ship.guardDepot &&
+        embarked.some(u => TYPES[u.type].armor) && embarked.some(u => TYPES[u.type].infantry)) {
+      if (ship.islandFerry) {
+        depot = unguarded;
+        ship.guardDepot = depot?.id || this.enemy.id;
+      } else ship.landingRun = true;
+    }
+    if (ship.landingRun || ship.guardDepot) {
+      const point = ship.guardDepot ? this.islandBeach(ship, depot || this.enemy) : this.assaultBeach(ship, false);
       if (point && this.airlift(ship, point, "unload"))
         ship.beachAttempt = (ship.beachAttempt || 0) + 1;
       return;
     }
+    if (ship.islandFerry && !unguarded) {
+      delete ship.embarkIds;
+      return;
+    }
     const beach = ship.stagingBeach;
     if (!beach || !this.beachBerth(beach))
-      ship.stagingBeach = this.assaultBeach(ship, true);
+      ship.stagingBeach = this.operation.oppositeShore ? this.assaultBeach(ship, true) : this.islandBeach(ship, this.enemy);
     if (!ship.stagingBeach) return;
-    const available = troops.filter(u => !u.raiding && !u.service && !u.retaliation &&
+    const available = troops.filter(u => !otherFerry?.embarkIds?.includes(u.id) && !u.guardIsland && !u.raiding && !u.service && !u.retaliation &&
       this.nav.groundRegion(u) === this.nav.groundRegion(ship.stagingBeach));
     const tank = available.find(u => u.type === "tank" || u.type === "lightTank");
     const infantry = available.filter(u => TYPES[u.type].infantry && TYPES[u.type].damage);
@@ -3531,7 +3663,7 @@ class Battle {
         squad.every(u => distance(u, ship.stagingBeach) <= TYPES.landingShip.pickupRange))
       this.airlift(ship, ship.stagingBeach, "pickup");
   }
-  fundLandingForce(buildings, troops, factory, barracks) {
+  fundLandingForce(buildings, troops, factory, barracks, unguarded) {
     if (!this.recruitIndex) return false;
     const yard = buildings.find(b => b.type === "shipyard");
     if (!yard) {
@@ -3549,12 +3681,14 @@ class Battle {
       this.startResearch(bureau, "amphibiousLift", "enemy");
       return true;
     }
-    const ship = troops.find(u => u.type === "landingShip");
-    if (!ship && !yard.queue.some(j => j.type === "landingShip")) {
+    const ship = troops.find(u => u.type === "landingShip" && !u.islandFerry);
+    const islandShip = troops.find(u => u.islandFerry);
+    const needsHull = (this.operation.oppositeShore && !ship) || (unguarded && !islandShip);
+    if (needsHull && !yard.queue.some(j => j.type === "landingShip")) {
       this.train(yard, "landingShip", "enemy");
       return true;
     }
-    if (ship) {
+    if (ship && this.operation.oppositeShore) {
       const monitors = troops.filter(u => u.type === "monitor").length +
         yard.queue.filter(job => job.type === "monitor").length;
       if (monitors < (ship.batteryContact ? 3 : 1))
@@ -3573,14 +3707,26 @@ class Battle {
       (b) => b.team === "enemy" && (b.built || b.remaining) && b.hp > 0,
     );
     const troops = this.units.filter((u) => u.team === "enemy" && u.hp > 0);
-    const ferry = this.operation.oppositeShore && this.nav && troops.find(u => u.type === "landingShip");
+    const islandDepots = this.operation.islands && this.nav ? this.refineries("enemy").filter(d => {
+      const r = islandRegion(d, this.operation);
+      return r > 0 && r !== islandRegion(this.enemy, this.operation) && r !== islandRegion(this.hq, this.operation);
+    }) : [];
+    const unguarded = islandDepots.find(d => !troops.some(u => u.guardIsland === islandRegion(d, this.operation)));
+    this.directIslandGuards(troops, islandDepots);
+    const hulls = troops.filter(u => u.type === "landingShip");
+    const ferry = this.operation.oppositeShore && this.nav && hulls.find(u => !u.islandFerry);
+    const islandFerry = this.nav && this.operation.islands && hulls.find(u => u !== ferry);
+    if (islandFerry) islandFerry.islandFerry = true;
     if (ferry && !ferry.service) {
-      this.directLandingShip(ferry, troops);
+      this.directLandingShip(ferry, troops, null, islandFerry);
       this.directEscorts(ferry, troops);
     }
+    if (islandFerry && !islandFerry.service) this.directLandingShip(islandFerry, troops, unguarded, ferry);
+    const reserved = new Set([ferry?.id, islandFerry?.id, ...(ferry?.embarkIds || []),
+      ...(islandFerry?.embarkIds || []), ...(ferry?.escortIds || [])]);
     for (const unit of troops)
       if (
-        unit !== ferry && !ferry?.embarkIds?.includes(unit.id) && !ferry?.escortIds?.includes(unit.id) &&
+        !unit.guardIsland && !reserved.has(unit.id) &&
         !unit.raiding &&
         !unit.carrierDefense &&
         !unit.returningToDeck &&
@@ -3594,7 +3740,7 @@ class Battle {
     outposts.sort((a, b) => distance(a, this.enemy) - distance(b, this.enemy));
     const reinforcements = troops.filter(
       (u) =>
-        u !== ferry && !ferry?.embarkIds?.includes(u.id) && !ferry?.escortIds?.includes(u.id) &&
+        !u.guardIsland && !reserved.has(u.id) &&
         u.type !== "truck" && u.type !== "scoutCar" &&
         !u.aboard && !u.onPad && !u.retaliation && !u.raiding &&
         !u.service &&
@@ -3804,8 +3950,9 @@ class Battle {
       this.expandEnemyIsland(buildings)
     )
       return;
-    if (this.operation.oppositeShore && this.nav && factory && barracks &&
-        this.fundLandingForce(buildings, troops, factory, barracks)) return;
+    if (islandDepots.length && this.buildIslandTurret(islandDepots, buildings)) return;
+    if ((this.operation.oppositeShore || unguarded) && this.nav && factory && barracks &&
+        this.fundLandingForce(buildings, troops, factory, barracks, unguarded)) return;
     if (!contact && this.expandEnemyHarvest()) return;
     if (reinforcements.length >= 9 || !factory || !barracks) return;
     if (

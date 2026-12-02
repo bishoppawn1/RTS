@@ -3368,6 +3368,102 @@ test("new starts offer more factory placements and keep both relocated deposits 
   }
 });
 
+test("enemy island garrisons arrive by sea, defend the refinery and leave the haul route open", () => {
+  for (const map of ["brokenIsles", "saltmarsh"]) {
+    let b = game(map),
+      manifest,
+      depotId,
+      truckLoaded = false,
+      delivery = false;
+    let defenderShot = false,
+      turretShot = false,
+      contact;
+    for (
+      let i = 0;
+      i < 5000 && !(delivery && defenderShot && turretShot);
+      i++
+    ) {
+      b.tick(0.1);
+      const ship = b.units.find(
+        (u) => u.islandFerry && u.mission === "unload" && u.guardDepot,
+      );
+      if (!manifest && ship) {
+        depotId = ship.guardDepot;
+        assert(b.hasResearch("enemy", "amphibiousLift"));
+        assert(
+          ship.passengers.some((u) => ["tank", "lightTank"].includes(u.type)),
+        );
+        assert(
+          ship.passengers.some(
+            (u) => u.type === "infantry" || u.type === "gunner",
+          ),
+        );
+        manifest = ship.passengers.map((u) => u.id);
+        b = unpackCheckpoint(
+          packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [] }),
+        ).battle;
+        assert.deepEqual(
+          b.units.find((u) => u.id === ship.id).passengers.map((u) => u.id),
+          manifest,
+        );
+      }
+      if (!manifest) continue;
+      const depot = b.refineries("enemy").find((d) => d.id === depotId);
+      const island = islandRegion(depot, b.operation);
+      const guards = b.units.filter(
+        (u) => manifest.includes(u.id) && u.guardIsland === island,
+      );
+      if (!guards.length) continue;
+      assert(
+        guards.every(
+          (u) => !u.raiding && islandRegion(u, b.operation) === island,
+        ),
+      );
+      const dock = b.exitPoint(depot);
+      const tower = b.facilities.find(
+        (f) =>
+          f.team === "enemy" &&
+          f.type === "turret" &&
+          f.built &&
+          islandRegion(f, b.operation) === island &&
+          Math.hypot(f.x - depot.x, f.y - depot.y) <= 5,
+      );
+      assert(tower);
+      const truck = b.units.find(
+        (u) => u.depot === depot && u.type === "truck",
+      );
+      if (truck?.cargo) truckLoaded = true;
+      else if (
+        truckLoaded &&
+        truck &&
+        Math.hypot(truck.x - dock.x, truck.y - dock.y) < 0.32
+      )
+        delivery = true;
+      if (
+        !contact &&
+        guards.length === manifest.length &&
+        guards.every((u) => Math.hypot(u.x - depot.x, u.y - depot.y) < 5)
+      ) {
+        contact = b.spawn("heavyTank", dock, "ally");
+        b.holdPosition([contact]);
+      }
+      if (contact) {
+        const fired = b.shots.filter(
+          (s) => s.tx === contact.x && s.ty === contact.y,
+        );
+        turretShot ||= fired.some((s) => s.x === tower.x && s.y === tower.y);
+        defenderShot ||= fired.some((s) =>
+          guards.some((u) => Math.hypot(u.x - s.x, u.y - s.y) < 0.25),
+        );
+      }
+    }
+    assert(
+      delivery && turretShot && defenderShot,
+      map + " guards and turret engage while the island truck delivers",
+    );
+  }
+});
+
 test("the enemy extends completed pylon chains to harvest neutral islands after a checkpoint", () => {
   for (const operation of ["brokenIsles", "saltmarsh"]) {
     let b = game(operation);

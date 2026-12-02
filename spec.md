@@ -152,6 +152,8 @@ The computer uses its own stockpile, mines, oil wells, refineries, trucks, const
 
 On island maps, once its factory, barracks and shipyard are operating and its trucks have delivered 900 metal, the enemy can claim an unoccupied resource island. It pays for pylons across the water, waiting for each to finish before extending its reach. Once the deposit is in range, it builds a mine or oil well and a refinery on the island. The refinery’s truck collects and unloads locally. The enemy can begin another claim after delivering 900 more metal.
 
+The enemy builds a ground-defense turret within five tiles of an island refinery, keeping the truck route open. It researches Amphibious lift and pays for a landing ship to carry a tank and up to three armed infantry from its home beach. They stay on the island to defend the refinery. The ferry can supply another unguarded island or replace a wiped-out garrison. On Saltmarsh, a separate landing ship handles assaults on the player’s shore.
+
 When two armored units, one aircraft, or three armed infantry approach within ten tiles of the northern HQ, its barracks can spend metal on a rocketeer or gunner. The enemy holds one matching available specialist back from its next wave while the threat remains.
 
 The north pays for a scout car at its vehicle factory and sends it between contested deposits. Helicopter sorties sweep alternating flanks. Troops and completed enemy buildings report outlying player structures within their sight radius. Ground and air raiders can divert toward the last reported position. Ships target outposts within reach of navigable water. An empty site clears the report when observed again, and unconfirmed reports expire after three minutes.
