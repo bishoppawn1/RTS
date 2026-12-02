@@ -1266,9 +1266,284 @@ class Battle {
     if (layout >= 3)
       (this.operation.nearbyFields || nearbyFields[this.operationId]).forEach(([x, y], i) =>
         this.addDeposit(i % 2 ? "oil" : "metal", x, y));
+    this.prepareMission();
     this.visibleTiles = new Uint8Array(MAP.size ** 2);
     this.explored = new Uint8Array(MAP.size ** 2);
     this.updateSight();
+  }
+  prepareMission() {
+    const id = this.operation.scenario;
+    if (!id) return;
+    const points = this.operation.locations;
+    const state = (this.hq.missionState = { step: 0 });
+    const unit = (type, point, role, team = "ally") => {
+      const u = this.spawn(type, point, team);
+      u.missionRole = role;
+      return u;
+    };
+    if (id === "safePassage") {
+      for (let i = 0; i < 3; i++) this.stopUnits([unit("truck", { x: -6 - i, y: 4 }, "convoy")]);
+      for (const p of points.slice(1)) {
+        this.holdPosition([unit("gunner", p, "picket", "enemy")]);
+        this.holdPosition([unit("rocketeer", { x: p.x + 1, y: p.y + 1 }, "picket", "enemy")]);
+      }
+      unit("lightTank", { x: -4, y: 5 }, "escort");
+    } else if (id === "coldStart") {
+      for (const [i, p] of points.entries()) {
+        const u = unit(["lightTank", "tank", "heavyTank"][i], p, "salvage");
+        u.hp = Math.ceil(u.maxHp * 0.2);
+      }
+    } else if (id === "airBridge") {
+      unit("transport", { x: -3, y: 5 }, "rescue");
+      for (let i = 0; i < 6; i++)
+        unit(
+          "infantry",
+          { x: points[0].x + (i % 3) - 1, y: points[0].y + Math.floor(i / 3) },
+          "survivor",
+        );
+      for (let i = 0; i < 2; i++)
+        this.holdPosition([
+          unit("gunner", { x: points[0].x + 10, y: points[0].y + 3 + i }, "patrol", "enemy"),
+        ]);
+    } else if (id === "breakwater") {
+      for (const p of points) {
+        const b = this.make("turret", p, "enemy");
+        Object.assign(b, { built: true, remaining: 0, queue: [], missionRole: "battery" });
+        this.facilities.push(b);
+      }
+      for (const [i, type] of ["monitor", "patrolBoat", "patrolBoat"].entries())
+        unit(type, { x: 12 + i * 2, y: 4 }, "fleet");
+      for (let i = 1; i < points.length; i++)
+        this.holdPosition([unit("patrolBoat", { x: 9, y: points[i].y + 2 }, "screen", "enemy")]);
+    } else if (id === "relayWatch") {
+      state.held = 0;
+      this.holdPosition([unit("gunner", points[0], "sentry", "enemy")]);
+    } else if (id === "lastLight") {
+      Object.assign(state, { wave: 0, cleared: 0, waiting: true, nextWave: 55 });
+      this.metal += 200;
+    }
+  }
+  missionUnits(role) {
+    return this.units.filter((u) => u.missionRole === role && u.hp > 0);
+  }
+  missionMarkers() {
+    const id = this.operation.scenario;
+    if (!id) return [];
+    const p = this.operation.locations,
+      state = this.hq.missionState;
+    const mark = (point, label, radius = 2) => (point ? [{ x: point.x, y: point.y, label, radius }] : []);
+    switch (id) {
+      case "fieldSchool":
+        switch (state.step) {
+          case 0:
+            return mark(
+              this.units.find((u) => u.team === "ally" && u.type === "tank"),
+              "Select tank",
+            );
+          case 1:
+            return mark(p[0], "Driving range");
+          case 2:
+          case 3:
+            return mark(this.sites[1], "Oil field");
+          case 4:
+            return mark(this.hq, "Construction area", 5);
+          case 5:
+            return mark(
+              this.facilities.find((b) => b.built && b.team === "ally" && b.type === "barracks"),
+              "Barracks",
+            );
+          default:
+            return mark(p[1], "Practice target");
+        }
+      case "relayWatch":
+        return mark(p[0], "Relay", 5);
+      case "safePassage":
+        return [
+          ...mark(p[0], "Roadhead", 4),
+          ...this.missionUnits("convoy")
+            .filter((u) => !u.evacuated)
+            .flatMap((u) => mark(u, "Convoy", 1)),
+        ];
+      case "coldStart":
+        return this.missionUnits("salvage")
+          .filter((u) => !u.restored)
+          .flatMap((u) => mark(u, "Damaged tank", 1));
+      case "breakwater":
+        return this.facilities
+          .filter((b) => b.missionRole === "battery" && b.hp > 0)
+          .flatMap((b) => mark(b, "Shore battery"));
+      case "airBridge":
+        return !this.units.some((u) => u.passengers?.some((v) => v.missionRole === "survivor")) &&
+          this.missionUnits("survivor").some((u) => distance(u, p[1]) > 4)
+          ? [...mark(p[0], "Pick up squad"), ...mark(p[1], "Landing zone", 4)]
+          : mark(p[1], "Landing zone", 4);
+      case "lastLight":
+        return mark(
+          p[(state.wave - (state.waiting ? 0 : 1)) % p.length],
+          state.waiting ? "Next approach" : "Horde approach",
+          3,
+        );
+      case "oilRun":
+        return mark(this.sites[1], "Home oil field");
+    }
+  }
+  updateMissionRules(dt) {
+    const id = this.operation.scenario;
+    const state = this.hq.missionState,
+      p = this.operation.locations;
+    if (id === "fieldSchool") {
+      const ally = this.units.filter((u) => u.team === "ally" && u.hp > 0);
+      const completed = [
+        state.selectedTank,
+        ally.some((u) => u.type === "tank" && distance(u, p[0]) <= 2),
+        this.sites.some((s) => s.team === "ally" && s.type === "oil" && s.built),
+        state.assignedOil && this.stats.ally.oilDelivered > (state.oilBeforeAssignment ?? 0),
+        this.facilities.some((b) => b.team === "ally" && b.type === "barracks" && b.built),
+        ally.some((u) => u.type === "infantry" && u.sourceId),
+        state.attackOrdered && !this.missionUnits("practice").length,
+      ];
+      if (completed[state.step]) {
+        state.step++;
+        if (state.step === 6) {
+          const target = this.spawn("truck", p[1], "enemy");
+          target.missionRole = "practice";
+          this.stopUnits([target]);
+        }
+        if (state.step === 7) this.end = "Field training complete";
+      }
+    } else if (id === "oilRun") {
+      if (this.stats.ally.oilDelivered >= 650) this.end = "Oil contract fulfilled";
+      else if (this.time >= 360) this.end = "Evacuation deadline missed";
+    } else if (id === "relayWatch") {
+      const occupying = this.units.filter(
+        (u) => u.hp > 0 && TYPES[u.type].damage && movementLayer(u.type) === 0 && distance(u, p[0]) <= 5,
+      );
+      state.held =
+        occupying.some((u) => u.team === "ally") && !occupying.some((u) => u.team === "enemy")
+          ? state.held + dt
+          : 0;
+      if (state.held >= 45) this.end = "Signal transmitted";
+    } else if (id === "safePassage") {
+      const convoy = this.missionUnits("convoy");
+      for (const truck of convoy)
+        if (!truck.evacuated && distance(truck, p[0]) <= 4) {
+          truck.evacuated = true;
+          state.step++;
+          this.stopUnits([truck]);
+        }
+      if (state.step >= 2) this.end = "Convoy delivered";
+      else if (
+        state.step +
+          convoy.filter((u) => !u.evacuated).length +
+          this.units
+            .flatMap((u) => u.passengers || [])
+            .filter((u) => u.missionRole === "convoy" && !u.evacuated).length <
+        2
+      )
+        this.end = "Convoy lost";
+    } else if (id === "breakwater") {
+      if (!this.facilities.some((b) => b.missionRole === "battery")) this.end = "Channel reopened";
+    } else if (id === "coldStart") {
+      const tanks = this.missionUnits("salvage");
+      for (const u of tanks)
+        if (!u.restored && u.hp >= u.maxHp) {
+          u.restored = true;
+          state.step++;
+        }
+      if (state.step === 3) this.end = "Column restored";
+      else if (state.step + tanks.filter((u) => !u.restored).length < 3) this.end = "Recovery tank lost";
+    } else if (id === "airBridge") {
+      if (!state.patrolMoving && this.time >= 90) {
+        this.command(this.missionUnits("patrol"), p[0], null, "attackMove");
+        state.patrolMoving = true;
+        this.warn("Patrol entering the pickup zone", p[0], 1, 12);
+      }
+      const onGround = this.missionUnits("survivor");
+      const aboard = this.units
+        .flatMap((u) => u.passengers || [])
+        .filter((u) => u.missionRole === "survivor");
+      const home = onGround.filter((u) => distance(u, p[1]) <= 4);
+      if (home.length >= 4) this.end = "Squad extracted";
+      else if (onGround.length + aboard.length < 4) this.end = "Rescue team lost";
+      else if (this.time >= 240) this.end = "Extraction window closed";
+    } else if (id === "lastLight") {
+      if (state.waiting && this.time >= state.nextWave) {
+        const from = p[state.wave % p.length];
+        const difficulty = { relaxed: -1, standard: 0, veteran: 2 }[this.pressure] || 0;
+        const count = Math.min(36, 3 + ++state.wave + difficulty);
+        const types = ["infantry", "gunner", "rocketeer", "lightTank", "tank", "heavyTank"];
+        for (let i = 0; i < count; i++) {
+          const spawn = { x: from.x + (i % 4), y: from.y + Math.floor(i / 4) };
+          const type = types[(i + state.wave) % Math.min(types.length, state.wave + 1)];
+          const u = this.spawn(type, this.nav?.snap(spawn) || spawn, "enemy");
+          u.missionRole = "horde";
+          u.maxHp = u.hp = Math.ceil(u.maxHp * (1 + Math.max(0, state.wave - 8) * 0.08));
+          this.command([u], this.hq, null, "attackMove");
+        }
+        state.waiting = false;
+        this.warn("Horde " + state.wave + " approaching", from, 1, 12);
+      } else if (!state.waiting && !this.missionUnits("horde").length) {
+        state.cleared = state.wave;
+        state.nextWave = this.time + 18;
+        state.waiting = true;
+      }
+    }
+  }
+  scenarioObjective() {
+    const s = this.hq.missionState;
+    switch (this.operation.scenario) {
+      case "fieldSchool":
+        return (
+          "Drill " +
+          Math.min(7, s.step + 1) +
+          "/7 · " +
+          [
+            "Click your battle tank to select it.",
+            "Choose Move, then click inside the driving range ring.",
+            "Open Build (B), choose Oil well and click the marked oil field.",
+            "Select a supply truck, choose Assign route, then click the finished well. Wait for delivery.",
+            "Open Build, choose Barracks and place it on clear grid tiles near HQ.",
+            "Select your finished barracks, then choose Infantry to train a soldier.",
+            "Select your troops, choose Attack Move and click the practice target.",
+          ][Math.min(6, s.step)]
+        );
+      case "relayWatch":
+        return "Hold the relay with armed ground troops · " + Math.floor(s.held) + "/45 seconds";
+      case "oilRun":
+        return (
+          "Deliver oil · " +
+          Math.min(650, this.stats.ally.oilDelivered) +
+          "/650 · " +
+          Math.max(0, Math.ceil(360 - this.time)) +
+          "s left"
+        );
+      case "safePassage":
+        return "Move the marked trucks to the roadhead · " + s.step + "/2 delivered";
+      case "breakwater":
+        return (
+          "Destroy the marked shore batteries · " +
+          (3 - this.facilities.filter((b) => b.missionRole === "battery").length) +
+          "/3"
+        );
+      case "coldStart":
+        return "Build a factory. Select damaged tanks and choose Repair (V) · " + s.step + "/3 restored";
+      case "airBridge":
+        return (
+          "Use the helicopter to pick up (G) four riflemen and unload (U) in the home ring · " +
+          Math.max(0, Math.ceil(240 - this.time)) +
+          "s left"
+        );
+      case "lastLight":
+        return s.waiting
+          ? "Wave " +
+              (s.wave + 1) +
+              " in " +
+              Math.max(0, Math.ceil(s.nextWave - this.time)) +
+              "s · " +
+              s.cleared +
+              " cleared"
+          : "Wave " + s.wave + " · " + this.missionUnits("horde").length + " hostiles remaining";
+    }
   }
   campX(originalX) {
     if (this.operation.oppositeShore)
@@ -2129,6 +2404,10 @@ class Battle {
     truck.hold = false;
     truck.job = site;
     truck.manual = site !== null;
+    if (this.operation.scenario === "fieldSchool" && truck.team === "ally" && site?.type === "oil" && !this.hq.missionState.assignedOil) {
+      this.hq.missionState.assignedOil = true;
+      this.hq.missionState.oilBeforeAssignment = this.stats.ally.oilDelivered;
+    }
     truck.progress = 0;
     truck.goal = null;
     return true;
@@ -2845,6 +3124,9 @@ class Battle {
     unit.movement = leg.movement;
   }
   command(units, p, target, kind = "context", append = false) {
+    if (this.operation.scenario === "fieldSchool" && this.hq.missionState.step === 6 &&
+        units.some(u => u.team === "ally" && TYPES[u.type].damage) && kind === "attackMove" &&
+        distance(p, this.operation.locations[1]) < 4) this.hq.missionState.attackOrdered = true;
     const ground = units.filter(
       (u) => u.type !== "truck" && movementLayer(u.type) === 0,
     );
@@ -4347,7 +4629,7 @@ class Battle {
           s.reserve + dt * TYPES[s.type].extractionRate,
         );
     this.updateBuildings(dt);
-    if (this.time >= this.nextDecision && this.enemy.hp > 0) {
+    if ((!this.operation.scenario || this.operation.enemyEconomy) && this.time >= this.nextDecision && this.enemy.hp > 0) {
       this.nextDecision = this.time + 3;
       this.enemyTurn();
     }
@@ -4494,10 +4776,12 @@ class Battle {
     this.separateUnits();
     this.removeDestroyedStructures();
     this.shots = this.shots.filter((b) => (b.life -= dt) > 0);
-    if (this.enemy.hp <= 0) this.end = "Sector secured";
+    if (this.operation.scenario) this.updateMissionRules(dt);
+    else if (this.enemy.hp <= 0) this.end = "Sector secured";
     if (this.hq.hp <= 0) this.end = "Headquarters lost";
   }
   objective() {
+    if (this.operation.scenario) return this.scenarioObjective();
     if (!this.refineries().length)
       return this.facilities.some(
         (p) => p.team === "ally" && p.type === "refinery",

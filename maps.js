@@ -570,3 +570,140 @@ for (const [id, old] of Object.entries(COMPACT_FRONTS)) {
   }
   OPERATIONS[id] = op;
 }
+
+// Specialist missions use the established terrain families with their own scenery and objectives.
+function addMission(id, family, number, name, seed, brief, locations, settings = {}) {
+  const terrain = OPERATIONS[family];
+  OPERATIONS[id] = {
+    ...terrain,
+    name,
+    number,
+    seed,
+    brief,
+    scenario: id,
+    spareFields: terrain.spareFields || expansionFields[family],
+    nearbyFields: terrain.nearbyFields || nearbyFields[family],
+    locations: locations.map(([x, y]) => ({ x, y })),
+    ...settings,
+  };
+}
+addMission(
+  "fieldSchool",
+  "longreach",
+  "08",
+  "Field School",
+  14067,
+  "A guided field exercise. Move a tank, run an oil route, train infantry and practice an attack. Take as long as you need.",
+  [
+    [-6, 6],
+    [-13, 12],
+  ],
+  {
+    lakes: [
+      [19, -18, 6, 9],
+      [-24, 24, 7, 4],
+    ],
+  },
+);
+addMission(
+  "relayWatch",
+  "foothold",
+  "09",
+  "Relay Watch",
+  39442,
+  "Take the western relay with ground troops. Keep the signal clear for 45 uninterrupted seconds while the northern base mobilizes.",
+  [[-22, -16]],
+  { enemyEconomy: true },
+);
+addMission(
+  "oilRun",
+  "switchback",
+  "10",
+  "Oil Run",
+  74834,
+  "Deliver 650 oil before the six-minute evacuation deadline. Spending delivered oil still counts toward the contract.",
+  [],
+  { enemyEconomy: true },
+);
+addMission(
+  "safePassage",
+  "longreach",
+  "11",
+  "Safe Passage",
+  39821,
+  "Escort at least two of three marked supply trucks to the western roadhead. Enemy pickets cover the direct approach.",
+  [
+    [-39, 12],
+    [-18, 8],
+    [-29, 15],
+  ],
+  {
+    lakes: [
+      [-21, 15, 6, 3],
+      [10, -29, 8, 7],
+    ],
+  },
+);
+addMission(
+  "breakwater",
+  "tidewater",
+  "12",
+  "Breakwater",
+  53174,
+  "Lead a coastal monitor and two patrol boats up the inlet. Silence three marked shore batteries while their patrol boats defend the channel.",
+  [
+    [2, -13],
+    [1, -29],
+    [1, -42],
+  ],
+);
+addMission(
+  "coldStart",
+  "longreach",
+  "13",
+  "Cold Start",
+  68125,
+  "Recover three damaged tanks from the maintenance yard. Build a vehicle factory and get all three back to full health.",
+  [
+    [-13, 7],
+    [-16, 6],
+    [-14, 10],
+  ],
+  {
+    lakes: [
+      [-23, -7, 5, 8],
+      [19, 12, 7, 4],
+    ],
+  },
+);
+addMission(
+  "airBridge",
+  "brokenIsles",
+  "14",
+  "Air Bridge",
+  72375,
+  "Six riflemen are cut off on an island. Fly at least four home and unload them at the marked landing zone within four minutes. A patrol reaches their sector after 90 seconds.",
+  [
+    [34, -19],
+    [-5, 6],
+  ],
+);
+addMission(
+  "lastLight",
+  "longreach",
+  "15",
+  "Last Light",
+  83563,
+  "Endless horde. Fortify HQ before first contact. Each cleared assault buys a short reprieve. Survive as many waves as you can.",
+  [
+    [-25, -14],
+    [23, -12],
+    [-10, 27],
+  ],
+  {
+    lakes: [
+      [-14, -15, 5, 5],
+      [17, 15, 4, 7],
+    ],
+  },
+);

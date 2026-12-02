@@ -1398,3 +1398,19 @@ dialog:has(.manual-sections) {
 }
 
 #activeBuilds h3 { margin: 4px 0; font: 11px var(--mono); color: #c3d9b1; }
+
+.operation-list h3 {
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
+  font-size: 16px;
+}
+.mission:has(#locateMission:not([hidden])) {
+  max-width: min(370px, calc(100% - 44px));
+}
+#locateMission {
+  pointer-events: auto;
+  color: #adf0f5;
+  margin-top: 5px;
+  font-size: 11px;
+  padding: 2px 0;
+}

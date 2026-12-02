@@ -23,6 +23,7 @@ function generateTerrain(b) {
   // Carve new loading bays after generating the established seeded terrain.
   const original = b.structures.filter(o => !additions.some(([x, y]) => o.x === x && o.y === y));
   const clearings = [...original, { x: 2, y: 2 }];
+  if (b.operation.scenario) clearings.push(...b.operation.locations, ...b.units);
   if (b.layout >= 6) clearings.push({ x: -9, y: 3.4 }, { x: -10, y: -9 });
   // Preserve the seeded scenery around the two coastal bases across checkpoints.
   if (b.operation.coastal)
@@ -974,6 +975,28 @@ class Field {
     );
     p.x = p.y = p.rot = 0;
     this.drawFog(c, p);
+    for (const mark of this.sim.missionMarkers()) {
+      if (!this.visible(mark.x, mark.y, 160)) continue;
+      const [x,y] = p.screen(mark.x,mark.y);
+      const radius = mark.radius * p.scale;
+      c.save();
+      c.beginPath();
+      c.ellipse(x,y, radius * 1.225, radius * .636, 0, 0, Math.PI * 2);
+      c.fillStyle = "#66d8e413";
+      c.fill();
+      c.strokeStyle = "#9de9f2";
+      c.lineWidth = 2;
+      c.setLineDash([7,4]);
+      c.stroke();
+      c.font = "600 12px system-ui";
+      c.textAlign = "center";
+      c.lineWidth = 3;
+      c.strokeStyle = "#183435";
+      c.strokeText(mark.label, x, y - radius * .636 - 5);
+      c.fillStyle = "#c9fbff";
+      c.fillText(mark.label, x, y - radius * .636 - 5);
+      c.restore();
+    }
     const footprint = TYPES[mode]?.buildTime
       ? this.buildGrid(p, mode, cursor)
       : null;

@@ -47,7 +47,7 @@ function packCheckpoint(battle, view) {
     records,
     view,
   };
-  return JSON.stringify(payload, (key, value) => {
+  return JSON.stringify(payload, function (key, value) {
     if (value && typeof value === "object" && byId.get(value.id) === value)
       return { ref: value.id };
     // An order targeting a removed unit is equivalent to a completed attack.
@@ -57,6 +57,7 @@ function packCheckpoint(battle, view) {
       Number.isInteger(value.id) &&
       value.team &&
       value.hp <= 0 &&
+      this !== records &&
       byId.get(value.id) !== value
     )
       return null;
@@ -369,6 +370,15 @@ function unpackCheckpoint(text) {
     !b.sites.every((o) => o.type === "metal" || o.type === "oil")
   )
     invalid();
+  if (b.operation.scenario) {
+    const state = b.hq.missionState;
+    if (!Number.isSafeInteger(state?.step) || state.step < 0) invalid();
+    if (b.operation.scenario === "fieldSchool" && state.step > 6) invalid();
+    if (b.operation.scenario === "relayWatch" && !(Number.isFinite(state.held) && state.held >= 0)) invalid();
+    if (b.operation.scenario === "lastLight" && (!Number.isSafeInteger(state.wave) || state.wave < 0 ||
+        !Number.isSafeInteger(state.cleared) || state.cleared < 0 || state.cleared > state.wave ||
+        !Number.isFinite(state.nextWave) || typeof state.waiting !== "boolean")) invalid();
+  }
   const bounds = [ORIGINAL_MAP, PREVIOUS_MAP, CAMPAIGN_MAP, MAP].find(map => map.size === (raw.mapSize ?? 80));
   if (!bounds) invalid();
   if (bounds.size < CAMPAIGN_MAP.size) {

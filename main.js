@@ -868,6 +868,8 @@ function choose(arr) {
   showRoutes(false);
   showQueue(false);
   selected = arr;
+  if (sim.operation.scenario === "fieldSchool" && arr.some(u => u.team === "ally" && u.type === "tank"))
+    sim.hq.missionState.selectedTank = true;
   artKey = "";
   cancelMode();
   cards();
@@ -889,6 +891,7 @@ function ui() {
   );
   $("clock").textContent = matchClock(sim.time);
   $("objective").textContent = sim.objective();
+  $("locateMission").hidden = !sim.operation.scenario || !sim.missionMarkers().length;
   $("threat").hidden = !sim.alert;
   $("threatLabel").textContent = sim.alert?.label || "";
   $("zoom").textContent = Math.round(field.zoom * 100) + "%";
@@ -1223,6 +1226,14 @@ function minimap() {
     c.strokeRect(x - 2, y - 2, 4, 4);
     c.restore();
   }
+  for (const mark of sim.missionMarkers()) {
+    const [x, y] = p.screen(mark.x, mark.y);
+    c.beginPath();
+    c.arc(x, y, 4, 0, Math.PI * 2);
+    c.strokeStyle = "#8ce9f2";
+    c.lineWidth = 1.5;
+    c.stroke();
+  }
   if (sim.alert) {
     const [x, y] = p.screen(sim.alert.x, sim.alert.y);
     c.beginPath();
@@ -1293,6 +1304,11 @@ mini.onpointerdown = (e) => {
 };
 mini.onpointermove = (e) => {
   if (mini.hasPointerCapture(e.pointerId) && e.buttons & 1) panMini(e);
+};
+let markerIndex = 0;
+$("locateMission").onclick = () => {
+  const marks = sim.missionMarkers();
+  if (marks.length) field.center(marks[markerIndex++ % marks.length]);
 };
 $("threat").onclick = () => {
   if (sim.alert) field.center(sim.alert);
@@ -1865,6 +1881,7 @@ function resultMenu() {
       "m " +
       Math.floor(sim.time % 60) +
       "s</p>" +
+      (sim.operation.scenario === "lastLight" ? "<p>Waves cleared · " + sim.hq.missionState.cleared + "</p>" : "") +
       summary,
     [
       ["Play again", restart],
@@ -1877,7 +1894,7 @@ function operationMenu() {
   stop();
   dialog(
     "Choose operation",
-    "<p>Deploying starts a fresh operation with one working mine, one refinery, and one hauler per side. Gold dots mark contested resource deposits.</p>",
+    "<p>New commander? Start with Field School. Choose a mission below to deploy, or continue a saved operation.</p>",
     Object.keys(OPERATIONS).map(checkpointAction).filter(Boolean),
   );
   const pressure = document.createElement("div");
@@ -1896,7 +1913,13 @@ function operationMenu() {
   $("dialogbody").append(pressure);
   const cards = document.createElement("div");
   cards.className = "operation-list";
-  for (const [id, op] of Object.entries(OPERATIONS)) {
+  const roster = Object.entries(OPERATIONS).sort(([,a],[,b]) => Number(!!b.scenario) - Number(!!a.scenario));
+  for (const [id, op] of roster) {
+    if (id === "fieldSchool" || id === "foothold") {
+      const heading = document.createElement("h3");
+      heading.textContent = op.scenario ? "Training and specialist missions" : "Skirmishes";
+      cards.append(heading);
+    }
     const button = document.createElement("button");
     button.innerHTML =
       '<canvas class="operation-preview" aria-hidden="true"></canvas><span class="operation-number">OPERATION ' +
@@ -1968,6 +1991,7 @@ function enterOperation(battle, terrain, camera, selection) {
   resume();
 }
 function updateMission() {
+  markerIndex = 0;
   $("operationNumber").textContent = "OPERATION " + sim.operation.number;
   $("operationName").textContent = sim.operation.name;
   $("mapName").textContent = sim.operation.name;

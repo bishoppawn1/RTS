@@ -3368,6 +3368,138 @@ test("new starts offer more factory placements and keep both relocated deposits 
   }
 });
 
+test("the roster has 15 distinct numbered operations and specialist objectives", () => {
+  const roster = vm.runInContext("Object.values(OPERATIONS)", runtime);
+  assert.equal(roster.length, 15);
+  assert.deepEqual(
+    Array.from(roster, (op) => Number(op.number)).sort((a, b) => a - b),
+    Array.from({ length: 15 }, (_, i) => i + 1),
+  );
+  for (const op of roster.filter((op) => op.scenario)) {
+    const b = new Battle(op.scenario);
+    b.enemy.hp = 0;
+    b.tick(0.05);
+    assert.equal(b.end, "", op.name);
+    assert(b.objective().length && b.missionMarkers().length, op.name);
+    b.hq.hp = 0;
+    b.tick(0.05);
+    assert.equal(b.end, "Headquarters lost");
+  }
+});
+
+test("Field School advances through movement, hauling, production and an explicit attack move", () => {
+  let b = game("fieldSchool");
+  b.hq.missionState.selectedTank = true;
+  const [range, target] = b.operation.locations;
+  b.tick(0.1);
+  b.command([b.units.find((u) => u.type === "tank")], range, null, "move");
+  advance(b, 20);
+  assert.equal(b.hq.missionState.step, 2);
+  const well = b.build(b.sites[1], "oil");
+  advance(b, 10);
+  assert(
+    b.assign(
+      b.units.find((u) => u.type === "truck"),
+      well,
+    ),
+  );
+  advance(b, 30);
+  assert.equal(b.hq.missionState.step, 4);
+  b = unpackCheckpoint(packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [] })).battle;
+  const barracks = b.build(plot(b, "barracks"), "barracks");
+  advance(b, 9);
+  assert(b.train(barracks, "infantry"));
+  advance(b, 5);
+  assert.equal(b.hq.missionState.step, 6);
+  b.command([b.units.find((u) => u.type === "tank")], target, null, "attackMove");
+  advance(b, 55);
+  assert.equal(b.end, "Field training complete");
+});
+
+test("Last Light resumes a live wave and keeps sending stronger hordes after HQ raids", () => {
+  let b = game("lastLight");
+  b.enemy.hp = 0;
+  advance(b, 54);
+  assert.equal(b.missionUnits("horde").length, 0);
+  advance(b, 2);
+  const first = b.missionUnits("horde").map((u) => u.id);
+  b = unpackCheckpoint(packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [] })).battle;
+  assert.deepEqual(
+    b.missionUnits("horde").map((u) => u.id),
+    first,
+  );
+  for (let wave = 1; wave <= 12; wave++) {
+    assert.equal(b.hq.missionState.wave, wave);
+    const group = b.missionUnits("horde");
+    assert(group.length >= first.length);
+    if (wave === 12) assert(group.some((u) => u.type === "heavyTank" && u.maxHp > 470));
+    group.forEach((u) => (u.hp = 0));
+    b.tick(0.1);
+    assert.equal(b.hq.missionState.cleared, wave);
+    advance(b, 18.1);
+  }
+  assert.equal(b.end, "");
+});
+
+test("relay occupation resets on contact and oil contracts count delivered oil independently of stock", () => {
+  const relay = game("relayWatch"),
+    p = relay.operation.locations[0];
+  const gunner = relay.missionUnits("sentry")[0],
+    tank = relay.units.find((u) => u.type === "tank");
+  Object.assign(tank, p);
+  gunner.x += 12;
+  relay.updateMissionRules(30);
+  Object.assign(gunner, p);
+  relay.updateMissionRules(0.1);
+  assert.equal(relay.hq.missionState.held, 0);
+  gunner.hp = 0;
+  relay.updateMissionRules(45);
+  assert.equal(relay.end, "Signal transmitted");
+  const oil = game("oilRun");
+  oil.oil = 800;
+  oil.updateMissionRules(0.1);
+  assert.equal(oil.end, "");
+  oil.oil = 0;
+  oil.stats.ally.oilDelivered = 650;
+  oil.updateMissionRules(0.1);
+  assert.equal(oil.end, "Oil contract fulfilled");
+  const late = new Battle("oilRun");
+  late.time = 360;
+  late.updateMissionRules(0.1);
+  assert.equal(late.end, "Evacuation deadline missed");
+});
+
+test("convoy, salvage, coastal batteries and air evacuation can be completed with field orders", () => {
+  const convoy = game("safePassage"),
+    end = convoy.operation.locations[0];
+  convoy.command([convoy.units[0], ...convoy.missionUnits("escort")], end, null, "attackMove");
+  advance(convoy, 12);
+  convoy.command(convoy.missionUnits("convoy"), end, null, "move");
+  advance(convoy, 90);
+  assert.equal(convoy.end, "Convoy delivered");
+  const recovery = game("coldStart"),
+    factory = recovery.build(plot(recovery, "factory"), "factory");
+  advance(recovery, 15);
+  for (const tank of recovery.missionUnits("salvage")) assert(recovery.requestRepair(tank, factory));
+  advance(recovery, 150);
+  assert.equal(recovery.end, "Column restored");
+  const fleet = game("breakwater");
+  for (const p of fleet.operation.locations) {
+    fleet.command(fleet.missionUnits("fleet"), { x: p.x + 4, y: p.y }, null, "attackMove");
+    advance(fleet, 70);
+  }
+  assert.equal(fleet.end, "Channel reopened");
+  const rescue = game("airBridge"),
+    [island, home] = rescue.operation.locations;
+  const helicopter = rescue.missionUnits("rescue")[0];
+  assert(rescue.airlift(helicopter, island, "pickup"));
+  advance(rescue, 45);
+  assert.equal(helicopter.passengers.length, 6);
+  assert(rescue.airlift(helicopter, home, "unload"));
+  advance(rescue, 45);
+  assert.equal(rescue.end, "Squad extracted");
+});
+
 test("enemy island garrisons arrive by sea, defend the refinery and leave the haul route open", () => {
   for (const map of ["brokenIsles", "saltmarsh"]) {
     let b = game(map),
