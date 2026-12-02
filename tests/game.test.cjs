@@ -10,6 +10,7 @@ const runtime = vm.createContext({});
 for (const source of sources) vm.runInContext(source, runtime);
 const {
   Battle,
+  TYPES,
   Navigation,
   generateTerrain,
   Painter,
@@ -21,7 +22,7 @@ const {
   packCheckpoint,
   unpackCheckpoint,
 } = vm.runInContext(
-  "({Battle, Navigation, generateTerrain, Painter, radarProjection, inWater, islandRegion, waterBanks, Field, packCheckpoint, unpackCheckpoint})",
+  "({Battle, TYPES, Navigation, generateTerrain, Painter, radarProjection, inWater, islandRegion, waterBanks, Field, packCheckpoint, unpackCheckpoint})",
   runtime,
 );
 function game(operation, layout) {
@@ -1099,7 +1100,7 @@ test("refinery dispatch can release a dedicated hauler to automatic collection w
   );
 });
 
-test("coastal monitors are paid shipyard units, prefer structures, and require air cover", () => {
+test("coastal monitors are paid shipyard units, prefer structures, and independently engage aircraft", () => {
   const b = game("tidewater");
   b.nextDecision = 1e9;
   b.metal = 1000;
@@ -1122,15 +1123,47 @@ test("coastal monitors are paid shipyard units, prefer structures, and require a
   const small = b.spawn("patrolBoat", { x: ship.x + 2, y: ship.y }, "enemy");
   b.tick(0.05);
   assert.equal(b.enemy.hp, b.enemy.maxHp - 70);
-  assert.equal(fighter.hp, fighter.maxHp);
+  assert.equal(fighter.hp, fighter.maxHp - TYPES.monitor.airDefense.damage);
   assert.equal(small.hp, small.maxHp);
   b.command([ship], small, small);
   ship.cool = 0;
   b.tick(0.05);
   assert.equal(small.hp, small.maxHp - 30);
-  assert.equal(fighter.hp, fighter.maxHp);
+  assert.equal(fighter.hp, fighter.maxHp - TYPES.monitor.airDefense.damage);
   ship.hp -= 30;
   assert(b.requestRepair(ship, port));
+});
+test("every ship can prioritize airborne enemies while keeping its orders and weapon cooldown", () => {
+  const b = game("tidewater");
+  b.nextDecision = Infinity;
+  for (const type of TYPES.shipyard.produces) {
+    for (const team of ["ally", "enemy"]) {
+      b.units = [];
+      const foe = team === "ally" ? "enemy" : "ally";
+      const ship = b.spawn(type, { x: 10, y: -12 }, team);
+      const plane = b.spawn("helicopter", { x: 12, y: -12 }, foe);
+      const closer = b.spawn("helicopter", { x: 11, y: -12 }, foe);
+      const friendly = b.spawn("helicopter", { x: 10, y: -12 }, team);
+      const surface = b.spawn("landingShip", { x: 13, y: -12 }, foe);
+      for (const unit of [plane, closer, friendly, surface]) {
+        unit.cool = 10;
+        unit.aaReadyAt = b.time + 10;
+      }
+      ship.holdingPosition = true;
+      if (TYPES[type].damage) ship.order = surface;
+      ship.cool = 10;
+      b.command([ship], plane, plane);
+      assert.equal(ship.aaFocusId, plane.id);
+      b.tick(0.05);
+      assert.equal(plane.maxHp - plane.hp, TYPES[type].airDefense.damage, type);
+      assert.equal(closer.hp, closer.maxHp);
+      assert.equal(friendly.hp, friendly.maxHp);
+      assert(ship.holdingPosition && ship.cool > 9);
+      if (TYPES[type].damage) assert.equal(ship.order, surface);
+      b.tick(0.05);
+      assert.equal(plane.maxHp - plane.hp, TYPES[type].airDefense.damage);
+    }
+  }
 });
 test("a sustained northern shipyard builds and deploys its heavy coastal unit", () => {
   const b = game("tidewater");
@@ -3808,7 +3841,7 @@ test("super units require their domain research and deliver three distinct autom
   b.fireVolley(titan,foes[0],{enemy:foes});
   assert.deepEqual(foes.map(u=>u.maxHp-u.hp),[180,90,0]);
   const ship = b.spawn("leviathan",source);
-  const fleet = [1,2,3,4,5].map(x=>b.spawn("helicopter",{x:source.x+x,y:0},"enemy"));
+  const fleet = [1,2,3,4,5].map(x=>b.spawn("patrolBoat",{x:source.x+x,y:0},"enemy"));
   b.fireVolley(ship,fleet[0],{enemy:fleet});
   assert.deepEqual(fleet.map(u=>u.maxHp-u.hp),[120,120,120,120,0]);
   b.units = [];
@@ -3819,47 +3852,4 @@ test("super units require their domain research and deliver three distinct autom
   assert.deepEqual(allies.map(u=>u.maxHp-u.hp),[50,50,200]);
   b.tick(0.1);
   assert.equal(allies[0].maxHp-allies[0].hp,50);
-});
-
-test("every ship has a separately reloading surface barrage that preserves orders and cargo", () => {
-  const b = game("tidewater");
-  b.nextDecision = Infinity;
-  b.units = [];
-  const at = {x:17,y:-20}, aim = {x:20,y:-20};
-  const types = vm.runInContext("TYPES", runtime);
-  for (const type of types.shipyard.produces) {
-    const u = b.spawn(type, at), stats = types[type].barrage;
-    const target = b.spawn("heavyTank", aim, "enemy");
-    target.hp = target.maxHp = 5000;
-    const splash = b.spawn("patrolBoat", {x:aim.x+stats.radius-0.1,y:aim.y}, "enemy");
-    const friend = b.spawn("infantry", aim);
-    const plane = b.spawn("helicopter", aim, "enemy");
-    b.command([u], {x:16,y:-22}, null, "move");
-    const goal = u.goal;
-    assert.equal(b.navalBarrage([u],{x:at.x+stats.range+1,y:at.y}),0);
-    assert.equal(b.navalBarrage([u,u],aim),1,type);
-    assert.equal(target.maxHp-target.hp,stats.damage,type);
-    assert.equal(splash.maxHp-splash.hp,stats.damage,type);
-    assert.equal(plane.hp,plane.maxHp);
-    assert.equal(friend.hp,friend.maxHp);
-    assert.equal(u.goal,goal);
-    assert.equal(b.navalBarrage([u],aim),0);
-    b.time+=20;
-    assert.equal(b.navalBarrage([u],aim),1);
-    b.units = [];
-  }
-});
-
-test("mixed fleets fire only ready in-range ships and retain individual reloads after a checkpoint", () => {
-  const b = game("tidewater"), aim={x:22,y:-8};
-  const light=b.spawn("cutter",{x:10,y:-8}), heavy=b.spawn("monitor",{x:10,y:-8});
-  const ferry=b.spawn("landingShip",{x:18,y:-8});
-  const tank=b.makeUnit("tank",ferry,"ally");
-  tank.aboard=true;
-  ferry.passengers.push(tank);
-  assert.equal(b.navalBarrage([light,heavy,ferry],aim),2);
-  assert.equal(ferry.passengers[0],tank);
-  const loaded=unpackCheckpoint(packCheckpoint(b,{camera:{x:15,y:-8,zoom:1},selection:[heavy,light]}));
-  assert(!loaded.battle.navalBarrage(loaded.selection,aim));
-  assert.equal(loaded.battle.navalBarrage(loaded.selection,{x:13,y:-8}),1);
 });

@@ -100,7 +100,7 @@ The in-game field manual compares cost, production time, HP, reach, speed, and d
 
 Breachers specialize against buildings. Skirmishers are fast, lightly protected infantry. Air-defense troopers engage aircraft exclusively. Field surgeons treat up to three different friendly infantry within 3.2 tiles, restoring up to 10 HP each every 1.5 seconds, prioritizing the lowest health fractions. Medevac helicopters fly over terrain to treat one infantry member at a time. Recovery crawlers spend one metal to repair up to 10 HP on another ground vehicle every 1.5 seconds. Guard tanks absorb 3 damage per hit before research.
 
-Twin-tail fighters can hit two different aircraft in their forward firing cone in a volley. Maritime patrol planes deal 52 damage to ships and 15 to other surface targets. Assault gunships deal 34 damage to infantry and 23 to other surface targets. Harbor cutters cost only metal. Rocket barges deal half damage, rounded to the nearest integer before armor, to other enemy surface targets within 1.45 tiles of impact. Missile cruisers can hit two distinct surface or air targets per volley. A second shot requires another eligible enemy within weapon range.
+Twin-tail fighters can hit two different aircraft in their forward firing cone in a volley. Maritime patrol planes deal 52 damage to ships and 15 to other surface targets. Assault gunships deal 34 damage to infantry and 23 to other surface targets. Harbor cutters cost only metal. Rocket barges deal half damage, rounded to the nearest integer before armor, to other enemy surface targets within 1.45 tiles of impact. Missile cruisers can hit two distinct surface targets per volley. A second shot requires another eligible enemy within weapon range.
 
 ## Research
 
@@ -127,7 +127,7 @@ Each specialist facility runs one paid project at a time. Multiple facilities ca
 
 Each attack and armor upgrade track requires its own first tier before its second. Attack bonuses add to the damage against the chosen target. Armor then subtracts from that hit, down to a minimum of 1 damage. Structures receive neither bonus. The tank destroyer has 170 HP, reaches 8.2 tiles and deals 54 damage against armor or 14 against other surface targets before upgrades.
 
-The escort frigate is available at any completed shipyard and provides air defense. The destroyer specializes against other ships. The battleship has 790 HP and can bombard buildings from 10.4 tiles away, but needs an escort against aircraft. All three use deeper water, deploy offshore, and spread out in formation.
+The escort frigate is available at any completed shipyard and provides air defense. The destroyer specializes against other ships. The battleship has 790 HP and can bombard buildings from 10.4 tiles away. All three use deeper water, deploy offshore, and spread out in formation.
 
 A finished ground turret automatically engages enemy infantry, vehicles and buildings. Each hit deals 22 damage, or 32 against armor. It reloads in 1.65 seconds. Air-defense turrets hit aircraft for 30 every 1.5 seconds. Offshore sea-defense batteries hit ships for 65 or aircraft for 30 every 2.4 seconds, reaching beyond a battleship’s 10.4-tile bombardment range.
 
@@ -141,11 +141,9 @@ Rocketeers deal 42 damage per hit against tanks and 12 against other targets. Ma
 
 Scout helicopters have 145 HP, travel 2.25 tiles per second, and hit air or ground targets for 20 within 5.7 tiles. They fly over terrain and buildings. Armed infantry and other helicopters can engage them. Rocketeers deal 32 damage to aircraft. Helipads launch aircraft at the pad and accept rally points over water. The northern base adds a helipad after fielding its first mixed armor force.
 
-Select one or more ships and press **N** for **Naval barrage**, then click the field or tactical map. Each ready ship in range fires once at the marked area, damaging enemy ships, ground troops, and structures. Each ship reloads its barrage independently in 20 seconds and continues its current orders. Patrol boats, monitors, carriers, landing ships and tenders all have the command. The field manual lists the damage, range and blast radius for every hull.
-
 Patrol boats have 210 HP, move at 1.65 tiles per second, and deal 20 damage every 1.65 seconds within 7.2 tiles. They can engage shore units, buildings, aircraft, and other boats. Ships stay in navigable water. Inland move orders and shipyard rallies resolve to the closest navigable water cell. Destroying a shipyard frees its water tiles. Older checkpoints keep existing structures at their original sizes and locations, including shipyards and their production queues. On coastal operations the enemy also constructs a shipyard, pays for boats, and attacks along the coast.
 
-Coastal monitors have 325 HP, travel at 0.82 tiles per second, and reach 8.8 tiles. They hit structures for 70 and surface units for 30 every 3.4 seconds. They favor buildings within reach and need an escort against aircraft. The northern shipyard can build monitors later in its production cycle.
+Coastal monitors have 325 HP, travel at 0.82 tiles per second, and reach 8.8 tiles. They hit structures for 70 and surface units for 30 every 3.4 seconds. They favor buildings within reach. The northern shipyard can build monitors later in its production cycle.
 
 An aircraft carrier operates in deep water and launches with one interceptor and one strike aircraft on deck. Select the carrier, press **F**, then click a destination or an enemy to launch all docked planes. They can take independent orders. Press **J** on the carrier to recall its wing to the ship’s current position. To assign a friendly fixed-wing aircraft, select the plane and right-click the carrier. Each carrier has four slots shared by its docked and airborne aircraft. Recovered planes keep their health. If the carrier sinks, planes on deck are lost and airborne planes remain under command. Automatic fighter defense starts enabled. A hostile unit within 11 tiles of the ship scrambles docked interceptors and twin-tail fighters. Surface contacts trigger a protective orbit around the moving ship. Fighters intercept hostile aircraft and can pursue them out to 15 tiles from the carrier. When a contact is gone, they intercept another aircraft, cover remaining surface contacts, or recover aboard. Manual orders take control of a scrambled fighter. **C** toggles automatic defense. **J** recalls the wing and holds automatic launches until re-enabled.
 
@@ -212,7 +210,9 @@ GitHub Pages serves the static game from the root of the repository’s main bra
 
 ## Super units
 
-The Colossus siege crawler fires seismic shells for 180 damage (360 against structures), with half damage to other surface enemies within 4.5 tiles of impact. The Leviathan dreadnought fires a broadside at up to four targets within 14 tiles, including aircraft. The Aegis sky fortress fires at air and surface targets and restores up to 150 HP to each other friendly unit within seven tiles every ten seconds. All three abilities operate automatically.
+Every ship carries an independent anti-air gun, including carriers, tenders and landing ships. It automatically fires on the nearest enemy aircraft in range while the ship moves, attacks or supports the fleet. Right-click an enemy aircraft to give it priority without changing the ship’s current orders.
+
+The Colossus siege crawler fires seismic shells for 180 damage (360 against structures), with half damage to other surface enemies within 4.5 tiles of impact. The Leviathan dreadnought fires a broadside at up to four surface targets within 14 tiles. The Aegis sky fortress fires at air and surface targets and restores up to 150 HP to each other friendly unit within seven tiles every ten seconds. All three abilities operate automatically.
 
 | Unit | Producer and research | Metal | Oil | Build time |
 | --- | --- | ---: | ---: | ---: |
