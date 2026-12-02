@@ -901,7 +901,7 @@ function ui() {
   let label = o ? TYPES[o.type].name : "No selection",
     category = o
       ? o.team === "enemy"
-        ? "HOSTILE"
+        ? (o.hordeBoss ? "HORDE BOSS" : "HOSTILE")
         : o.remaining
           ? "CONSTRUCTION"
           : o.built === false

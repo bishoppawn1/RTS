@@ -3441,6 +3441,72 @@ test("Last Light resumes a live wave and keeps sending stronger hordes after HQ 
   assert.equal(b.end, "");
 });
 
+test("Last Light telegraphs mixed and split attacks and fields one persistent boss every fifth wave", () => {
+  let b = game("lastLight");
+  const reload = () => unpackCheckpoint(
+    packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [] }),
+  ).battle;
+  const bosses = [];
+  for (let wave = 1; wave <= 15; wave++) {
+    const preview = b.missionMarkers();
+    const plan = b.hordePlan();
+    if (wave === 3 || wave === 10) {
+      assert.equal(preview.length, 2);
+      b = reload();
+      assert.deepEqual(b.missionMarkers(), preview);
+    }
+    b.time = b.hq.missionState.nextWave;
+    b.tick(.05);
+    const group = b.missionUnits("horde");
+    assert.equal(b.hordePlan().name, plan.name);
+    for (const entry of preview) {
+      const attackers = group.filter(u => Math.hypot(u.x - entry.x, u.y - entry.y) < 12);
+      assert(attackers.length && attackers.every(u => u.goal && u.movement === "attackMove"));
+    }
+    if (wave === 2) {
+      assert(group.some(u => u.type === "helicopter"));
+      assert(group.some(u => u.type === "lightTank"));
+    }
+    const leaders = group.filter(u => u.hordeBoss);
+    assert.equal(leaders.length, wave % 5 === 0 ? 1 : 0);
+    if (leaders.length) {
+      bosses.push(leaders[0].type);
+      for (const escort of group.filter(u => !u.hordeBoss)) escort.hp = 0;
+      leaders[0].hp -= 50;
+      b.tick(.1);
+      assert.equal(b.hq.missionState.waiting, false);
+      b = reload();
+      const [survivor] = b.missionUnits("horde");
+      assert.equal(survivor.id, leaders[0].id);
+      assert.equal(survivor.hp, leaders[0].hp);
+      assert(survivor.hordeBoss);
+    }
+    for (const u of b.missionUnits("horde")) u.hp = 0;
+    b.tick(.1);
+    assert.equal(b.hq.missionState.cleared, wave);
+  }
+  assert.deepEqual(bosses, ["heavyTank", "gunship", "colossus"]);
+});
+
+test("an earlier Last Light checkpoint finishes its original wave before adopting the new formations", () => {
+  const b = game("lastLight");
+  const state = b.hq.missionState;
+  delete state.hordeSeed;
+  Object.assign(state, { wave: 5, cleared: 4, waiting: false });
+  const original = b.spawn("tank", b.operation.locations[1], "enemy");
+  original.missionRole = "horde";
+  const restored = unpackCheckpoint(packCheckpoint(b, { camera: {x:0,y:0,zoom:1}, selection:[] })).battle;
+  assert.deepEqual(Array.from(restored.hordePlan().lanes), [1]);
+  assert.equal(restored.missionMarkers().length, 1);
+  restored.missionUnits("horde")[0].hp = 0;
+  restored.tick(.1);
+  const next = restored.hordePlan();
+  restored.time = restored.hq.missionState.nextWave;
+  restored.tick(.05);
+  assert.deepEqual(restored.hordePlan(), next);
+  assert.equal(restored.hq.missionState.wave, 6);
+});
+
 test("relay occupation resets on contact and oil contracts count delivered oil independently of stock", () => {
   const relay = game("relayWatch"),
     p = relay.operation.locations[0];

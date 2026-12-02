@@ -377,7 +377,9 @@ function unpackCheckpoint(text) {
     if (b.operation.scenario === "relayWatch" && !(Number.isFinite(state.held) && state.held >= 0)) invalid();
     if (b.operation.scenario === "lastLight" && (!Number.isSafeInteger(state.wave) || state.wave < 0 ||
         !Number.isSafeInteger(state.cleared) || state.cleared < 0 || state.cleared > state.wave ||
-        !Number.isFinite(state.nextWave) || typeof state.waiting !== "boolean")) invalid();
+        !Number.isFinite(state.nextWave) || typeof state.waiting !== "boolean" ||
+        (state.hordeSeed !== undefined && (!Number.isSafeInteger(state.hordeSeed) ||
+          state.hordeSeed < 0 || state.hordeSeed > 0xffffffff)))) invalid();
   }
   const bounds = [ORIGINAL_MAP, PREVIOUS_MAP, CAMPAIGN_MAP, MAP].find(map => map.size === (raw.mapSize ?? 80));
   if (!bounds) invalid();

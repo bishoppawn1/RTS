@@ -694,7 +694,7 @@ addMission(
   "15",
   "Last Light",
   83563,
-  "Endless horde. Fortify HQ before first contact. Each cleared assault buys a short reprieve. Survive as many waves as you can.",
+  "Endless horde. Fortify HQ before first contact. Watch for air cover and attacks from two directions. A boss leads every fifth wave.",
   [
     [-25, -14],
     [23, -12],

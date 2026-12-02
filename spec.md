@@ -23,7 +23,7 @@ The operation selector contains 15 missions. Operations 01–07 are skirmishes. 
 | 12 | Breakwater | Use a starting coastal monitor and two patrol boats to silence three marked land batteries. Hostile patrol boats screen the northern guns. |
 | 13 | Cold Start | Recover a light, battle and heavy tank, each starting at 20% health. Build a factory and use its repair bay to restore all three. |
 | 14 | Air Bridge | Use the transport helicopter to bring four of six stranded riflemen to the home landing zone within four minutes. A hostile patrol moves in after 90 seconds. |
-| 15 | Last Light | Endless HQ defense. The first horde arrives after 55 seconds. Later waves rotate between three approaches, with an 18-second reprieve after each cleared wave. Forces gain heavier units, then more health. The after-action report records waves cleared. |
+| 15 | Last Light | Endless HQ defense. The first horde arrives after 55 seconds. Each cleared wave buys 18 seconds. Read the incoming formation in the objective and use Locate objective to cycle through the marked approaches. Helicopters accompany tank columns, and pincers attack from two directions simultaneously. Every fifth wave brings one boss with extra health. Heavy tanks, assault gunships and Colossus siege crawlers take turns leading these waves. The after-action report records waves cleared. |
 
 Friendly troops, HQ and completed structures reveal nearby terrain on the field and tactical map. Sight normally reaches at least 11 tiles. Scout cars and aircraft see 15. Explored ground stays dim after observers leave, while enemy markers and labels disappear. Checkpoints retain exploration. On older saves, sight starts around surviving friendly forces.
 

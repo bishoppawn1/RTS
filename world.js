@@ -1086,10 +1086,21 @@ class Field {
           o.y,
           o.angle !== undefined ? altitude + 0.9 : 2.65,
         );
+        const width = o.hordeBoss ? 44 : 24;
+        if (o.hordeBoss) {
+          c.save();
+          c.font = "bold 10px system-ui";
+          c.textAlign = "center";
+          c.fillStyle = "#392b21";
+          c.fillRect(x - 22, y - 17, 44, 15);
+          c.fillStyle = "#ffdc91";
+          c.fillText("BOSS", x, y - 6);
+          c.restore();
+        }
         c.fillStyle = "#36473d";
-        c.fillRect(x - 12, y - 2, 24, 3);
-        c.fillStyle = o.team === "enemy" ? "#df9273" : "#bde7ad";
-        c.fillRect(x - 12, y - 2, 24 * Math.max(o.hp / o.maxHp, 0), 3);
+        c.fillRect(x - width / 2, y - 2, width, 3);
+        c.fillStyle = o.hordeBoss ? "#ffd384" : o.team === "enemy" ? "#df9273" : "#bde7ad";
+        c.fillRect(x - width / 2, y - 2, width * Math.max(o.hp / o.maxHp, 0), 3);
       }
       if (o.angle === undefined) this.labels.push(o);
     }

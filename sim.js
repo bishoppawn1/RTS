@@ -1184,6 +1184,18 @@ for (const [type, weapon] of Object.entries(TYPES)) {
 function bound(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
+const HORDE_FORMATIONS = [
+  { name: "Infantry advance", roster: ["infantry", "gunner", "infantry", "rocketeer"] },
+  { name: "Air and armor", roster: ["lightTank", "helicopter", "gunner", "tank", "rocketeer"] },
+  { name: "Pincer attack", split: true, roster: ["lightTank", "scoutCar", "infantry", "gunner", "rocketeer"] },
+  { name: "Armored column", roster: ["tank", "infantry", "lightTank", "gunner"] },
+];
+const HORDE_BOSSES = [
+  { type: "heavyTank", health: 2.5 },
+  { type: "gunship", health: 3.5 },
+  { type: "colossus", health: 1.25 },
+];
+
 class Battle {
   constructor(operationId = "foothold", pressure = "standard", layout = 7) {
     this.operationId = Object.hasOwn(OPERATIONS, operationId)
@@ -1319,12 +1331,61 @@ class Battle {
       state.held = 0;
       this.holdPosition([unit("gunner", points[0], "sentry", "enemy")]);
     } else if (id === "lastLight") {
-      Object.assign(state, { wave: 0, cleared: 0, waiting: true, nextWave: 55 });
+      Object.assign(state, { wave: 0, cleared: 0, waiting: true, nextWave: 55, hordeSeed: Math.floor(Math.random() * 0x100000000) });
       this.metal += 200;
     }
   }
   missionUnits(role) {
     return this.units.filter((u) => u.missionRole === role && u.hp > 0);
+  }
+  hordePlan() {
+    const state = this.hq.missionState;
+    const wave = state.wave + Number(state.waiting);
+    // An older checkpoint can contain an original single-front wave still in combat.
+    if (state.hordeSeed === undefined && !state.waiting)
+      return { wave, name: "Ground assault", lanes: [(wave - 1) % 3] };
+
+    const cycle = Math.floor((wave - 1) / 5);
+    const slot = (wave - 1) % 5;
+    // The match seed permutes each set of four formations. Previewing or reloading never rerolls it.
+    const roll = Math.imul((state.hordeSeed ?? this.operation.seed) ^ (cycle + 1), 2654435761) >>> 0;
+    const first = cycle === 0 ? 0 : roll >>> 30;
+    const stride = cycle === 0 || (roll & 0x10000) ? 1 : 3;
+    const formation = HORDE_FORMATIONS[(first + slot * stride) % 4];
+    const boss = slot === 4 ? HORDE_BOSSES[cycle % HORDE_BOSSES.length] : null;
+    const lanes = [(wave - 1 + ((roll >>> 8) % 3)) % 3];
+    if (boss ? wave % 10 === 0 : formation.split)
+      lanes.push((lanes[0] + 1 + (roll >>> 31)) % 3);
+    const name = boss ? "Boss · " + TYPES[boss.type].name + " with air escort" : formation.name;
+    const roster = boss ? HORDE_FORMATIONS[1].roster : formation.roster;
+    return { wave, name, lanes, roster, boss };
+  }
+  launchHorde() {
+    const state = this.hq.missionState;
+    state.hordeSeed ??= this.operation.seed;
+    const { wave, name, lanes, roster, boss } = this.hordePlan();
+    const difficulty = { relaxed: -1, standard: 0, veteran: 2 }[this.pressure];
+    const count = Math.min(36, 3 + wave + difficulty);
+    for (let i = 0; i < count; i++) {
+      const from = this.operation.locations[lanes[i % lanes.length]];
+      const rank = Math.floor(i / lanes.length);
+      const point = { x: from.x + rank % 4, y: from.y + Math.floor(rank / 4) };
+      const leader = boss && i === 0;
+      let type = roster[i % roster.length];
+      if (leader) type = boss.type;
+      else if (wave >= 8 && i === count - 1) type = "heavyTank";
+      else if (wave >= 6 && type === "helicopter" && rank % 2) type = "gunship";
+      const spawn = TYPES[type].altitude ? point : this.nav?.snap(point) || point;
+      const u = this.spawn(type, spawn, "enemy");
+      u.missionRole = "horde";
+      if (leader) u.hordeBoss = true;
+      const scaling = 1 + Math.max(0, wave - 8) * 0.08;
+      u.maxHp = u.hp = Math.ceil(u.maxHp * scaling * (leader ? boss.health : 1));
+      this.command([u], this.hq, null, "attackMove");
+    }
+    state.wave = wave;
+    state.waiting = false;
+    this.warn("Wave " + wave + " · " + name, this.operation.locations[lanes[0]], 1, 12);
   }
   missionMarkers() {
     const id = this.operation.scenario;
@@ -1377,12 +1438,14 @@ class Battle {
           this.missionUnits("survivor").some((u) => distance(u, p[1]) > 4)
           ? [...mark(p[0], "Pick up squad"), ...mark(p[1], "Landing zone", 4)]
           : mark(p[1], "Landing zone", 4);
-      case "lastLight":
-        return mark(
-          p[(state.wave - (state.waiting ? 0 : 1)) % p.length],
-          state.waiting ? "Next approach" : "Horde approach",
-          3,
-        );
+      case "lastLight": {
+        const plan = this.hordePlan();
+        return plan.lanes.map((lane, i) => ({
+          ...p[lane],
+          label: i > 0 ? "Flanking approach" : plan.boss ? "Boss approach" : state.waiting ? "Next approach" : "Horde approach",
+          radius: 3,
+        }));
+      }
       case "oilRun":
         return mark(this.sites[1], "Home oil field");
     }
@@ -1468,20 +1531,7 @@ class Battle {
       else if (this.time >= 240) this.end = "Extraction window closed";
     } else if (id === "lastLight") {
       if (state.waiting && this.time >= state.nextWave) {
-        const from = p[state.wave % p.length];
-        const difficulty = { relaxed: -1, standard: 0, veteran: 2 }[this.pressure] || 0;
-        const count = Math.min(36, 3 + ++state.wave + difficulty);
-        const types = ["infantry", "gunner", "rocketeer", "lightTank", "tank", "heavyTank"];
-        for (let i = 0; i < count; i++) {
-          const spawn = { x: from.x + (i % 4), y: from.y + Math.floor(i / 4) };
-          const type = types[(i + state.wave) % Math.min(types.length, state.wave + 1)];
-          const u = this.spawn(type, this.nav?.snap(spawn) || spawn, "enemy");
-          u.missionRole = "horde";
-          u.maxHp = u.hp = Math.ceil(u.maxHp * (1 + Math.max(0, state.wave - 8) * 0.08));
-          this.command([u], this.hq, null, "attackMove");
-        }
-        state.waiting = false;
-        this.warn("Horde " + state.wave + " approaching", from, 1, 12);
+        this.launchHorde();
       } else if (!state.waiting && !this.missionUnits("horde").length) {
         state.cleared = state.wave;
         state.nextWave = this.time + 18;
@@ -1533,16 +1583,14 @@ class Battle {
           Math.max(0, Math.ceil(240 - this.time)) +
           "s left"
         );
-      case "lastLight":
-        return s.waiting
-          ? "Wave " +
-              (s.wave + 1) +
-              " in " +
-              Math.max(0, Math.ceil(s.nextWave - this.time)) +
-              "s · " +
-              s.cleared +
-              " cleared"
-          : "Wave " + s.wave + " · " + this.missionUnits("horde").length + " hostiles remaining";
+      case "lastLight": {
+        const plan = this.hordePlan();
+        const fronts = plan.lanes.length > 1 ? " · Two fronts" : "";
+        const status = s.waiting
+          ? Math.max(0, Math.ceil(s.nextWave - this.time)) + "s to contact · " + s.cleared + " cleared"
+          : this.missionUnits("horde").length + " hostiles remaining";
+        return "Wave " + plan.wave + " · " + plan.name + fronts + " · " + status;
+      }
     }
   }
   campX(originalX) {
