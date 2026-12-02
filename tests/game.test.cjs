@@ -1154,7 +1154,7 @@ test("a captured midfield extractor extends nearby construction only for its cur
   for (const id of ["foothold", "tidewater"]) {
     const b = game(id);
     assert(
-      b.nav.size === 289 &&
+      b.nav.size === 449 &&
         Math.hypot(b.hq.x - b.enemy.x, b.hq.y - b.enemy.y) > 45,
     );
     const column = b.nav.route(b.units.find(u => u.type === "tank"), b.enemy);
@@ -2589,7 +2589,7 @@ test("ground routes reach mainland objectives on the same shore", () => {
     assert.equal(b.operationId, id);
     const tank = b.units.find(u => u.type === "tank" && u.team === "ally");
     const deposits = b.sites.filter(s => s.contested);
-    assert.equal(deposits.length, id === "saltmarsh" ? 20 : 18);
+    assert.equal(deposits.length, id === "saltmarsh" ? 24 : 22);
     layouts.add(JSON.stringify(deposits.map(s => [s.x, s.y])));
     for (const objective of [...deposits, b.enemy]) {
       const acrossWater = b.operation.oppositeShore && islandRegion(objective, b.operation) !== islandRegion(tank, b.operation);
@@ -2612,7 +2612,7 @@ test("scouting reveals contacts, remembers terrain and restores it from a checkp
   scout.x = b.hq.x;
   scout.y = b.hq.y;
   b.updateSight();
-  const i = (Math.floor(b.enemy.y) + 88) * 144 + Math.floor(b.enemy.x) + 72;
+  const i = (Math.floor(b.enemy.y) + 128) * 224 + Math.floor(b.enemy.x) + 112;
   assert(!b.spotted(b.enemy));
   assert.equal(b.explored[i], 1);
   const raw = packCheckpoint(b, {camera: {x: 0, y: 0, zoom: 1}, selection: []});
@@ -2977,7 +2977,7 @@ test("Broken Isles ferries a truck to a separate resource island and delivers lo
   const b = game("brokenIsles");
   b.nextDecision = 1e8;
   b.metal = 4000;
-  const mine = b.sites.find((s) => s.x === 18 && s.type === "metal");
+  const mine = b.sites.find((s) => s.x === 33 && s.type === "metal");
   const truck = b.units.find((u) => u.type === "truck" && u.team === "ally");
   assert(!b.nav.route(truck, mine).length);
   assert(b.build(mine, "metal"));
@@ -2989,7 +2989,7 @@ test("Broken Isles ferries a truck to a separate resource island and delivers lo
     throw Error("No landing");
   };
   const home = shore(5, 10, 0),
-    island = shore(8, 17, -12);
+    island = shore(15, 24, -19);
   Object.assign(truck, home);
   b.stopUnits([truck]);
   const ferry = b.spawn("landingShip", b.beachBerth(home));
@@ -3000,8 +3000,8 @@ test("Broken Isles ferries a truck to a separate resource island and delivers lo
   advance(b, 30);
   assert(!truck.aboard && b.assign(truck, mine));
   let station = null;
-  for (let x = 13; x <= 25 && !station; x++)
-    for (let y = -16; y <= -8 && !station; y++)
+  for (let x = 25; x <= 40 && !station; x++)
+    for (let y = -25; y <= -15 && !station; y++)
       station = b.build({ x, y }, "refinery");
   assert(station);
   b.updateBuildings(10);
@@ -3090,7 +3090,7 @@ test("both starting economies deliver over 1300 metal in two minutes at the new 
 test("fresh operations add four dry metal and oil pairs while saved layouts keep their sites", () => {
   for (const id of ["foothold", "tidewater", "switchback", "longreach", "narrows", "saltmarsh", "brokenIsles"]) {
     const b = game(id), old = new Battle(id, "standard", 2);
-    const additions = b.sites.slice(old.sites.length);
+    const additions = b.sites.slice(-8);
     assert.equal(additions.length, 8);
     for (const type of ["metal", "oil"])
       assert.equal(additions.filter(s => s.contested && s.type === type).length, 4);
@@ -3128,8 +3128,8 @@ test("the bay, strait and tidal sound have distinct navigable shapes and saved c
   const battleship = {type: "battleship", x: 30, y: -55}, dest = {x: 30, y: 1};
   const route = strait.nav.route(battleship, dest);
   assert(route.length && Math.hypot(route.at(-1).x - dest.x, route.at(-1).y - dest.y) < 1);
-  for (const x of [24, 47]) assert(inWater(x, -52, marsh.operation, 3.2));
-  assert(!inWater(36, -52, marsh.operation));
+  for (const x of [34, 65]) assert(inWater(x, -52, marsh.operation, 3.2));
+  assert(!inWater(49, -52, marsh.operation));
   for (const id of ["switchback", "tidewater", "narrows", "saltmarsh"]) {
     const old = new Battle(id, "standard", 3);
     const saved = unpackCheckpoint(packCheckpoint(old, {camera:{x:0, y:0, zoom:1}, selection:[]})).battle;
@@ -3166,7 +3166,7 @@ test("both fleets can reach the opposing coast and armor can land near the easte
 });
 
 test("the northern economy staffs every working home extractor and replaces a lost hauler only once", () => {
-  let b = game("brokenIsles");
+  let b = game("brokenIsles", 6);
   // Isolate the home fleet before adding a disconnected mine below.
   b.enemy.nextIslandIncome = 1e8;
   const deliveredBy = new Set(),
@@ -3357,7 +3357,7 @@ test("new starts offer more factory placements and keep both relocated deposits 
       return count;
     };
     assert(placements(fresh) > placements(old), id);
-    assert.equal(fresh.sites.length, old.sites.length);
+    assert.equal(fresh.sites.length, old.sites.length + 4);
     for (const site of fresh.sites.slice(2,4)) {
       assert(Math.hypot(site.x - fresh.hq.x, site.y - fresh.hq.y) > 15, id);
       const bay = {x:site.x+1.55, y:site.y+.55};
@@ -3552,4 +3552,73 @@ test("the enemy extends completed pylon chains to harvest neutral islands after 
     }
     assert(unloaded, operation + " delivers a load from the island");
   }
+});
+
+test("each enlarged island is separate buildable land and old 144-tile fog retains world coordinates", () => {
+  for (const id of ["brokenIsles", "saltmarsh"]) {
+    const b = game(id), old = game(id, 6);
+    const regions = b.operation.islands.map(([x,y]) => b.nav.groundRegion({x,y}));
+    assert(!regions.includes(null) && new Set(regions).size === regions.length, id);
+    for (const [i, [,,rx,ry]] of old.operation.islands.entries()) {
+      const [,,nx,ny] = b.operation.islands[i];
+      assert(nx*ny >= 1.5*rx*ry, id + " island " + i);
+    }
+    const raw = JSON.parse(packCheckpoint(old, {camera:{x:0,y:0,zoom:1},selection:[]}));
+    raw.mapSize = 144;
+    const fog = new Array(144*144).fill("0");
+    fog[5*144+3] = "1";
+    raw.explored = fog.join("");
+    const restored = unpackCheckpoint(JSON.stringify(raw)).battle;
+    assert(restored.inSight(-69,-83,restored.explored));
+    assert.deepEqual(restored.operation.islands, old.operation.islands);
+    assert.equal(restored.sites.length,old.sites.length);
+  }
+});
+
+test("super units require their domain research and deliver three distinct automatic abilities", () => {
+  const b = game("tidewater");
+  b.nextDecision = Infinity;
+  for (const [unit, factory, tech, lab, metal, oil, time] of [
+    ["colossus","factory","advancedChassis","armory",2400,850,80],
+    ["leviathan","shipyard","heavyHulls","navalBureau",3000,1200,95],
+    ["aegis","helipad","assaultAviation","avionicsLab",2200,1400,85],
+  ]) {
+    b.metal = b.oil = 10000;
+    const producer = b.build(plot(b,factory),factory);
+    b.updateBuildings(15);
+    assert(!b.train(producer,unit));
+    const facility = b.build(plot(b,lab),lab);
+    b.updateBuildings(15);
+    assert(b.startResearch(facility,tech));
+    b.updateBuildings(30);
+    b.metal = metal;
+    b.oil = oil;
+    assert(b.train(producer,unit));
+    assert.equal(b.metal+b.oil,0);
+    b.updateBuildings(time-1);
+    assert(!b.units.some(u=>u.type===unit));
+    b.updateBuildings(1);
+    assert(b.units.some(u=>u.type===unit));
+    // Open these plots again for the next independent production check.
+    producer.hp = facility.hp = 0;
+    b.removeDestroyedStructures();
+  }
+  const source = {x:-30,y:0};
+  b.units = [];
+  const titan = b.spawn("colossus",source);
+  const foes = [0,2,5].map(y=>b.spawn("heavyTank",{x:-22,y},"enemy"));
+  b.fireVolley(titan,foes[0],{enemy:foes});
+  assert.deepEqual(foes.map(u=>u.maxHp-u.hp),[180,90,0]);
+  const ship = b.spawn("leviathan",source);
+  const fleet = [1,2,3,4,5].map(x=>b.spawn("helicopter",{x:source.x+x,y:0},"enemy"));
+  b.fireVolley(ship,fleet[0],{enemy:fleet});
+  assert.deepEqual(fleet.map(u=>u.maxHp-u.hp),[120,120,120,120,0]);
+  b.units = [];
+  b.spawn("aegis",source);
+  const allies = [3,6,9].map(x=>b.spawn("heavyTank",{x:source.x+x,y:0}));
+  allies.forEach(u=>u.hp-=200);
+  b.tick(0.1);
+  assert.deepEqual(allies.map(u=>u.maxHp-u.hp),[50,50,200]);
+  b.tick(0.1);
+  assert.equal(allies[0].maxHp-allies[0].hp,50);
 });

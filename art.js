@@ -584,6 +584,16 @@ function boatModel(p, enemy, underway, type, aboard) {
     hull.map(([x, y]) => [x, y, 0.25]),
     col,
   );
+  if (type === "leviathan") {
+    p.box(-1.8,-0.39,0.25,3.8,0.78,0.22,col);
+    for (const x of [-1.8,-0.95,0.75,1.55]) {
+      p.cyl(x,0,0.44,0.34,0.28,"#566b70",8);
+      for (const y of [-0.12,0.12]) p.box(x,y-0.045,0.6,0.8,0.09,0.12,"#adb5a6");
+    }
+    p.box(-0.43,-0.34,0.47,0.94,0.68,0.5,col);
+    p.cyl(0,0,0.97,0.31,0.23,"#8bd0cf",8);
+    return;
+  }
   if (type === "carrier") {
     const deck = [
       [-2.8, -0.82],
@@ -1318,6 +1328,7 @@ function drawModel(p, type, opts) {
     case "patrolBoat":
     case "frigate":
     case "destroyer":
+    case "leviathan":
     case "battleship":
     case "cutter":
     case "rocketBarge":
@@ -1333,6 +1344,31 @@ function drawModel(p, type, opts) {
         opts.passengers?.length ?? (type === "carrier" ? 2 : 0),
       );
       break;
+    case "colossus": {
+      const plate = opts.team === "enemy" ? "#ad7964" : "#849787";
+      p.shadow(2,1.35);
+      for (const y of [-0.64,0.33]) p.box(-0.97,y,0.08,1.94,0.32,0.34,"#414b47");
+      p.box(-0.91,-0.49,0.39,1.82,0.98,0.29,plate);
+      const hull = p.rot;
+      p.rot = opts.aimAngle ?? hull;
+      p.cyl(0,0,0.68,0.43,0.25,plate,8);
+      p.box(0,-0.17,0.75,1.18,0.34,0.25,"#556360");
+      for (const x of [0.5,0.7,0.9]) p.box(x,-0.19,0.74,0.1,0.38,0.28,"#d7b06c");
+      p.rot = hull;
+      break;
+    }
+    case "aegis": {
+      const plate = opts.team === "enemy" ? "#aa7869" : "#788f98";
+      p.box(-0.85,-0.38,0.25,1.85,0.76,0.58,plate);
+      p.box(0.46,-0.31,0.75,0.46,0.62,0.14,"#8dc6d0");
+      for (const x of [-0.65,0.62]) for (const y of [-0.87,0.87]) {
+        p.line([x,0,0.53],[x,y,0.5],plate,0.15);
+        p.cyl(x,y,0.39,0.38,0.19,"#465861",12);
+        p.cyl(x,y,0.59,0.26,0.06,"#9eddd6",12);
+      }
+      p.cyl(-0.15,0,0.84,0.27,0.19,"#80c5b4",8);
+      break;
+    }
     case "transport":
       transportModel(p, opts.team === "enemy", opts.time || 0);
       break;

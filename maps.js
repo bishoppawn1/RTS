@@ -1,7 +1,8 @@
 "use strict";
 const ORIGINAL_MAP = { left: -40, right: 40, top: -56, bottom: 24, size: 80 };
 const PREVIOUS_MAP = { left: -56, right: 56, top: -72, bottom: 40, size: 112 };
-const MAP = { left: -72, right: 72, top: -88, bottom: 56, size: 144 };
+const CAMPAIGN_MAP = { left: -72, right: 72, top: -88, bottom: 56, size: 144 };
+const MAP = { left: -112, right: 112, top: -128, bottom: 96, size: 224 };
 const OUTER_DEPOSITS = [["metal", -49, -17], ["oil", -18, -63]];
 function mapPoint(x, y) {
   return {
@@ -181,12 +182,12 @@ for (const [id, op] of Object.entries(OPERATIONS)) {
 // Keep previous terrain available to matches saved before the new coastlines.
 const PREVIOUS_OPERATIONS = { ...OPERATIONS };
 const enemyCamps = {
-  foothold: [-25, MAP.top + 10],
-  tidewater: [-1.2, MAP.top + 18],
-  switchback: [-43, MAP.top + 11],
-  longreach: [37, MAP.top + 13],
-  narrows: [-2, MAP.top + 13],
-  saltmarsh: [-4, MAP.top + 11],
+  foothold: [-25, CAMPAIGN_MAP.top + 10],
+  tidewater: [-1.2, CAMPAIGN_MAP.top + 18],
+  switchback: [-43, CAMPAIGN_MAP.top + 11],
+  longreach: [37, CAMPAIGN_MAP.top + 13],
+  narrows: [-2, CAMPAIGN_MAP.top + 13],
+  saltmarsh: [-4, CAMPAIGN_MAP.top + 11],
 };
 for (const [id, [x, y]] of Object.entries(enemyCamps)) {
   const old = OPERATIONS[id];
@@ -246,7 +247,7 @@ Object.assign(OPERATIONS.saltmarsh, {
     ["oil", 16, 5],
   ],
 });
-const islandEnemy = { x: 32, y: MAP.top + 12 };
+const islandEnemy = { x: 32, y: CAMPAIGN_MAP.top + 12 };
 OPERATIONS.brokenIsles = {
   name: "Broken Isles",
   number: "07",
@@ -527,3 +528,45 @@ const expansionFields = {
   longreach: [[-18, 7], [-20, -6]],
   brokenIsles: [[-25, 19], [5, -34]],
 };
+
+// Earlier matches retain their island shapes and resource sites on the expanded grid.
+const COMPACT_FRONTS = { ...OPERATIONS };
+for (const [id, old] of Object.entries(COMPACT_FRONTS)) {
+  const op = {...old};
+  if (id === "brokenIsles") {
+    op.islands = [
+      [-16,1,25,23], [34,-19,17,13], [-12,-44,18,15], [-57,37,22,17],
+      [-66,-57,24,20], [17,-86,21,23], [80,48,21,17], [84,-100,19,16],
+    ];
+    // Move neutral deposits and their roads together with their home islands.
+    const relocate = ([x,y]) => {
+      const i = old.islands.findIndex(shape => insideOval(x,y,shape));
+      if (i <= 0 || i === 5) return [x,y];
+      return [x + op.islands[i][0] - old.islands[i][0], y + op.islands[i][1] - old.islands[i][1]];
+    };
+    op.deposits = old.deposits.map(([type,x,y]) => [type,...relocate([x,y])]);
+    op.nearbyFields = nearbyFields[id].map(relocate);
+    op.nearbyFields[2] = [11,-86];
+    op.spareFields = expansionFields[id].map(relocate);
+    op.roads = old.roads.map(road => road.map(relocate));
+    op.frontier = [["metal",76,48],["oil",85,50],["metal",81,-103],["oil",89,-97]];
+  } else {
+    if (id === "saltmarsh") {
+      op.islands = [[18,-25,12,13],[24,7,9,14],[22,-51,7,11],[49,-36,9,24],
+        [72,-7,13,20],[47,28,10,24],[17,65,11,16],[18,-96,9,13]];
+      op.coastline = old.coastline.map(([y,west,east]) => [y,west,y >= -53 ? east + 30 : east]);
+      op.deposits = old.deposits.map(([type,x,y]) =>
+        x === 13 && y === -24 ? [type,18,-25] : x === 16 && y === 5 ? [type,24,7] : [type,x,y]);
+      op.nearbyFields = old.nearbyFields.map(([x,y], i) => [i === 4 || i === 5 ? x + 30 : x,y]);
+    }
+    const roads = [
+      [old.frontierRoads[0].at(-1), [-80,-38], [-97,-55]],
+      [old.frontierRoads[2].at(-1), [-38,61], [-45,79]],
+    ];
+    op.frontier = [...old.frontier, ["metal",-100,-53],["oil",-94,-59],["metal",-49,81],["oil",-42,75]];
+    const extensions = trimTerrainRoads({...op, roads});
+    op.frontierRoads = [...old.frontierRoads, ...extensions];
+    op.roads = [...old.roads, ...extensions];
+  }
+  OPERATIONS[id] = op;
+}

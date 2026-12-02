@@ -4,9 +4,9 @@ Iron Basin is a single-player, modern-setting real-time strategy game played on 
 
 ## Operations
 
-All seven operations cover 144 × 144 tiles. In fresh matches, the starting mine and first oil field stay near HQ. The spare metal and oil deposits sit farther out, leaving room for production buildings west of HQ. New matches put headquarters roughly 71–89 tiles apart. Each fresh operation includes four additional metal deposits and four additional oil fields near the camps and along expansion routes. The six mainland operations also include outer resource districts. Either side can claim a deposit by building its extractor. Older checkpoints retain their original terrain and base positions.
+All seven operations cover 224 × 224 tiles. In fresh matches, the starting mine and first oil field stay near HQ. The spare metal and oil deposits sit farther out, leaving room for production buildings west of HQ. New matches put headquarters roughly 71–89 tiles apart. Each fresh operation includes four additional metal deposits and four additional oil fields near the camps and along expansion routes. The six mainland operations also include outer resource districts. Either side can claim a deposit by building its extractor. Older checkpoints retain their original terrain and base positions.
 
-**Broken Isles** has two home islands and four neutral resource islands separated by open sea. Scout by air or sea. Place a refinery on the same island as the extractor so its free truck can collect there. Landing ships can ferry infantry, armor and supply trucks between beaches. [Play Broken Isles](https://bishoppawn1.github.io/RTS/?operation=brokenIsles)
+**Broken Isles** has two home islands and six neutral resource islands separated by open sea. Scout by air or sea. Place a refinery on the same island as the extractor so its free truck can collect there. Landing ships can ferry infantry, armor and supply trucks between beaches. [Play Broken Isles](https://bishoppawn1.github.io/RTS/?operation=brokenIsles)
 
 **Foothold** is the inland opening map with a winding river and a road bridge. **Tidewater** opens onto the eastern sea. An eastern cape creates a sheltered crossing opposite the western beach, with the enemy camp on the far shore. Each operation uses the same starting economy and HQ victory condition. Open the operation selector at the top left or from the pause menu. Deploying starts a fresh match. The Tidewater map can also be opened directly through [its Pages link](https://bishoppawn1.github.io/RTS/?operation=tidewater).
 
@@ -194,3 +194,13 @@ The pause menu saves one manual checkpoint per operation in the browser on the c
 GitHub Pages serves the static game from the root of the repository’s main branch. The game uses HTML, CSS, JavaScript, and the Canvas API. It runs locally by serving the same files over HTTP.
 
 [Play Iron Basin](https://bishoppawn1.github.io/RTS/)
+
+## Super units
+
+The Colossus siege crawler fires seismic shells for 180 damage (360 against structures), with half damage to other surface enemies within 4.5 tiles of impact. The Leviathan dreadnought fires a broadside at up to four targets within 14 tiles, including aircraft. The Aegis sky fortress fires at air and surface targets and restores up to 150 HP to each other friendly unit within seven tiles every ten seconds. All three abilities operate automatically.
+
+| Unit | Producer and research | Metal | Oil | Build time |
+| --- | --- | ---: | ---: | ---: |
+| Colossus siege crawler | Vehicle factory, Advanced chassis | 2,400 | 850 | 80 s |
+| Leviathan dreadnought | Shipyard, Heavy hulls | 3,000 | 1,200 | 95 s |
+| Aegis sky fortress | Helipad, Assault aviation | 2,200 | 1,400 | 85 s |

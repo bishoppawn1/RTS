@@ -248,7 +248,7 @@ function unpackCheckpoint(text) {
     }
     if (restored.path?.length) restored.pathEnd = restored.path.at(-1);
   }
-  if (raw.layout !== undefined && ![1, 2, 3, 4, 5, 6].includes(raw.layout)) invalid();
+  if (raw.layout !== undefined && ![1, 2, 3, 4, 5, 6, 7].includes(raw.layout)) invalid();
   const b = new Battle(raw.operation, raw.pressure, raw.layout ?? 1);
   if (b.operation.coastal && !raw.eastShore)
     b.operation = { ...b.operation, eastShore: false };
@@ -369,9 +369,9 @@ function unpackCheckpoint(text) {
     !b.sites.every((o) => o.type === "metal" || o.type === "oil")
   )
     invalid();
-  const bounds = [ORIGINAL_MAP, PREVIOUS_MAP, MAP].find(map => map.size === (raw.mapSize ?? 80));
+  const bounds = [ORIGINAL_MAP, PREVIOUS_MAP, CAMPAIGN_MAP, MAP].find(map => map.size === (raw.mapSize ?? 80));
   if (!bounds) invalid();
-  if (bounds !== MAP) {
+  if (bounds.size < CAMPAIGN_MAP.size) {
     for (const [type, x, y] of [...OUTER_DEPOSITS, ...b.operation.frontier])
       if (!b.sites.some(site => site.x === x && site.y === y)) b.addDeposit(type, x, y);
   }

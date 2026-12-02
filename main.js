@@ -283,6 +283,7 @@ function thumbnail(cv, type, opts = {}) {
     p.scale *= 0.78;
   if (type === "monitor") p.scale *= 0.78;
   if (TYPES[type].hullLength) p.scale *= 2.4 / TYPES[type].hullLength;
+  if (type === "aegis" || type === "colossus") p.scale *= 0.7;
   model(p, type, opts);
 }
 const cardKeys = "1234567890-=[]";

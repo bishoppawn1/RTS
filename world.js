@@ -19,7 +19,7 @@ function clearLand(x, y, b, clearings) {
 }
 function generateTerrain(b) {
   const additions = b.layout >= 3 ? [...(b.operation.nearbyFields || nearbyFields[b.operationId])] : [];
-  if (b.layout >= 6) additions.push(...expansionFields[b.operationId]);
+  if (b.layout >= 6) additions.push(...(b.operation.spareFields || expansionFields[b.operationId]));
   // Carve new loading bays after generating the established seeded terrain.
   const original = b.structures.filter(o => !additions.some(([x, y]) => o.x === x && o.y === y));
   const clearings = [...original, { x: 2, y: 2 }];
@@ -30,7 +30,8 @@ function generateTerrain(b) {
 
   // Give the expansion its own random stream to preserve the original obstacle layout.
   const outerRandom = random(b.operation.seed + PREVIOUS_MAP.size);
-  const frontierRandom = random(b.operation.seed + MAP.size);
+  const frontierRandom = random(b.operation.seed + CAMPAIGN_MAP.size);
+  const distantRandom = random(b.operation.seed + MAP.size);
   const r = random(b.operation.seed),
     things = [],
     tufts = [],
@@ -51,7 +52,8 @@ function generateTerrain(b) {
         j >= ORIGINAL_MAP.top - 6 && j <= ORIGINAL_MAP.bottom + 6;
       tiles.push([i, j, ...base.map(Math.round), original ? r() :
         i >= PREVIOUS_MAP.left - 6 && i <= PREVIOUS_MAP.right + 6 &&
-        j >= PREVIOUS_MAP.top - 6 && j <= PREVIOUS_MAP.bottom + 6 ? outerRandom() : frontierRandom()]);
+        j >= PREVIOUS_MAP.top - 6 && j <= PREVIOUS_MAP.bottom + 6 ? outerRandom() : i >= CAMPAIGN_MAP.left - 6 && i <= CAMPAIGN_MAP.right + 6 &&
+        j >= CAMPAIGN_MAP.top - 6 && j <= CAMPAIGN_MAP.bottom + 6 ? frontierRandom() : distantRandom()]);
     }
   for (let i = 0; i < 31000; i++) {
     let x = r() * (MAP.size + 10) + MAP.left - 5,
@@ -255,6 +257,8 @@ const gunMuzzles = {
   frigate: [1.45, 0.49],
   destroyer: [1.78, 0.49],
   battleship: [2.42, 0.49],
+  leviathan: [2.3, 0.71],
+  colossus: [1.18, 0.88],
 };
 function paintShot(p, shot) {
   if (shot.heal || !shot.source) {
@@ -999,6 +1003,16 @@ class Field {
           sel ? "rgba(64,113,88,.15)" : "rgba(228,178,98,.23)",
         );
       p.rot = o.angle || 0;
+      const pulseAge = this.sim.time - (o.nextPulse - 10);
+      if (TYPES[o.type].pulseHeal && pulseAge >= 0 && pulseAge < 0.8) {
+        const [cx,cy] = p.screen(o.x,o.y);
+        const radius = (0.2 + pulseAge / 0.8 * 6.8) * p.scale;
+        c.strokeStyle = "rgba(93,231,197," + (1 - pulseAge / 0.8) + ")";
+        c.lineWidth = 2;
+        c.beginPath();
+        c.ellipse(cx,cy,radius * 1.225,radius * 0.636,0,0,Math.PI * 2);
+        c.stroke();
+      }
       const altitude = unitAltitude(o);
       if (altitude) p.shadow(1.55, 0.65);
       p.elevation = altitude;

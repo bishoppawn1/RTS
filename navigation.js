@@ -220,6 +220,8 @@ class Navigation {
       raw = this.cell(goal),
       to = this.nearest(raw, cost);
     if (from === null || to === null) return [];
+    // A labeled landmass is fully explored, so a cross-island order can fail immediately.
+    if (cost === this.cost && this.groundRegions && this.groundRegions[from] !== this.groundRegions[to]) return [];
     const prior = new Int32Array(cost.length).fill(-1),
       g = new Float32Array(cost.length).fill(Infinity),
       closed = new Uint8Array(cost.length);

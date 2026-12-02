@@ -49,6 +49,7 @@ const TYPES = {
       "tankDestroyer",
       "recoveryCrawler",
       "guardTank",
+      "colossus",
     ],
   },
   shipyard: {
@@ -74,6 +75,7 @@ const TYPES = {
       "missileCruiser",
       "carrier",
       "landingShip",
+      "leviathan",
     ],
   },
   pylon: {
@@ -156,6 +158,7 @@ const TYPES = {
       "medevac",
       "maritimePlane",
       "twinTail",
+      "aegis",
     ],
   },
   surgeon: {
@@ -486,6 +489,21 @@ const TYPES = {
     versusStructure: 98,
     reload: 3.85,
     requires: "heavyHulls",
+  },
+  colossus: {
+    name: "Colossus siege crawler", role: "Seismic shell hits surface enemies within 4.5 tiles of impact",
+    cost: [2400, 850], trainTime: 80, hp: 3200, armor: true, requires: "advancedChassis",
+    speed: 0.62, range: 12, damage: 180, versusStructure: 360, reload: 5, splash: 4.5,
+  },
+  leviathan: {
+    name: "Leviathan dreadnought", role: "Broadside strikes up to four distinct surface or air targets",
+    cost: [3000, 1200], trainTime: 95, hp: 3900, naval: true, hullLength: 6.2, requires: "heavyHulls",
+    speed: 0.68, range: 14, damage: 120, versusStructure: 210, reload: 4.5, antiAir: true, salvoTargets: 4,
+  },
+  aegis: {
+    name: "Aegis sky fortress", role: "Restoration pulse heals nearby friendly units for 150 HP every 10 seconds",
+    cost: [2200, 1400], trainTime: 85, hp: 1900, altitude: 2.1, requires: "assaultAviation",
+    speed: 1.45, range: 9.5, damage: 62, reload: 1.7, antiAir: true, pulseHeal: 150,
   },
   scoutCar: {
     name: "Scout car",
@@ -1153,7 +1171,7 @@ function bound(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 class Battle {
-  constructor(operationId = "foothold", pressure = "standard", layout = 6) {
+  constructor(operationId = "foothold", pressure = "standard", layout = 7) {
     this.operationId = Object.hasOwn(OPERATIONS, operationId)
       ? operationId
       : "foothold";
@@ -1162,6 +1180,7 @@ class Battle {
       (layout === 1 && PREVIOUS_OPERATIONS[this.operationId]) ||
       (layout < 4 && EARLIER_FRONTS[this.operationId]) ||
       (layout === 4 && WESTERN_CAMPS[this.operationId]) ||
+      (layout < 7 && COMPACT_FRONTS[this.operationId]) ||
       OPERATIONS[this.operationId];
     const shift = this.operation.shift || { x: 0, y: 0 };
     this.id = 0;
@@ -1190,7 +1209,7 @@ class Battle {
     this.oilDelivered = false;
     this.hq = this.make("hq", BASE);
     this.enemy = this.make("enemyHQ", this.operation.enemy, "enemy");
-    const spareFields = layout >= 6 ? expansionFields[this.operationId] : [[-9, 3.4], [-10, -9]];
+    const spareFields = layout >= 6 ? (this.operation.spareFields || expansionFields[this.operationId]) : [[-9, 3.4], [-10, -9]];
     this.sites = [
       ["metal", 0, -5.5, true],
       ["oil", this.operation.oil.x, this.operation.oil.y, false],
@@ -4100,6 +4119,12 @@ class Battle {
     if (u.cool) return;
     u.cool = stats.reload;
     this.hit(u, t);
+    if (stats.salvoTargets) {
+      const nearby = targets[u.team === "ally" ? "enemy" : "ally"].filter(foe =>
+        foe !== t && foe.hp > 0 && canEngage(u, foe) && distance(u, foe) <= range);
+      nearby.sort((a,b) => distance(u,a) - distance(u,b));
+      for (const foe of nearby.slice(0, stats.salvoTargets - 1)) this.hit(u, foe);
+    }
     if (stats.dualTarget || stats.splash) {
       let second = null,
         nearest = Infinity;
@@ -4335,6 +4360,14 @@ class Battle {
       }
       const stats = TYPES[u.type],
         range = stats.range;
+      if (stats.pulseHeal && this.time >= (u.nextPulse || 0)) {
+        const wounded = this.units.filter(v => v !== u && v.team === u.team &&
+          v.hp > 0 && v.hp < v.maxHp && distance(u,v) <= 7);
+        if (wounded.length) {
+          for (const v of wounded) v.hp = Math.min(v.maxHp, v.hp + stats.pulseHeal);
+          u.nextPulse = this.time + 10;
+        }
+      }
       if (stats.seats) {
         if (u.waitForEscort) continue;
         if (u.goal && this.move(u, u.goal, dt, stats.speed)) u.goal = null;
