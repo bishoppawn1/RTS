@@ -3622,3 +3622,46 @@ test("super units require their domain research and deliver three distinct autom
   b.tick(0.1);
   assert.equal(allies[0].maxHp-allies[0].hp,50);
 });
+
+test("every ship has a separately reloading surface barrage that preserves orders and cargo", () => {
+  const b = game("tidewater");
+  b.nextDecision = Infinity;
+  b.units = [];
+  const at = {x:17,y:-20}, aim = {x:20,y:-20};
+  const types = vm.runInContext("TYPES", runtime);
+  for (const type of types.shipyard.produces) {
+    const u = b.spawn(type, at), stats = types[type].barrage;
+    const target = b.spawn("heavyTank", aim, "enemy");
+    target.hp = target.maxHp = 5000;
+    const splash = b.spawn("patrolBoat", {x:aim.x+stats.radius-0.1,y:aim.y}, "enemy");
+    const friend = b.spawn("infantry", aim);
+    const plane = b.spawn("helicopter", aim, "enemy");
+    b.command([u], {x:16,y:-22}, null, "move");
+    const goal = u.goal;
+    assert.equal(b.navalBarrage([u],{x:at.x+stats.range+1,y:at.y}),0);
+    assert.equal(b.navalBarrage([u,u],aim),1,type);
+    assert.equal(target.maxHp-target.hp,stats.damage,type);
+    assert.equal(splash.maxHp-splash.hp,stats.damage,type);
+    assert.equal(plane.hp,plane.maxHp);
+    assert.equal(friend.hp,friend.maxHp);
+    assert.equal(u.goal,goal);
+    assert.equal(b.navalBarrage([u],aim),0);
+    b.time+=20;
+    assert.equal(b.navalBarrage([u],aim),1);
+    b.units = [];
+  }
+});
+
+test("mixed fleets fire only ready in-range ships and retain individual reloads after a checkpoint", () => {
+  const b = game("tidewater"), aim={x:22,y:-8};
+  const light=b.spawn("cutter",{x:10,y:-8}), heavy=b.spawn("monitor",{x:10,y:-8});
+  const ferry=b.spawn("landingShip",{x:18,y:-8});
+  const tank=b.makeUnit("tank",ferry,"ally");
+  tank.aboard=true;
+  ferry.passengers.push(tank);
+  assert.equal(b.navalBarrage([light,heavy,ferry],aim),2);
+  assert.equal(ferry.passengers[0],tank);
+  const loaded=unpackCheckpoint(packCheckpoint(b,{camera:{x:15,y:-8,zoom:1},selection:[heavy,light]}));
+  assert(!loaded.battle.navalBarrage(loaded.selection,aim));
+  assert.equal(loaded.battle.navalBarrage(loaded.selection,{x:13,y:-8}),1);
+});

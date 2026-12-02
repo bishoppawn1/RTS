@@ -73,6 +73,10 @@ function buildTypes() {
   return types;
 }
 const orders = {
+  barrage: {
+    name: "Naval barrage", key: "N", icon: "focus", hint: "Area attack",
+    prompt: "Choose a sea or shore target inside a firing ring",
+  },
   strafe: {
     name: "Strafe run",
     key: "S",
@@ -181,6 +185,7 @@ function contextTypes() {
   if (!units.length) return [];
   return [
     "move",
+    ...(units.some(u => TYPES[u.type].barrage) ? ["barrage"] : []),
     ...(units.some((u) => TYPES[u.type].fixedWing) ? ["refuel"] : []),
     ...(units.some((u) => TYPES[u.type].strafeDamage) ? ["strafe"] : []),
     ...(units.some((u) => u.type === "transport") ? ["pickup", "unload"] : []),
@@ -200,6 +205,12 @@ function contextTypes() {
   ];
 }
 function locked(type) {
+  if (type === "barrage") {
+    const ships = selected.filter(u => u.team === "ally" && TYPES[u.type].barrage && !u.service);
+    if (!ships.length) return "No available ship";
+    const wait = Math.ceil(Math.min(...ships.map(u => u.barrageReadyAt || 0)) - sim.time);
+    return wait > 0 ? "Reloading · " + wait + "s" : "";
+  }
   if (PROJECTS[type]) return sim.researchBlock(selected[0], type);
   if (
     type === "launchWing" &&
@@ -1095,6 +1106,7 @@ function ui() {
     b.classList.toggle("disabled", Boolean(reason));
     b.setAttribute("aria-disabled", String(Boolean(reason)));
     b.title = b.dataset.hint + (reason ? " · " + reason : "");
+    if (b.dataset.type === "barrage") b.querySelector(".cardcost").textContent = reason || "Ready · area attack";
     if (b.dataset.type === "autoLaunch") {
       const decks = selected.filter((u) => TYPES[u.type].flightDeck);
       const armed = decks.filter((u) => u.autoLaunch !== false).length;
@@ -1264,6 +1276,7 @@ mini.onpointerdown = (e) => {
     "embark",
     "disembark",
     "launchWing",
+    "barrage",
     "strafe",
   ].includes(mode);
   if (e.button === 2 || (e.button === 0 && hasMapOrder)) {
@@ -1376,6 +1389,18 @@ function order(ground, obj, kind = "context", append = false) {
   if (!units.length) {
     notify("Select a hauler or combat unit first");
     return;
+  }
+  if (kind === "barrage") {
+    const aim = obj?.team === "enemy" && !TYPES[obj.type].altitude ? obj : ground;
+    const fired = sim.navalBarrage(units, aim);
+    if (!fired) {
+      notify(locked("barrage") || "Target outside barrage range");
+      return false;
+    }
+    point = {x:aim.x, y:aim.y, until:performance.now() + 700};
+    notify("Barrage fired · " + fired + (fired === 1 ? " ship" : " ships"));
+    ui();
+    return true;
   }
   const groundTarget =
     obj?.team === "enemy" &&
@@ -1997,6 +2022,9 @@ function manual() {
         description += " Requires " + requiredResearch(u.requires) + ".";
       if (u.damage)
         description += " " + u.damage + " damage every " + u.reload + "s.";
+      if (u.barrage)
+        description += " Naval barrage (N) deals " + u.barrage.damage + " area damage within " +
+          u.barrage.radius + " tiles of impact, at up to " + u.barrage.range + " tiles. Reloads in " + BARRAGE_RELOAD + "s.";
       if (u.baseProtection)
         description +=
           " Absorbs " + u.baseProtection + " damage per hit before research.";

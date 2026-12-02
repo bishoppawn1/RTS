@@ -90,6 +90,7 @@ const TYPES = {
     amphibious: true,
   },
   carrier: {
+    barrage: { range: 12, damage: 130, radius: 2.5 },
     name: "Aircraft carrier",
     role: "Mobile flight deck with an interceptor and a strike aircraft",
     cost: [640, 225],
@@ -103,6 +104,7 @@ const TYPES = {
     requires: "carrierAviation",
   },
   landingShip: {
+    barrage: { range: 9, damage: 65, radius: 1.8 },
     name: "Landing ship",
     role: "Ferries infantry and armored vehicles between beaches",
     cost: [200, 55],
@@ -116,6 +118,7 @@ const TYPES = {
     requires: "amphibiousLift",
   },
   patrolBoat: {
+    barrage: { range: 11, damage: 110, radius: 2.2 },
     name: "Patrol boat",
     cost: [130, 45],
     hp: 210,
@@ -129,6 +132,7 @@ const TYPES = {
     role: "Coastal fire support",
   },
   monitor: {
+    barrage: { range: 15, damage: 240, radius: 3.2 },
     name: "Coastal monitor",
     cost: [230, 85],
     hp: 325,
@@ -286,6 +290,7 @@ const TYPES = {
     reload: 2.1,
   },
   cutter: {
+    barrage: { range: 9, damage: 70, radius: 1.8 },
     name: "Harbor cutter",
     role: "Cheap, quick coastal patrol",
     cost: [80, 0],
@@ -299,6 +304,7 @@ const TYPES = {
     reload: 1,
   },
   rocketBarge: {
+    barrage: { range: 14, damage: 190, radius: 3.8 },
     name: "Rocket barge",
     role: "Bombards clusters of surface enemies",
     cost: [195, 55],
@@ -312,6 +318,7 @@ const TYPES = {
     reload: 3.3,
   },
   missileCruiser: {
+    barrage: { range: 15, damage: 235, radius: 3.0 },
     name: "Missile cruiser",
     role: "Engages two targets per volley",
     cost: [395, 135],
@@ -445,6 +452,7 @@ const TYPES = {
     requires: "assaultAviation",
   },
   frigate: {
+    barrage: { range: 12, damage: 140, radius: 2.6 },
     name: "Escort frigate",
     role: "Fleet air defense",
     cost: [255, 75],
@@ -460,6 +468,7 @@ const TYPES = {
     reload: 1.65,
   },
   destroyer: {
+    barrage: { range: 14, damage: 210, radius: 2.8 },
     name: "Destroyer",
     role: "Hunts ships and escorts the battle line",
     cost: [345, 105],
@@ -476,6 +485,7 @@ const TYPES = {
     requires: "heavyHulls",
   },
   battleship: {
+    barrage: { range: 16, damage: 360, radius: 3.8 },
     name: "Battleship",
     role: "Heavy shore bombardment",
     cost: [490, 165],
@@ -496,6 +506,7 @@ const TYPES = {
     speed: 0.62, range: 12, damage: 180, versusStructure: 360, reload: 5, splash: 4.5,
   },
   leviathan: {
+    barrage: { range: 18, damage: 520, radius: 4.5 },
     name: "Leviathan dreadnought", role: "Broadside strikes up to four distinct surface or air targets",
     cost: [3000, 1200], trainTime: 95, hp: 3900, naval: true, hullLength: 6.2, requires: "heavyHulls",
     speed: 0.68, range: 14, damage: 120, versusStructure: 210, reload: 4.5, antiAir: true, salvoTargets: 4,
@@ -577,6 +588,7 @@ const TYPES = {
     reload: 1.35,
   },
   torpedoBoat: {
+    barrage: { range: 10, damage: 125, radius: 2 },
     name: "Torpedo boat",
     role: "Fast anti-ship attacker",
     cost: [140, 40],
@@ -590,6 +602,7 @@ const TYPES = {
     reload: 2.05,
   },
   tender: {
+    barrage: { range: 9, damage: 65, radius: 1.8 },
     name: "Fleet tender",
     role: "Repairs nearby friendly vessels",
     cost: [135, 25],
@@ -756,6 +769,7 @@ const FORWARD_ZONES = [
 ];
 const ENEMY_ZONES = [[-17, -49, 1, -39]];
 const BUILD_RADIUS = 10;
+const BARRAGE_RELOAD = 20;
 const PROJECTS = {
   vehicleWeapons: {
     facility: "armory",
@@ -4112,6 +4126,27 @@ class Battle {
       life: duration,
       duration,
     });
+  }
+  navalBarrage(selected, point) {
+    if (this.end || !Number.isFinite(point?.x) || !Number.isFinite(point?.y) ||
+        point.x < MAP.left || point.x >= MAP.right || point.y < MAP.top || point.y >= MAP.bottom) return 0;
+    const ships = this.units.filter(u => selected.includes(u) && u.team === "ally" &&
+      u.hp > 0 && !u.aboard && !u.service && TYPES[u.type].barrage &&
+      (u.barrageReadyAt || 0) <= this.time && distance(u, point) <= TYPES[u.type].barrage.range);
+    if (!ships.length) return 0;
+    const targets = [...this.units, ...this.structures].filter(t => t.team === "enemy" &&
+      !t.aboard && !TYPES[t.type].altitude && (t.built !== false || t.remaining > 0));
+    for (const ship of ships) {
+      const {damage, radius} = TYPES[ship.type].barrage;
+      ship.barrageReadyAt = this.time + BARRAGE_RELOAD;
+      for (const target of targets) {
+        if (target.hp > 0 && distance(target, point) <= radius)
+          this.hit(ship, target, 1, ship, damage);
+      }
+      this.shots.push({source:ship.type, x:ship.x, y:ship.y, z:0.55,
+        tx:point.x, ty:point.y, tz:0.1, blastRadius:radius, life:0.55, duration:0.55});
+    }
+    return ships.length;
   }
   fireVolley(u, t, targets) {
     const stats = TYPES[u.type],

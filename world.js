@@ -279,7 +279,7 @@ function paintShot(p, shot) {
       "missileCruiser",
       "rocketBarge",
     ].includes(shot.source),
-    cannon = !!muzzle || shot.source === "patrolBoat";
+    cannon = !!shot.blastRadius || !!muzzle || shot.source === "patrolBoat";
   const dx = shot.tx - shot.x,
     dy = shot.ty - shot.y,
     distance = Math.hypot(dx, dy);
@@ -292,6 +292,16 @@ function paintShot(p, shot) {
   );
   const [tx, ty] = p.screen(shot.tx, shot.ty, shot.tz);
   const elapsed = 1 - shot.life / shot.duration;
+  if (shot.blastRadius && elapsed > 0.45) {
+    const wave = (elapsed - 0.45) / 0.55, size = p.scale * shot.blastRadius * wave;
+    c.save();
+    c.beginPath();
+    c.ellipse(tx, ty, size * 1.225, size * 0.636, 0, 0, Math.PI * 2);
+    c.strokeStyle = "rgba(255,205,130," + (1 - wave) + ")";
+    c.lineWidth = 2;
+    c.stroke();
+    c.restore();
+  }
   const head = Math.min(1, elapsed / 0.72),
     tail = Math.max(0, head - (rocket ? 0.25 : cannon ? 0.12 : 0.27));
   const line = (from, to, color, width) => {
@@ -780,10 +790,10 @@ class Field {
     }
     c.restore();
   }
-  rangeRing(p, unit) {
+  rangeRing(p, unit, override) {
     const stats = TYPES[unit.type];
     const range =
-      stats.buildRadius || stats.range ||
+      override || stats.buildRadius || stats.range ||
       stats.pickupRange ||
       (stats.flightDeck && unit.autoLaunch !== false && CARRIER_ALERT_RANGE);
     if (!range) return;
@@ -967,7 +977,23 @@ class Field {
     const footprint = TYPES[mode]?.buildTime
       ? this.buildGrid(p, mode, cursor)
       : null;
-    if (selected.length === 1 && !TYPES[mode]?.buildTime) {
+    if (mode === "barrage") {
+      const aim = cursor && this.inverse(cursor.x, cursor.y);
+      let radius = 0;
+      for (const ship of selected) {
+        const salvo = TYPES[ship.type].barrage;
+        if (!salvo || ship.service || (ship.barrageReadyAt || 0) > this.sim.time) continue;
+        this.rangeRing(p, ship, salvo.range);
+        if (aim && distance(ship, aim) <= salvo.range) radius = Math.max(radius, salvo.radius);
+      }
+      if (radius) {
+        c.beginPath();
+        c.ellipse(cursor.x, cursor.y, radius * p.scale * 1.225, radius * p.scale * 0.636, 0, 0, Math.PI * 2);
+        c.strokeStyle = "#ffd58d";
+        c.lineWidth = 2;
+        c.stroke();
+      }
+    } else if (selected.length === 1 && !TYPES[mode]?.buildTime) {
       this.rangeRing(p, selected[0]);
       this.drawRoute(p, selected[0]);
     }
