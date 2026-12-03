@@ -1342,7 +1342,10 @@ class Battle {
       if (this.fixedForces) {
         const factory = this.make("factory", {x:-9,y:3});
         this.facilities.push({...factory, built:true, remaining:0, queue:[]});
-        this.spawn("tank", {x:this.enemy.x-3,y:this.enemy.y+3}, "enemy");
+        for (const [type, dx, dy] of [["tankDestroyer", -3, 3], ["rocketeer", -2, 4]]) {
+          const guard = unit(type, {x: this.enemy.x + dx, y: this.enemy.y + dy}, "outpostGuard", "enemy");
+          this.holdPosition([guard]);
+        }
       }
       for (const [i, p] of points.entries()) {
         const u = unit(["lightTank", "tank", "heavyTank"][i], p, "salvage");
@@ -1522,7 +1525,7 @@ class Battle {
             .flatMap((u) => mark(u, "Convoy", 1)),
         ];
       case "coldStart":
-        if (state.step === 3) return mark(this.enemy, this.enemy.hp > 0 ? "Enemy outpost" : "Secure the outpost", 8);
+        if (state.step === 3 || state.assault) return mark(this.enemy, this.enemy.hp > 0 ? "Enemy outpost" : "Secure the outpost", 8);
         return this.missionUnits("salvage")
           .filter((u) => !u.restored)
           .flatMap((u) => mark(u, "Damaged tank", 1));
@@ -1621,18 +1624,16 @@ class Battle {
             state.step++;
           }
         if (state.step === 3) this.notice("Column restored · take your tanks to the marked enemy outpost");
-        else if (state.step + [...tanks, ...embarked].filter(u => !u.restored).length < 3)
+        else if (!this.fixedForces && state.step + [...tanks, ...embarked].filter(u => !u.restored).length < 3)
           this.end = "Recovery tank lost";
         else if (this.fixedForces && !this.facilities.some(b => b.team === "ally" && b.type === "factory"))
           this.end = "Repair outpost lost";
-        else if (this.fixedForces && this.metal < tanks.reduce((sum,u) =>
-          sum + (u.restored ? 0 : Math.ceil((u.maxHp-u.hp) / REPAIR_HP_PER_METAL)), 0))
-          this.end = "Insufficient metal to restore the column";
       }
-      if (state.step === 3) {
-        if (!tanks.length && !embarked.length) this.end = "Recovery column lost";
-        else if (this.enemy.hp <= 0 && tanks.some(u => distance(u,this.enemy) <= 8)) this.end = "Outpost secured";
-      }
+      if (this.fixedForces && !state.assault && tanks.some(u => distance(u, this.enemy) <= 14))
+        state.assault = true;
+      if ((this.fixedForces || state.step === 3) && !tanks.length && !embarked.length) this.end = "Recovery column lost";
+      else if ((state.step === 3 || state.assault) && this.enemy.hp <= 0 && tanks.some(u => distance(u, this.enemy) <= 8))
+        this.end = "Outpost secured";
     } else if (id === "airBridge") {
       if (!state.patrolMoving && this.time >= 90) {
         this.command(this.missionUnits("patrol"), p[0], null, "attackMove");
@@ -1706,8 +1707,8 @@ class Battle {
           "/3"
         );
       case "coldStart":
-        if (s.step === 3) return this.enemy.hp > 0 ? "Part 2/2 · Attack the marked enemy outpost with your repaired tanks" :
-          "Part 2/2 · Bring a repaired tank into the outpost ring";
+        if (s.step === 3 || s.assault) return this.enemy.hp > 0 ? "Part 2/2 · Attack the marked enemy outpost with your tanks" :
+          "Part 2/2 · Bring a surviving tank into the outpost ring";
         return (this.fixedForces ? "Part 1/2 · Select the damaged tanks and choose Repair (V)" :
           "Part 1/2 · Build a factory and repair the tanks (V)") + " · " + s.step + "/3 restored";
       case "airBridge":

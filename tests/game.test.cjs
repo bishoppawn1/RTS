@@ -4089,6 +4089,18 @@ test("resuming a western-bank Breakwater checkpoint moves only its surviving mis
     assert(saved.missionMarkers().some(p=>p.y===u.y && p.x-u.x===6));
 });
 
+test("the Cold Start garrison destroys an unrepaired column in combat", () => {
+  const battle = game("coldStart");
+  const tanks = battle.missionUnits("salvage");
+  assert.deepEqual(Array.from(battle.structures.filter(b => b.team === "enemy"), b => b.type), ["enemyHQ"]);
+  assert.deepEqual(Array.from(battle.missionUnits("outpostGuard"), u => u.type), ["tankDestroyer", "rocketeer"]);
+  battle.command(tanks, battle.enemy, null, "attackMove");
+  advance(battle, 250);
+  assert.equal(battle.end, "Recovery column lost");
+  assert(tanks.every(u => u.hp <= 0));
+  assert(battle.enemy.hp > 0);
+});
+
 test("fixed-force missions preserve their roster and repair budget through saves", () => {
   const view = {camera:{x:0,y:0,zoom:1},selection:[]};
   const repair = game("coldStart"), tanks = repair.missionUnits("salvage");
