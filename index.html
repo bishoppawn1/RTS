@@ -37,6 +37,7 @@
           <span class="status-dot"></span><small id="status">LIVE</small
           ><b id="clock">00:00</b>
         </div>
+        <button class="square" id="sound" aria-label="Game sounds" aria-pressed="true"></button>
         <button
           class="square"
           id="pause"
@@ -76,7 +77,7 @@
             </div>
             <button id="locateMission" hidden>Locate objective</button>
             <button id="threat" title="Center on the reported contact" hidden>
-              <span aria-hidden="true">◎</span><span id="threatLabel"></span>
+              <span aria-hidden="true">◎</span><span id="threatLabel" aria-live="polite"></span>
             </button>
           </div>
         </div>
@@ -374,8 +375,7 @@
             The operation selector offers 15 missions. Start with Field School for a guided exercise. Specialist missions show their own victory conditions and mark objectives on the field and tactical map. In Last Light, read the next formation during the countdown. Helicopters can accompany tanks, and a pincer marks two approaches. Locate objective cycles between them. Every fifth wave brings a boss with a gold health bar. Defeat the boss and its escorts to earn the next reprieve. The operation selector also changes enemy pressure. Choose
             <b>Build-up</b> for larger forces that need more production before
             attacking. Raid sizes vary. A few healthy tanks can leave sooner than a group of riflemen, and spotting an outpost can trigger a smaller raid. Both sides collect their own resources. The enemy can buy
-            specialists for local defense. Repeated air raids or a group of planes can draw an air-defense turret. A battleship approaching its coast can draw an offshore battery. Scout cars search resource sites, and helicopters sweep the flanks. A spotted outpost can become the next raid target. Click an attack alert to see the
-            threatened location.
+            specialists for local defense. Repeated air raids or a group of planes can draw an air-defense turret. A battleship approaching its coast can draw an offshore battery. Scout cars search resource sites, and helicopters sweep the flanks. A spotted outpost can become the next raid target. Red boxes mark recent attacks on your units and buildings on both the battlefield and tactical map. Click the warning to center on the reported location. The speaker button toggles weapon sounds, order confirmations and the attack alarm.
           </p>
           <p>
             <b>Space</b> pauses. Save one checkpoint per operation on this
@@ -391,6 +391,7 @@
     <script src="world.js"></script>
     <script src="navigation.js"></script>
     <script src="checkpoint.js"></script>
+    <script src="audio.js"></script>
     <script src="main.js"></script>
   </body>
 </html>

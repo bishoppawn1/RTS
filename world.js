@@ -261,6 +261,20 @@ const gunMuzzles = {
   leviathan: [2.3, 0.71],
   colossus: [1.18, 0.88],
 };
+function paintAttackZones(ctx, projection, sim, size) {
+  ctx.save();
+  for (const zone of sim.attackZones) {
+    const [x, y] = projection.screen(zone.x, zone.y);
+    const r = size + 2 * Math.sin((zone.until - sim.time) * 4);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#512222";
+    ctx.strokeRect(x - r, y - r, 2 * r, 2 * r);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#ff6862";
+    ctx.strokeRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  ctx.restore();
+}
 function paintShot(p, shot) {
   if (shot.antiAir || shot.heal || !shot.source) {
     p.line(
@@ -1112,6 +1126,7 @@ class Field {
         "#e9cd83",
       );
     }
+    paintAttackZones(c, p, this.sim, 17);
     for (const shot of this.sim.shots)
       if (this.sim.inSight(shot.x, shot.y) && this.sim.inSight(shot.tx, shot.ty)) paintShot(p, shot);
     if (point && point.until > performance.now()) {

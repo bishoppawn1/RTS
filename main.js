@@ -5,6 +5,8 @@ const paths = {
   oil: '<path d="M12 2c-2 4-7 8-7 13a7 7 0 0 0 14 0c0-5-5-9-7-13Z"/><path d="M9 15c0 2 1 3 3 3"/>',
   units:
     '<circle cx="9" cy="8" r="3"/><path d="M3 20v-3c0-6 12-6 12 0v3zM16 5a3 3 0 0 1 0 6m1 3c3 0 4 2 4 4v2"/>',
+  sound: '<path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8m3-11q7 7 0 14"/>',
+  muted: '<path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/>',
   pause: '<path d="M8 5v14m8-14v14" stroke-width="3"/>',
   play: '<path d="m7 4 12 8-12 8z"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 5m0 3v.5"/>',
@@ -60,6 +62,22 @@ let sim = new Battle(query.get("operation"), query.get("pressure")),
   frameId = 0;
 const keys = new Set(),
   canvas = $("field");
+const battleAudio = new BattleAudio();
+function showSoundSetting() {
+  const button = $("sound");
+  button.innerHTML = icon(battleAudio.enabled ? "sound" : "muted");
+  button.setAttribute("aria-pressed", String(battleAudio.enabled));
+  button.title = battleAudio.enabled ? "Mute game sounds" : "Enable game sounds";
+}
+showSoundSetting();
+$("sound").onclick = () => {
+  battleAudio.setEnabled(!battleAudio.enabled);
+  battleAudio.setQuiet(paused);
+  showSoundSetting();
+  if (!paused) battleAudio.confirm();
+};
+for (const event of ["pointerdown", "keydown", "click"])
+  document.addEventListener(event, () => battleAudio.unlock(), {capture: true});
 function notify(s) {
   $("message").textContent = s;
   messageUntil = performance.now() + 3000;
@@ -796,8 +814,10 @@ function action(type) {
     mode = type;
     touchFootprint = null;
   } else {
-    if (sim.train(selected, type)) notify(TYPES[type].name + " queued");
-    else notify(sim.productionBlock(selected, type));
+    if (sim.train(selected, type)) {
+      battleAudio.confirm();
+      notify(TYPES[type].name + " queued");
+    } else notify(sim.productionBlock(selected, type));
     ui();
     return;
   }
@@ -890,7 +910,9 @@ function ui() {
   $("objective").textContent = sim.objective();
   $("locateMission").hidden = !sim.operation.scenario || !sim.missionMarkers().length;
   $("threat").hidden = !sim.alert;
-  $("threatLabel").textContent = sim.alert?.label || "";
+  const warning = sim.alert?.label || "";
+  if ($("threatLabel").textContent !== warning) $("threatLabel").textContent = warning;
+  $("threat").classList.toggle("under-attack", (sim.alert?.priority || 0) > 1);
   $("zoom").textContent = Math.round(field.zoom * 100) + "%";
   $("status").textContent = paused ? "PAUSED" : "LIVE";
   $("selected-count").textContent =
@@ -1233,7 +1255,7 @@ function minimap() {
     c.lineWidth = 1.5;
     c.stroke();
   }
-  if (sim.alert) {
+  if (sim.alert && (sim.alert.priority <= 1 || !sim.attackZones.length)) {
     const [x, y] = p.screen(sim.alert.x, sim.alert.y);
     c.beginPath();
     c.arc(x, y, 4 + (sim.time % 1.2) * 4, 0, Math.PI * 2);
@@ -1252,6 +1274,7 @@ function minimap() {
   });
   p.c = c;
   p.shape(corners, "#c4dda515", "#d3e6c3", 1);
+  paintAttackZones(c, p, sim, 5);
 }
 const mini = $("mini");
 function miniGround(e) {
@@ -1416,6 +1439,7 @@ function order(ground, obj, kind = "context", append = false) {
       return false;
     }
     sim.command(units, patrolStart, null, "patrol", false, ground);
+    battleAudio.confirm();
     notify("Patrol route set");
     return true;
   }
@@ -1527,6 +1551,7 @@ function order(ground, obj, kind = "context", append = false) {
   let dest = kind === "context" && obj?.team === "enemy" ? obj : ground;
   if (kind === "haul") units = units.filter((u) => TYPES[u.type].loadSize);
   sim.command(units, dest, obj, kind === "haul" ? "context" : kind, append);
+  battleAudio.confirm();
   point = { ...dest, until: performance.now() + 700 };
   notify(
     append
@@ -1579,6 +1604,7 @@ function click(p, e) {
       const built = !paused && sim.build(site, mode);
       if (built) {
         field.dirty = true;
+        battleAudio.confirm();
         notify(TYPES[mode].name + " construction started");
         cancelMode();
         choose([built]);
@@ -1756,6 +1782,7 @@ function dialog(title, body, actions) {
 function resume() {
   if (sim.end) return;
   paused = false;
+  battleAudio.setQuiet(document.hidden);
   last = performance.now();
   requestFrame();
   $("dialog").close();
@@ -1765,6 +1792,7 @@ function resume() {
 }
 function stop() {
   paused = true;
+  battleAudio.setQuiet(true);
   $("pause").innerHTML = icon("play");
   $("pause").setAttribute("aria-label", "Resume game");
   ui();
@@ -2203,6 +2231,7 @@ function requestFrame() {
   if (!frameId && !document.hidden) frameId = requestAnimationFrame(frame);
 }
 document.addEventListener("visibilitychange", () => {
+  battleAudio.setQuiet(document.hidden || paused);
   if (document.hidden) {
     cancelAnimationFrame(frameId);
     frameId = 0;
@@ -2219,6 +2248,7 @@ function frame(now) {
   last = now;
   if (!paused && !document.hidden) {
     sim.tick(dt);
+    battleAudio.update(sim, field);
     if (sim.end && !ended) {
       ended = true;
       stop();

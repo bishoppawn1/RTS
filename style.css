@@ -1223,6 +1223,11 @@ dialog:has(.operation-list) {
   margin-top: 6px;
   font: 10px var(--mono);
 }
+#threat.under-attack {
+  background: #692f2e;
+  color: #ffe6df;
+  border-color: #e7776d;
+}
 .pressure-setting {
   display: grid;
   grid-template-columns: 1fr auto;

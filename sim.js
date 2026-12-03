@@ -1237,6 +1237,7 @@ class Battle {
     });
     this.stats = { ally: counters(), enemy: counters() };
     this.alert = null;
+    this.attackZones = [];
     this.recruitIndex = 0;
     this.events = [];
     this.shots = [];
@@ -4476,13 +4477,13 @@ class Battle {
       if (!busy && !engaged && (!t.holdingPosition || distance(t, u) <= TYPES[t.type].range))
         t.retaliation = u;
     }
-    if (t.team === "ally" && (t.angle === undefined || t.type === "truck"))
-      this.warn(
-        TYPES[t.type].name + " under attack",
-        t,
-        t === this.hq ? 3 : 2,
-        7,
-      );
+    if (t.team === "ally" && u.team === "enemy") {
+      const label = t.angle === undefined ? TYPES[t.type].name + " under attack" : "Your units are under attack";
+      this.warn(label, t, t === this.hq ? 3 : t.angle === undefined ? 2 : 1.5, 7);
+      const zone = this.attackZones.find(z => z.until > this.time && distance(z, t) < 6);
+      if (zone) Object.assign(zone, { x: t.x, y: t.y, until: this.time + 7 });
+      else this.attackZones.push({ x: t.x, y: t.y, until: this.time + 7 });
+    }
 
     const duration =
       stats.armor || u.type === "rocketeer" || stats.naval ? 0.32 : 0.18;
@@ -4720,6 +4721,7 @@ class Battle {
         if (u.airTarget && !this.spotted(u.airTarget)) delete u.airTarget;
       }
     }
+    if (this.attackZones.length) this.attackZones = this.attackZones.filter(z => z.until > this.time);
     if (this.alert && this.alert.until <= this.time) this.alert = null;
     for (const s of this.sites)
       if (s.built)

@@ -3927,3 +3927,34 @@ test("all mobile units visit both chosen patrol points repeatedly and haulers re
     assert.equal(unit.patrol, null);
   }
 });
+
+test("attacks on friendly units mark separate encounters and refresh nearby warnings", () => {
+  const b = game("tidewater");
+  const foe = b.spawn("tank", b.enemy, "enemy");
+  const ground = b.spawn("infantry", {x: -5, y: 8});
+  const air = b.spawn("helicopter", {x: -4, y: 8});
+  const ship = b.spawn("frigate", {x: 20, y: -40});
+  b.hit(ground, foe);
+  assert.equal(b.attackZones.length, 0);
+  b.hit(foe, ground);
+  assert.equal(b.alert.label, "Your units are under attack");
+  assert.equal(b.attackZones[0].x, ground.x);
+  b.time += 2;
+  b.hit(foe, air);
+  b.hit(foe, ship);
+  assert.equal(b.attackZones.length, 2);
+  assert.equal(b.attackZones[0].until, 9);
+  assert.equal(b.attackZones[1].x, ship.x);
+  const raw = packCheckpoint(b, {camera:{x:0,y:0,zoom:1},selection:[]});
+  const restored = unpackCheckpoint(raw).battle;
+  assert.deepEqual(restored.attackZones, b.attackZones);
+  const legacy = JSON.parse(raw);
+  delete legacy.attackZones;
+  assert.equal(unpackCheckpoint(JSON.stringify(legacy)).battle.attackZones.length, 0);
+  b.units = [];
+  b.nextDecision = 1e7;
+  b.time += 7;
+  b.tick(0.05);
+  assert.equal(b.alert, null);
+  assert.equal(b.attackZones.length, 0);
+});

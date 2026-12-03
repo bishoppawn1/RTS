@@ -36,6 +36,7 @@ function packCheckpoint(battle, view) {
     explored: battle.explored.join(""),
     eastShore: !!battle.operation.eastShore,
     pressure: battle.pressure,
+    attackZones: battle.attackZones,
     state,
     units: battle.units,
     facilities: battle.facilities,
@@ -253,6 +254,11 @@ function unpackCheckpoint(text) {
   const b = new Battle(raw.operation, raw.pressure, raw.layout ?? 1);
   if (b.operation.coastal && !raw.eastShore)
     b.operation = { ...b.operation, eastShore: false };
+  if (raw.attackZones !== undefined) {
+    if (!Array.isArray(raw.attackZones) || !raw.attackZones.every(z =>
+      z && [z.x, z.y, z.until].every(Number.isFinite))) invalid();
+    b.attackZones = raw.attackZones;
+  }
   const terrain = generateTerrain(b);
   for (const k of matchFields) {
     if (!Object.hasOwn(raw.state, k)) invalid();
