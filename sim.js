@@ -1282,7 +1282,11 @@ class Battle {
     const outer = this.operation.ocean ? [] : OUTER_DEPOSITS;
     for (const deposit of [...midfield, ...outer, ...this.operation.frontier])
       this.addDeposit(...deposit);
-    this.spawn("tank", { x: 2.2, y: 3.9 });
+    if (this.operation.scenario) this.spawn("tank", { x: 2.2, y: 3.9 });
+    else {
+      this.spawn("scoutCar", { x: 2.2, y: 3.9 });
+      this.spawn("skirmisher", { x: 1.3, y: 4.7 });
+    }
     this.spawn("tank", { x: this.campX(-4.5), y: -42.3 + shift.y }, "enemy");
     for (const [team, x, y] of [
       ["ally", -3.5, -3],
@@ -1473,6 +1477,7 @@ class Battle {
       return false;
     }
     this.hq.bridgeRaised = !this.hq.bridgeRaised;
+    if (team === "ally" || this.inSight(deck.x, deck.y)) this.hq.observedBridgeRaised = this.hq.bridgeRaised;
     this.nav?.rebuild();
     return true;
   }
@@ -1770,6 +1775,8 @@ class Battle {
         this.explored.fill(1, start, end);
       }
     }
+    const deck = this.operation.port?.deck;
+    if (deck && this.inSight(deck.x, deck.y)) this.hq.observedBridgeRaised = this.hq.bridgeRaised;
     this.sightTime = this.time;
     this.sightVersion = (this.sightVersion || 0) + 1;
   }
@@ -5036,6 +5043,8 @@ class Battle {
   }
   objective() {
     if (this.operation.port) {
+      const house = this.operation.port.house;
+      if (!this.inSight(house.x, house.y)) return "Scout the bridge house to check control of the crossing";
       const who = this.bridgeOperator();
       return (this.hq.bridgeRaised ? "Harbor open" : "Road open") + " · " +
         (who === "ally" ? "You hold the bridge house" : who === "enemy" ? "Enemy holds bridge house" :

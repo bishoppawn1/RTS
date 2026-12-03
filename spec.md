@@ -1,6 +1,6 @@
 # Iron Basin
 
-Iron Basin is a single-player, modern-setting real-time strategy game played on an isometric battlefield. In **Foothold**, each side starts with a headquarters, one working metal mine, one refinery, one assigned hauler, one battle tank, 420 metal, and no oil. Build an oil well, deliver oil, and destroy the northern outpost. Losing HQ ends the mission. The after-action report compares actual refinery deliveries, completed production, and unit losses for both sides.
+Iron Basin is a single-player, modern-setting real-time strategy game played on an isometric battlefield. In **Foothold**, each side starts with a headquarters, one working metal mine, one refinery, one assigned hauler, 420 metal, and no oil. On fresh skirmish maps you start with a Scout car and a Skirmisher on foot near HQ. Unexplored ground is black. Explored ground outside current sight shows dim terrain. Teal diamonds mark metal and amber drops mark oil even in darkness. Enemy units and extractors require current sight. Build an oil well, deliver oil, and destroy the northern outpost. Losing HQ ends the mission. The after-action report compares actual refinery deliveries, completed production, and unit losses for both sides.
 
 ## Operations
 

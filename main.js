@@ -983,7 +983,7 @@ function ui() {
   const bridgeControl = $("bridgeControl");
   bridgeControl.hidden = !sim.operation.port;
   if (sim.operation.port) {
-    bridgeControl.textContent = sim.hq.bridgeRaised ? "Lower bridge" : "Raise bridge";
+    bridgeControl.textContent = sim.hq.observedBridgeRaised ? "Lower bridge" : "Raise bridge";
     bridgeControl.disabled = sim.bridgeOperator() !== "ally";
     bridgeControl.title = "Station infantry in the bridge house ring to operate the span";
   }
@@ -1282,7 +1282,7 @@ function minimap() {
     h = cv.clientHeight;
   if (!w || !h) return;
   const d = Math.min(devicePixelRatio || 1, 2),
-    key = [w, h, d, sim.operationId, sim.layout, sim.operation.canyon, sim.operation.eastShore, sim.hq.bridgeRaised].join("/"),
+    key = [w, h, d, sim.operationId, sim.layout, sim.operation.canyon, sim.operation.eastShore, sim.hq.observedBridgeRaised].join("/"),
     c = cv.getContext("2d"),
     p = radarProjection(w, h);
   if (key !== radarKey) {
@@ -1294,7 +1294,7 @@ function minimap() {
     radarBg.height = cv.height;
     const g = radarBg.getContext("2d");
     g.scale(d, d);
-    paintMapTerrain(g, p, w, h, sim.operation, sim.hq.bridgeRaised);
+    paintMapTerrain(g, p, w, h, sim.operation, sim.hq.observedBridgeRaised);
     for (const o of field.map.things) {
       const [x, y] = p.screen(o.x, o.y);
       g.fillStyle = o.type === "pine" ? "#334332" : "#737965";
@@ -1304,8 +1304,9 @@ function minimap() {
   c.setTransform(d, 0, 0, d, 0, 0);
   c.drawImage(radarBg, 0, 0, w, h);
   field.drawFog(c, p);
+  field.drawResourceMarkers(c, p, true);
   for (const o of [...sim.structures, ...sim.units]) {
-    if (o.hp <= 0 || !sim.spotted(o)) continue;
+    if (o.hp <= 0 || !sim.spotted(o) || (TYPES[o.type].extractionRate && !o.built && !o.remaining)) continue;
     const [x, y] = p.screen(o.x, o.y),
       r = o.angle === undefined ? 2 : 1.5;
     c.fillStyle =

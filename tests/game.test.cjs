@@ -144,8 +144,8 @@ test("independent timed production, resource assignments, exclusive loading, and
   assert.equal(b.metal, metal - 180);
   advance(b, 8.05);
   assert.equal(
-    b.units.filter((u) => u.type === "tank" && u.team === "ally").length,
-    2,
+    b.units.filter((u) => u.type === "tank" && u.sourceId === factory.id).length,
+    1,
   );
 });
 test("a Move order bypasses enemies while Attack Move engages and resumes", () => {
@@ -601,7 +601,7 @@ test("both coastal starting economies function and northern patrol boats reach f
   const b = game("tidewater");
   b.hq.hp = b.hq.maxHp = 30000;
   // Leave the sea lane undefended while checking northern deployment and supplies.
-  b.units.find(u => u.team === "ally" && u.type === "tank").cool = 1e6;
+  for (const u of b.units.filter(u => u.team === "ally")) u.cool = 1e6;
   const well = b.sites.find((s) => s.type === "oil" && s.team === "ally");
   assert(b.build(well, "oil"));
   let fired = false,
@@ -790,7 +790,7 @@ test("group orders center their formation and a producer keeps reinforcements in
 
 test("saved groups retain living friendly units or matching completed producers", () => {
   const b = game(),
-    tank = b.units.find((u) => u.type === "tank" && u.team === "ally"),
+    tank = b.spawn("tank", b.hq),
     truck = b.units.find((u) => u.type === "truck" && u.team === "ally");
   assert(b.saveGroup(0, [tank, truck, truck]));
   assert.equal(b.groupMembers(0).length, 2);
@@ -1190,7 +1190,7 @@ test("a captured midfield extractor extends nearby construction only for its cur
       b.nav.size === 449 &&
         Math.hypot(b.hq.x - b.enemy.x, b.hq.y - b.enemy.y) > 45,
     );
-    const column = b.nav.route(b.units.find(u => u.type === "tank"), b.enemy);
+    const column = b.nav.route(b.units.find(u => u.type === "scoutCar"), b.enemy);
     if (b.operation.oppositeShore) assert.equal(column.length, 0);
     else assert(column.length > 65);
     const p = { x: -24, y: -33 };
@@ -1359,7 +1359,7 @@ test("existing producers train their expanded paid roster and launch in the corr
         [balance[0] - metal, balance[1] - oil],
       );
       b.updateBuildings(seconds);
-      const unit = b.units.find((u) => u.type === type);
+      const unit = b.units.find((u) => u.type === type && u.sourceId === site.id);
       assert(unit && b.canService(unit, site));
       if (building === "shipyard") assert(b.nav.waterCost[b.nav.cell(unit)]);
       if (building === "factory") assert(b.landingGround(unit));
@@ -1822,9 +1822,9 @@ test("the expanded roster uses its own producer, price, design and completion ti
       assert(b.train(station, type));
       assert.deepEqual([b.metal, b.oil], [metal - m, oil - o]);
       b.updateBuildings(t - 0.01);
-      assert(!b.units.some((u) => u.type === type));
+      assert(!b.units.some((u) => u.type === type && u.sourceId === station.id));
       b.updateBuildings(0.02);
-      const u = b.units.find((u) => u.type === type);
+      const u = b.units.find((u) => u.type === type && u.sourceId === station.id);
       assert(u);
       if (producer === "shipyard") assert(b.nav.gridFor(u)[b.nav.cell(u)]);
     }
@@ -2620,13 +2620,13 @@ test("ground routes reach mainland objectives on the same shore", () => {
   for (const id of ["foothold", "tidewater", "switchback", "longreach", "narrows", "saltmarsh"]) {
     const b = game(id);
     assert.equal(b.operationId, id);
-    const tank = b.units.find(u => u.type === "tank" && u.team === "ally");
+    const scout = b.units.find(u => u.type === "scoutCar" && u.team === "ally");
     const deposits = b.sites.filter(s => s.contested && !TYPES[s.type].offshore);
     assert.equal(deposits.length, id === "saltmarsh" ? 24 : 22);
     layouts.add(JSON.stringify(deposits.map(s => [s.x, s.y])));
     for (const objective of [...deposits, b.enemy]) {
-      const acrossWater = b.operation.oppositeShore && islandRegion(objective, b.operation) !== islandRegion(tank, b.operation);
-      assert.equal(b.nav.route(tank, objective).length > 0, !acrossWater, id + " route to " + objective.type);
+      const acrossWater = b.operation.oppositeShore && islandRegion(objective, b.operation) !== islandRegion(scout, b.operation);
+      assert.equal(b.nav.route(scout, objective).length > 0, !acrossWater, id + " route to " + objective.type);
     }
     if (b.operation.coastal) {
       const boat = {type: "patrolBoat", x: 8, y: 1};
@@ -2634,6 +2634,18 @@ test("ground routes reach mainland objectives on the same shore", () => {
     }
   }
   assert.equal(layouts.size, 6);
+});
+
+test("fresh skirmishes deploy a scout car and foot scout near HQ", () => {
+  const skirmishes = vm.runInContext("Object.keys(OPERATIONS).filter(id => !OPERATIONS[id].scenario)", runtime);
+  for (const id of skirmishes) {
+    const b = new Battle(id);
+    const allies = b.units.filter(u => u.team === "ally");
+    for (const type of ["scoutCar", "skirmisher"])
+      assert(allies.some(u => u.type === type && Math.hypot(u.x-b.hq.x,u.y-b.hq.y) < 6), id);
+    assert(!allies.some(u => u.type === "tank"), id);
+  }
+  assert(new Battle("fieldSchool").units.some(u => u.type === "tank" && u.team === "ally"));
 });
 
 test("scouting reveals contacts, remembers terrain and restores it from a checkpoint", () => {
@@ -2956,7 +2968,7 @@ test("return fire preserves an existing fight and ignores attackers the weapon c
 test("Hold Position survives contact, traffic and a checkpoint until given a new order", () => {
   const b = game();
   b.nextDecision = 1e8;
-  const guard = b.units.find(u=>u.type==="tank" && u.team==="ally");
+  const guard = b.spawn("tank", {x: 3.7, y: 4.2});
   const at = {x:guard.x, y:guard.y};
   b.command([guard], {x:-7,y:4}, null, "patrol");
   b.holdPosition([guard]);

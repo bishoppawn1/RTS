@@ -525,8 +525,8 @@ class Field {
       const r = port.deck, half = r.w / 2, edge = r.d / 2;
       for (const side of [-1,1]) {
         const bank = r.x + side*half;
-        const tip = this.sim.hq.bridgeRaised ? bank - side*2.4 : r.x;
-        const height = this.sim.hq.bridgeRaised ? 4.8 : 0.12;
+        const tip = this.sim.hq.observedBridgeRaised ? bank - side*2.4 : r.x;
+        const height = this.sim.hq.observedBridgeRaised ? 4.8 : 0.12;
         p.poly([[bank,r.y-edge,.12],[tip,r.y-edge,height],[tip,r.y+edge,height],[bank,r.y+edge,.12]], "#5e6c71");
         for (const y of [r.y-edge,r.y+edge]) {
           p.line([bank,y,.16],[tip,y,height+.04],"#edbb69",.14);
@@ -568,7 +568,7 @@ class Field {
       }
     }
     for (const o of this.sim.structures) {
-      if (TYPES[o.type].offshore || (TYPES[o.type].amphibious && inWater(o.x,o.y,this.sim.operation)) || o.team === "enemy") continue;
+      if (TYPES[o.type].offshore || (TYPES[o.type].amphibious && inWater(o.x,o.y,this.sim.operation)) || (o.team === "enemy" && !TYPES[o.type].extractionRate)) continue;
       if (!visible(o.x, o.y)) continue;
       p.x = o.x;
       p.y = o.y;
@@ -611,6 +611,7 @@ class Field {
     }
     this.groundCenter = { x: this.cx, y: this.cy };
     this.terrainVersion = this.sim.nav.version;
+    this.bridgeView = this.sim.hq.observedBridgeRaised;
     this.dirty = false;
   }
   paintBuilding(p, building) {
@@ -733,7 +734,7 @@ class Field {
       p.box(-.9,-.65,0,1.8,1.3,1,"#d4b177");
       p.box(-.83,-.59,1,1.66,1.18,.38,"#557277");
       p.box(-1,-.75,1.38,2,1.5,.12,"#46545b");
-      p.box(.5,.3,1.5,.18,.18,.22,this.sim.hq.bridgeRaised ? "#f9ab63" : "#9be7ad");
+      p.box(.5,.3,1.5,.18,.18,.22,this.sim.hq.observedBridgeRaised ? "#f9ab63" : "#9be7ad");
       return;
     }
     const key = o.type + ":" + o.k + ":" + Math.round((o.h || 0) * 10);
@@ -962,6 +963,31 @@ class Field {
       }
     return fp;
   }
+  drawResourceMarkers(c, p, radar = false) {
+    c.save();
+    const r = radar ? 2.4 : 6;
+    c.lineWidth = radar ? 0.65 : 1.4;
+    c.strokeStyle = "#191c1d";
+    for (const site of this.sim.sites) {
+      if (!radar && (this.sim.spotted(site) || !this.visible(site.x, site.y))) continue;
+      const [x,y] = p.screen(site.x, site.y);
+      const oil = (TYPES[site.type].resource || site.type) === "oil";
+      c.beginPath();
+      c.moveTo(x, y - r);
+      if (oil) {
+        c.bezierCurveTo(x + r * 1.7, y + r, x - r * 1.7, y + r, x, y - r);
+      } else {
+        c.lineTo(x + r, y);
+        c.lineTo(x, y + r);
+        c.lineTo(x - r, y);
+      }
+      c.closePath();
+      c.fillStyle = oil ? "#ffb665" : "#86d9df";
+      c.fill();
+      c.stroke();
+    }
+    c.restore();
+  }
   drawFog(c, p) {
     const sim = this.sim;
     if (!this.fogCanvas) {
@@ -973,10 +999,8 @@ class Field {
     if (this.fogBattle !== sim || this.fogVersion !== sim.sightVersion) {
       const pixels = this.fogPixels.data;
       for (let i = 0; i < sim.explored.length; i++) {
-        pixels[i * 4] = 27;
-        pixels[i * 4 + 1] = 39;
-        pixels[i * 4 + 2] = 39;
-        pixels[i * 4 + 3] = sim.visibleTiles[i] ? 0 : sim.explored[i] ? 150 : 255;
+        pixels[i * 4] = pixels[i * 4 + 1] = pixels[i * 4 + 2] = 0;
+        pixels[i * 4 + 3] = sim.visibleTiles[i] ? 0 : sim.explored[i] ? 125 : 255;
       }
       this.fogContext.putImageData(this.fogPixels, 0, 0);
       this.fogBattle = sim;
@@ -1009,6 +1033,7 @@ class Field {
     if (
       this.dirty ||
       this.terrainVersion !== this.sim.nav.version ||
+      this.bridgeView !== this.sim.hq.observedBridgeRaised ||
       Math.abs(offsetX) >= this.groundPad ||
       Math.abs(offsetY) >= this.groundPad
     ) {
@@ -1025,6 +1050,7 @@ class Field {
     );
     p.x = p.y = p.rot = 0;
     this.drawFog(c, p);
+    this.drawResourceMarkers(c, p);
     for (const mark of this.objectiveMarkers()) {
       if (!this.visible(mark.x, mark.y, 160)) continue;
       const [x,y] = p.screen(mark.x,mark.y);
