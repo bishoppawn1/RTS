@@ -1,0 +1,68 @@
+// Run against a served checkout with Playwright installed and Chromium available.
+// Each isolated browser context represents a different commander.
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+
+async function checkLobby() {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+    args: ["--disable-features=WebRtcHideLocalIpsWithMdns", "--disable-background-timer-throttling"],
+  });
+  const pages = [];
+  const errors = [];
+  async function commander() {
+    const page = await browser.newPage({ viewport: { width: 980, height: 780 } });
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(process.argv[2] || "http://127.0.0.1:8000/");
+    await page.click("#multiplayer");
+    pages.push(page);
+    return page;
+  }
+  try {
+    const host = await commander();
+    await host.click("#createLobby");
+    await host.locator("#room").waitFor();
+    const code = await host.locator("#roomCode").innerText();
+    assert.match(code, /^[A-Z2-9]{6}$/);
+    for (let n = 1; n <= 4; n++) {
+      const guest = await commander();
+      await guest.fill("#joinCode", code.toLowerCase());
+      await guest.click("#joinForm button");
+      if (n === 4) await guest.getByText("This lobby is full.").waitFor();
+      else await host.locator("#roomCount").getByText((n + 1) + "/4").waitFor();
+    }
+    await pages[2].click("#leaveRoom");
+    await host.locator("#roomCount").getByText("3/4").waitFor();
+    await host.click("#deployRoom");
+    const guest = pages[1];
+    await guest.waitForFunction(() => coop.running && sim.time > 0);
+    await guest.click("#openBuild");
+    await guest.click('#buildCards button[data-type="barracks"]');
+    const site = await guest.evaluate(() => {
+      const rect = canvas.getBoundingClientRect();
+      for (let x = -9; x < 10; x++) {
+        for (let y = -8; y < 8; y++) {
+          const plot = sim.footprint("barracks", { x, y });
+          if (!plot.valid) continue;
+          const [a, b] = field.p.screen(plot.x, plot.y);
+          if (document.elementFromPoint(rect.left + a, rect.top + b) === canvas)
+            return [rect.left + a, rect.top + b];
+        }
+      }
+    });
+    assert.ok(site, "a visible build site is required");
+    await guest.mouse.click(...site);
+    for (const page of [host, guest, pages[3]])
+      await page.waitForFunction(() => sim.facilities.some(b => b.type === "barracks" && b.team === "ally"));
+    const late = pages[4];
+    await late.click("#joinForm button");
+    await late.getByText("The match has already started.").waitFor();
+    await host.click("#multiplayer");
+    await host.click("#leaveRoom");
+    await guest.getByText("The host closed the connection.").waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+}
+checkLobby().catch(error => { console.error(error); process.exitCode = 1; });

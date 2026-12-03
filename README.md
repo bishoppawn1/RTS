@@ -1,6 +1,8 @@
 # Iron Basin
 
-A single-player isometric strategy game about keeping a supply line running while an opposing base builds its own army. Choose from 16 missions on 224 × 224 battlefields, including eight skirmishes and eight training, challenge and survival operations.
+An isometric strategy game about keeping a supply line running while an opposing base builds its own army. Choose from 16 missions on 224 × 224 battlefields, including eight skirmishes and eight training, challenge and survival operations.
+
+**[Multiplayer co-op](https://bishoppawn1.github.io/RTS/?multiplayer).** Open Multiplayer and choose Create lobby. Share the six-character code with up to three friends. Each friend opens Multiplayer, enters the code, and chooses Join lobby. The host starts a fresh Foothold match for the roster. Everyone commands the allied army and spends from the same stockpile, with individual cameras, selections and control groups. Keep the host tab open. The lobby closes to new arrivals at deployment, and leaving as host ends the session. Multiplayer uses PeerJS signaling and a WebRTC data connection between browsers.
 
 - [Play Port Meridian](https://bishoppawn1.github.io/RTS/?operation=portMeridian) to take control of the harbor drawbridge.
 - [Start Field School](https://bishoppawn1.github.io/RTS/?operation=fieldSchool) for a hands-on tutorial, or [play Last Light](https://bishoppawn1.github.io/RTS/?operation=lastLight) for endless horde defense.

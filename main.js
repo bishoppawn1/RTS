@@ -62,6 +62,7 @@ let sim = new Battle(query.get("operation"), query.get("pressure")),
   frameId = 0;
 const keys = new Set(),
   canvas = $("field");
+let replayingCommand = false;
 const battleAudio = new BattleAudio();
 function showSoundSetting() {
   const button = $("sound");
@@ -79,6 +80,7 @@ $("sound").onclick = () => {
 for (const event of ["pointerdown", "keydown", "click"])
   document.addEventListener(event, () => battleAudio.unlock(), {capture: true});
 function notify(s) {
+  if (replayingCommand) return;
   $("message").textContent = s;
   messageUntil = performance.now() + 3000;
 }
@@ -469,6 +471,10 @@ function updateRoutes() {
           select.value === "auto"
             ? null
             : sim.sites.find((s) => s.id === Number(select.value));
+        if (coop.running) {
+          sendCoopCommand({kind: "assign", truck: t.id, site: site?.id});
+          return;
+        }
         if (sim.assign(t, site))
           notify(
             "Hauler " +
@@ -592,6 +598,10 @@ function updateQueue() {
           "Cancel " + TYPES[job.type].name + " at " + name,
         );
         cancel.onclick = () => {
+          if (coop.running) {
+            sendCoopCommand({kind: "cancel", building: b.id, job: job.id});
+            return;
+          }
           const refund = sim.cancelProduction(b, job);
           if (refund)
             notify(
@@ -679,6 +689,7 @@ $("mapToggle").onclick = () => {
   minimap();
 };
 function cancelMode() {
+  if (replayingCommand) return;
   patrolStart = null;
   mode = null;
   touchFootprint = null;
@@ -686,17 +697,21 @@ function cancelMode() {
   canvas.style.cursor = "default";
 }
 function action(type) {
-  if (paused || sim.end) {
+  if ((paused && !replayingCommand) || sim.end) {
     notify("Resume the operation to issue orders");
     return;
   }
-  if (mode === type) {
+  if (!replayingCommand && mode === type) {
     cancelMode();
     return;
   }
   const reason = locked(type);
   if (reason) {
     notify(reason);
+    return;
+  }
+  if (coop.running && !replayingCommand && instantCoopAction(type)) {
+    sendCoopCommand({kind: "action", type});
     return;
   }
   if (PROJECTS[type]) {
@@ -964,6 +979,7 @@ function updateTrainingHint() {
   }
 }
 function ui() {
+  if (replayingCommand) return;
   if (selected.some((o) => o.hp <= 0 || o.aboard || !sim.spotted(o))) {
     selected = selected.filter((o) => o.hp > 0 && !o.aboard && sim.spotted(o));
     cancelMode();
@@ -1507,7 +1523,12 @@ function repairSelection(units, station) {
   return sent.length;
 }
 function order(ground, obj, kind = "context", append = false) {
-  if (paused || sim.end) return;
+  if ((paused && !replayingCommand) || sim.end) return;
+  if (coop.running && !replayingCommand && (kind !== "patrol" || patrolStart)) {
+    sendCoopCommand({kind: "order", order: kind, ground, target: obj?.id, append,
+      patrol: patrolStart && {x: patrolStart.x, y: patrolStart.y}});
+    return true;
+  }
   if (
     selected.length &&
     selected.every((o) => sim.canRally(o)) &&
@@ -1661,6 +1682,58 @@ function order(ground, obj, kind = "context", append = false) {
             : "Move order received",
   );
 }
+function instantCoopAction(type) {
+  return !!(PROJECTS[type] || TYPES[type]?.trainTime ||
+    ["autoLaunch", "refuel", "recoverWing", "holdPosition", "halt", "repair"].includes(type));
+}
+function sendCoopCommand(command) {
+  coop.submit({...command, units: selected.map(o => o.id)});
+}
+function applyCoopCommand(cmd, mine) {
+  if (!cmd || !Array.isArray(cmd.units) || sim.end) return;
+  const entities = new Map([...sim.structures, ...sim.units].map(o => [o.id, o]));
+  const ally = id => {
+    const o = entities.get(id);
+    return o?.team === "ally" && o.hp > 0 && !o.aboard ? o : null;
+  };
+  const validPoint = p => p && Number.isFinite(p.x) && Number.isFinite(p.y) &&
+    p.x >= MAP.left && p.x <= MAP.right && p.y >= MAP.top && p.y <= MAP.bottom;
+  const selection = selected, patrol = patrolStart, marker = point;
+  let built, feedback;
+  selected = [...new Set(cmd.units.map(ally).filter(Boolean))];
+  replayingCommand = true;
+  try {
+    if (cmd.kind === "order" && validPoint(cmd.ground) &&
+        (cmd.order === "context" || contextTypes().includes(cmd.order)) &&
+        (cmd.order !== "patrol" || validPoint(cmd.patrol))) {
+      patrolStart = cmd.patrol;
+      const target = entities.get(cmd.target);
+      order(cmd.ground, target && sim.spotted(target) ? target : null, cmd.order, cmd.append === true);
+    } else if (cmd.kind === "action" && contextTypes().includes(cmd.type) && instantCoopAction(cmd.type)) {
+      feedback = locked(cmd.type);
+      if (!feedback) action(cmd.type);
+    } else if (cmd.kind === "build" && buildTypes().includes(cmd.type) && validPoint(cmd.ground)) {
+      const site = TYPES[cmd.type].tiles ? cmd.ground : sim.sites.find(s => s.id === cmd.site && sim.spotted(s));
+      built = sim.build(site, cmd.type);
+      if (built) field.dirty = true;
+      feedback = built ? TYPES[cmd.type].name + " construction started" : "Construction unavailable at this site";
+    } else if (cmd.kind === "assign") {
+      const truck = ally(cmd.truck), site = ally(cmd.site);
+      if (truck && TYPES[truck.type].loadSize && (!cmd.site || sim.sites.includes(site)))
+        sim.assign(truck, site);
+    } else if (cmd.kind === "cancel") {
+      const building = ally(cmd.building), job = building?.queue?.find(j => j.id === cmd.job);
+      if (job) sim.cancelProduction(building, job);
+    }
+  } finally {
+    replayingCommand = false;
+    selected = selection;
+    patrolStart = patrol;
+    if (!mine) point = marker;
+  }
+  if (mine && built) choose([built]);
+  if (mine && feedback) notify(feedback);
+}
 function click(p, e) {
   const o = pick(p);
   if (mode) {
@@ -1692,6 +1765,11 @@ function click(p, e) {
         touchFootprint = site;
         cursor = p;
         notify("Tap the footprint again to build");
+        return;
+      }
+      if (coop.running && !paused) {
+        if (!site || (onGrid && !site.valid)) return notify("Choose a valid construction site");
+        sendCoopCommand({kind: "build", type: mode, ground: {x: site.x, y: site.y}, site: o?.id});
         return;
       }
       const built = !paused && sim.build(site, mode);
@@ -1953,6 +2031,7 @@ function matchClock(seconds) {
     .join(":");
 }
 function pauseMenu() {
+  if (coop.running) return coop.show();
   if (sim.end) return;
   stop();
   dialog(
@@ -2012,14 +2091,14 @@ function resultMenu() {
       "s</p>" +
       (sim.operation.scenario === "lastLight" ? "<p>Waves cleared · " + sim.hq.missionState.cleared + "</p>" : "") +
       summary,
-    [
-      ["Play again", restart],
-      ["Choose operation", operationMenu],
-    ],
+    coop.running
+      ? [["Lobby", () => { $("dialog").close(); coop.show(); }]]
+      : [["Play again", restart], ["Choose operation", operationMenu]],
   );
   $("dismiss").hidden = true;
 }
 function operationMenu() {
+  if (coop.running) return coop.show();
   stop();
   dialog(
     "Choose operation",
@@ -2136,7 +2215,7 @@ function updateMission() {
 $("operations").onclick = operationMenu;
 function manual() {
   if (sim.end) return;
-  stop();
+  if (!coop.running) stop();
   dialog("Field manual", "", [["Return to field", resume]]);
   $("dialogbody").append($("manualContent").content.cloneNode(true));
   const producer = $("rosterProducer");
@@ -2258,7 +2337,7 @@ $("dialog").oncancel = (e) => {
   closeDialog();
 };
 addEventListener("keydown", (e) => {
-  if (e.target instanceof HTMLSelectElement) return;
+  if ($("lobby").open || e.target instanceof HTMLSelectElement) return;
   const k = e.key.toLowerCase();
   if ($("dialog").open) {
     if (k === " " && e.target.tagName !== "BUTTON" && !sim.end) {
@@ -2346,7 +2425,7 @@ function frame(now) {
   let dt = bound((now - last) / 1000, 0, 0.08);
   last = now;
   if (!paused && !document.hidden) {
-    sim.tick(dt);
+    if (!coop.running) sim.tick(dt);
     battleAudio.update(sim, field);
     if (sim.end && !ended) {
       ended = true;
@@ -2377,3 +2456,5 @@ new ResizeObserver(() => {
 }).observe($("dock"));
 new ResizeObserver(requestFrame).observe($("arena"));
 requestFrame();
+
+if (query.has("multiplayer")) coop.show();

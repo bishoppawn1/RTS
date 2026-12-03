@@ -213,9 +213,29 @@
           ><span><kbd>A + LMB</kbd> Attack Move</span
           ><span><kbd>SCROLL</kbd> Zoom</span>
         </div>
+        <button id="multiplayer">Multiplayer</button>
         <button id="manual"><i data-icon="keyboard"></i> Controls</button>
       </footer>
     </main>
+    <dialog id="lobby" aria-labelledby="lobbyTitle">
+      <div class="dialogtop"><div class="eyebrow">IRON BASIN / CO-OP</div><button id="closeLobby" aria-label="Close lobby" data-icon="close"></button></div>
+      <h2 id="lobbyTitle">Multiplayer</h2>
+      <div id="entry">
+        <p>Command the Foothold base with up to three friends.</p>
+        <button id="createLobby" class="lobby-primary">Create lobby</button>
+        <form id="joinForm">
+          <label for="joinCode">Join code</label>
+          <div class="code-entry"><input id="joinCode" required maxlength="6" minlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABC234"><button>Join lobby</button></div>
+        </form>
+      </div>
+      <div id="room" hidden>
+        <small>JOIN CODE</small><strong id="roomCode"></strong>
+        <h3>Commanders <span id="roomCount"></span></h3><ol id="roomRoster"></ol>
+        <button id="deployRoom" class="lobby-primary">Start Foothold</button>
+        <button id="leaveRoom">Leave lobby</button>
+      </div>
+      <p role="status" id="roomStatus"></p>
+    </dialog>
     <dialog id="dialog" aria-labelledby="dialogtitle">
       <div class="dialogtop">
         <div class="eyebrow">IRON BASIN / FIELD COMMAND</div>
@@ -233,6 +253,7 @@
       <div class="manual-sections">
         <details name="field-guide" open>
           <summary>Your first minutes</summary>
+          <p>For co-op, open <b>Multiplayer</b>. Create a lobby and share its six-character code, or enter a friend’s code to join. The host starts Foothold. Up to four commanders share troops and resources with independent cameras and selections. Keep the host tab open during play.</p>
           <ol>
             <li>
               On skirmish maps your mine, refinery and hauler are ready. Send your Scout car and Skirmisher out from HQ to explore.
@@ -394,6 +415,7 @@
     <script src="navigation.js"></script>
     <script src="checkpoint.js"></script>
     <script src="audio.js"></script>
+    <script src="multiplayer.js"></script>
     <script src="main.js"></script>
   </body>
 </html>
