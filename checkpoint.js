@@ -441,7 +441,7 @@ function unpackCheckpoint(text) {
     camera: {
       x: bound(camera.x, MAP.left, MAP.right),
       y: bound(camera.y, MAP.top, MAP.bottom),
-      zoom: bound(camera.zoom, 0.65, 1.8),
+      zoom: bound(camera.zoom, CAMERA_ZOOM.min, CAMERA_ZOOM.max),
     },
     selection: selection.filter(
       (o) => o && byId.get(o.id) === o && o.hp > 0 && !o.aboard,

@@ -900,7 +900,7 @@ test("checkpoints keep both maps, entity references and future economy in sync",
     advance(b, 67);
     const truck = b.units.find((u) => u.team === "ally" && u.type === "truck");
     b.saveGroup(0, [truck]);
-    const view = { camera: { x: 3, y: -4, zoom: 1.4 }, selection: [truck] };
+    const view = { camera: { x: 3, y: -4, zoom: id === "foothold" ? 0.2 : 1.4 }, selection: [truck] };
     const packed = packCheckpoint(b, view);
     const { battle: loaded, camera, selection } = unpackCheckpoint(packed);
     assert.equal(loaded.groupMembers(0)[0], selection[0]);
@@ -979,7 +979,7 @@ test("wheel zoom holds the same map point under the cursor across zoom levels", 
     const [x, y] = screen().screen(anchor.x, anchor.y);
     assert(Math.abs(x - 724) < 1e-8 && Math.abs(y - 361) < 1e-8);
   }
-  assert.equal(field.zoom, 0.65);
+  assert.equal(field.zoom, 0.2);
   const cx = field.cx,
     cy = field.cy;
   field.zoomBy(0.1);

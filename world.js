@@ -356,6 +356,8 @@ function paintShot(p, shot) {
   }
 }
 
+const CAMERA_ZOOM = { min: 0.2, max: 1.8 };
+
 class Field {
   constructor(canvas, sim) {
     this.canvas = canvas;
@@ -402,7 +404,7 @@ class Field {
   }
   zoomBy(delta, anchor) {
     const old = this.zoom;
-    this.zoom = bound(Math.round((old + delta) * 100) / 100, 0.65, 1.8);
+    this.zoom = bound(Math.round((old + delta) * 100) / 100, CAMERA_ZOOM.min, CAMERA_ZOOM.max);
     if (this.zoom === old) return;
     if (anchor) {
       const fraction = 1 - old / this.zoom;
