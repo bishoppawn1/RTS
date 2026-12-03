@@ -234,6 +234,7 @@ function generateTerrain(b) {
   });
   if (b.operation.port) {
     const port = b.operation.port;
+    if (port.eastHouse) scenery.push({...port.eastHouse,type:"bridgeHouse"});
     scenery.push(...port.warehouses.map(r => ({...r,type:"warehouse"})), {...port.house,type:"bridgeHouse"});
   }
   const reeds = [];
@@ -257,6 +258,7 @@ const gunMuzzles = {
   monitor: [1.61, 0.43],
   turret: [1, 0.67],
   seaTurret: [1.2, 0.7],
+  shoreBattery: [1.2, 0.7],
   airTurret: [0.6, 0.9],
   siegeGun: [1.26, 1.02],
   tankDestroyer: [1.27, 0.58],
@@ -520,8 +522,10 @@ class Field {
     }
     const port = this.sim.operation.port;
     if (port) {
-      pathStroke(port.ring, 2.4, "#777e77");
-      pathStroke(port.ring, 2.05, "#666e6e");
+      if (port.ring) {
+        pathStroke(port.ring, 2.4, "#777e77");
+        pathStroke(port.ring, 2.05, "#666e6e");
+      }
       const r = port.deck, half = r.w / 2, edge = r.d / 2;
       for (const side of [-1,1]) {
         const bank = r.x + side*half;

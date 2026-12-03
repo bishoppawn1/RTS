@@ -34,6 +34,7 @@ function packCheckpoint(battle, view) {
     layout: battle.layout,
     ...(battle.fixedForces ? { fixedForces: true } : {}),
     ...(battle.operation.canyon ? { canyon: true } : {}),
+    ...(battle.operation.port?.eastHouse ? { meridianCrossing: true } : {}),
     mapSize: MAP.size,
     explored: battle.explored.join(""),
     eastShore: !!battle.operation.eastShore,
@@ -253,7 +254,8 @@ function unpackCheckpoint(text) {
     if (restored.path?.length) restored.pathEnd = restored.path.at(-1);
   }
   if (raw.layout !== undefined && ![1, 2, 3, 4, 5, 6, 7].includes(raw.layout)) invalid();
-  const legacyMission = (raw.operation === "safePassage" && !raw.canyon) ||
+  const legacyMission = (raw.operation === "portMeridian" && !raw.meridianCrossing) ||
+    (raw.operation === "safePassage" && !raw.canyon) ||
     (OPERATIONS[raw.operation].fixedForces && !raw.fixedForces);
   const b = new Battle(raw.operation, raw.pressure, raw.layout ?? 1, legacyMission);
   if (b.operation.coastal && !raw.eastShore)
@@ -382,6 +384,8 @@ function unpackCheckpoint(text) {
     invalid();
   let relocatedBattery = false;
   if (b.operation.scenario === "breakwater") {
+    for (const battery of b.facilities)
+      if (battery.missionRole === "battery" && battery.type === "turret") battery.type = "shoreBattery";
     for (const [i, point] of b.operation.locations.entries()) {
       // Update surviving mission pieces at their original western-bank stations.
       for (const battery of b.facilities) {

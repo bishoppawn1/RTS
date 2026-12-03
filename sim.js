@@ -346,6 +346,10 @@ const TYPES = {
     versusTank: 32,
     reload: 1.65,
   },
+  shoreBattery: {
+    name: "Shore battery", role: "Engages ships in the channel", tiles: [1, 1],
+    hp: 390, defense: "shore", range: 9.1, damage: 16, reload: 2.4,
+  },
   airTurret: {
     name: "Air-defense turret", role: "Engages aircraft",
     tiles: [1, 1], cost: [145, 0], hp: 360, buildTime: 10,
@@ -1158,11 +1162,15 @@ function canEngage(unit, target) {
   const weapon = TYPES[unit.type];
   return !target.aboard && weaponCanTarget(weapon, TYPES[target.type]);
 }
+function followingMove(unit) {
+  return unit.goal && unit.movement === "move" && !unit.order;
+}
 function activeOpponent(unit, target) {
   return target && target.hp > 0 && target.team !== unit.team && target.team !== "neutral" &&
     !target.aboard && (target.built !== false || target.remaining > 0);
 }
 function weaponCanTarget(weapon, target) {
+  if (weapon.defense === "shore") return !!target.naval;
   if (weapon.defense === "ground") return !target.altitude && !target.naval;
   if (weapon.defense === "air") return !!target.altitude;
   if (weapon.defense === "sea") return !!(target.naval || target.altitude);
@@ -1216,6 +1224,7 @@ class Battle {
       : "foothold";
     this.layout = layout;
     this.operation =
+      (legacyMission && this.operationId === "portMeridian" && originalPortMeridian) ||
       (legacyMission && this.operationId === "safePassage" && originalConvoy) ||
       (layout === 1 && PREVIOUS_OPERATIONS[this.operationId]) ||
       (layout < 4 && EARLIER_FRONTS[this.operationId]) ||
@@ -1248,7 +1257,7 @@ class Battle {
     this.facilities = [];
     this.end = "";
     this.oilDelivered = false;
-    this.hq = this.make("hq", BASE);
+    this.hq = this.make("hq", this.operation.home || BASE);
     this.enemy = this.make("enemyHQ", this.operation.enemy, "enemy");
     this.sites = [];
     if (!this.fixedForces) this.prepareStartingBases(layout);
@@ -1261,14 +1270,19 @@ class Battle {
   prepareStartingBases(layout) {
     const shift = this.operation.shift || { x: 0, y: 0 };
     const spareFields = layout >= 6 ? (this.operation.spareFields || expansionFields[this.operationId]) : [[-9, 3.4], [-10, -9]];
-    this.sites = [
+    const crossing = !!this.operation.port?.eastHouse;
+    const opening = crossing ? [
+      ["metal",-81,-18,true], ["oil",-84,-23,false],
+      ["metal",81,-18,true,"enemy"], ["oil",84,-23,false,"enemy"],
+    ] : [
       ["metal", 0, -5.5, true],
       ["oil", this.operation.oil.x, this.operation.oil.y, false],
       ["metal", ...spareFields[0], false],
       ["oil", ...spareFields[1], false],
       ["metal", this.campX(-12), -44 + shift.y, true, "enemy"],
       ["oil", this.campX(-13), -48 + shift.y, false, "enemy"],
-    ].map(([type, x, y, built, team]) => ({
+    ];
+    this.sites = opening.map(([type, x, y, built, team]) => ({
       ...this.make(type, { x, y }, team),
       built,
       reserve: built ? 65 : 0,
@@ -1279,18 +1293,18 @@ class Battle {
       ["metal", -18, -24],
       ["oil", -4, -21],
     ];
-    const outer = this.operation.ocean ? [] : OUTER_DEPOSITS;
+    const outer = this.operation.ocean || crossing ? [] : OUTER_DEPOSITS;
     for (const deposit of [...midfield, ...outer, ...this.operation.frontier])
       this.addDeposit(...deposit);
     if (this.operation.scenario) this.spawn("tank", { x: 2.2, y: 3.9 });
-    else {
+    else if (!crossing) {
       this.spawn("scoutCar", { x: 2.2, y: 3.9 });
       this.spawn("skirmisher", { x: 1.3, y: 4.7 });
     }
-    this.spawn("tank", { x: this.campX(-4.5), y: -42.3 + shift.y }, "enemy");
+    if (!crossing) this.spawn("tank", { x: this.campX(-4.5), y: -42.3 + shift.y }, "enemy");
     for (const [team, x, y] of [
-      ["ally", -3.5, -3],
-      ["enemy", this.campX(-9.5), -47 + shift.y],
+      ["ally", crossing ? -84.5 : -3.5, crossing ? -12 : -3],
+      ["enemy", crossing ? 84.5 : this.campX(-9.5), crossing ? -12 : -47 + shift.y],
     ]) {
       const refinery = {
         ...this.make("refinery", { x, y }, team),
@@ -1307,7 +1321,7 @@ class Battle {
     if (layout >= 3)
       (this.operation.nearbyFields || nearbyFields[this.operationId]).forEach(([x, y], i) =>
         this.addDeposit(i % 2 ? "oil" : "metal", x, y));
-    if (this.operation.port) {
+    if (this.operation.port && !crossing) {
       this.hq.bridgeRaised = false;
       this.spawn("infantry", {x:2,y:-3});
       this.spawn("destroyer", {x:16,y:-20});
@@ -1370,7 +1384,7 @@ class Battle {
         ]);
     } else if (id === "breakwater") {
       for (const p of points) {
-        const b = this.make("turret", p, "enemy");
+        const b = this.make("shoreBattery", p, "enemy");
         Object.assign(b, { built: true, remaining: 0, queue: [], missionRole: "battery" });
         this.facilities.push(b);
       }
@@ -1456,10 +1470,11 @@ class Battle {
     this.warn("Relay wave " + wave + " from the " + (wave % 2 ? "north" : "west"), approach, 1, 8);
   }
   bridgeOperator() {
-    const house = this.operation.port.house;
+    const {house, eastHouse} = this.operation.port;
     let team = null;
     for (const u of this.units) {
-      if (u.hp <= 0 || u.aboard || !TYPES[u.type].infantry || distance(u,house) > 2.8) continue;
+      if (u.hp <= 0 || u.aboard || !TYPES[u.type].infantry) continue;
+      if (distance(u,house) > 2.8 && (!eastHouse || distance(u,eastHouse) > 2.8)) continue;
       if (team && team !== u.team) return "contested";
       team = u.team;
     }
@@ -1473,7 +1488,7 @@ class Battle {
       insidePortRect(u.x,u.y,deck, TYPES[u.type].hullLength ? TYPES[u.type].hullLength / 2 : unitRadius(u.type)));
     if (operator !== team || occupied) {
       if (team === "ally") this.events.push(operator === "contested" ? "Bridge house contested" :
-        operator !== team ? "Move infantry into the bridge house ring" : "Clear the crossing first");
+        operator !== team ? "Station infantry beside a bridge control house" : "Clear the crossing first");
       return false;
     }
     this.hq.bridgeRaised = !this.hq.bridgeRaised;
@@ -1482,9 +1497,6 @@ class Battle {
     return true;
   }
   missionMarkers() {
-    const port = this.operation.port;
-    if (port) return [{...port.house,label:"Bridge house",radius:2.8},
-      {...port.oilDistrict,label:"Oil district",radius:2},{...port.beach,label:"Landing beach",radius:1.4}];
     const id = this.operation.scenario;
     if (!id) return [];
     const p = this.operation.locations,
@@ -4267,7 +4279,7 @@ class Battle {
     const reserved = new Set([ferry?.id, islandFerry?.id, ...(ferry?.embarkIds || []),
       ...(islandFerry?.embarkIds || []), ...(ferry?.escortIds || [])]);
     if (this.operation.port) {
-      const house = this.operation.port.house;
+      const house = this.operation.port.eastHouse || this.operation.port.house;
       const crew = troops.find(u => u.bridgeCrew) || troops.find(u => TYPES[u.type].infantry && !u.raiding);
       if (crew) {
         crew.bridgeCrew = true;
@@ -4535,7 +4547,9 @@ class Battle {
       "helicopter",
       "interceptor",
     ];
-    if (this.operation.coastal && !this.operation.oppositeShore) {
+    if (this.operation.coastal && !this.operation.oppositeShore &&
+        (!this.operation.port?.eastHouse || buildings.some(b => b.type === "shipyard") ||
+         this.inBuildReach(waterBanks(this.enemy.y,this.operation)[1]-3, this.enemy.y, "enemy", buildings))) {
       pattern.splice(2, 0, "patrolBoat");
       pattern.push("monitor");
     }
@@ -4621,7 +4635,7 @@ class Battle {
     );
     // Only the unit that took the hit gets the firing contact. Sight and radar
     // stay unchanged, and unrelated units cannot acquire it through the fog.
-    if (t.hp > 0 && t.angle !== undefined && activeOpponent(t, u) && canEngage(t, u) &&
+    if (t.hp > 0 && t.angle !== undefined && !followingMove(t) && activeOpponent(t, u) && canEngage(t, u) &&
         !t.aboard && !t.onPad && !t.service && !t.fuelPad && !t.returningToDeck &&
         !t.carrierDefense && !t.strafe && !(TYPES[t.type].turnRate && t.stopped)) {
       const busy = [t.order, t.retaliation, t.airTarget].some(other =>
@@ -4768,13 +4782,13 @@ class Battle {
         }
       }
     }
-    if (u.retaliation && (!activeOpponent(u, u.retaliation) ||
+    if (u.retaliation && (followingMove(u) || !activeOpponent(u, u.retaliation) ||
         (u.holdingPosition && distance(u, u.retaliation) > range))) delete u.retaliation;
     let t = activeOpponent(u, u.order) ? u.order : u.retaliation;
     if (
       stats.turnRate &&
       !u.carrierDefense &&
-      !t &&
+      !followingMove(u) && !t &&
       u.airTarget?.hp > 0 &&
       !u.airTarget.aboard &&
       distance(u, u.airTarget) <= stats.range * 2.6
@@ -5044,9 +5058,11 @@ class Battle {
   objective() {
     if (this.operation.port) {
       const house = this.operation.port.house;
-      if (!this.inSight(house.x, house.y)) return "Scout the bridge house to check control of the crossing";
+      const east = this.operation.port.eastHouse;
+      if (!this.inSight(house.x, house.y) && !(east && this.inSight(east.x,east.y)))
+        return "Train infantry and send them to the bridge controls";
       const who = this.bridgeOperator();
-      return (this.hq.bridgeRaised ? "Harbor open" : "Road open") + " · " +
+      return (this.hq.bridgeRaised ? "Bridge raised" : "Bridge lowered") + " · " +
         (who === "ally" ? "You hold the bridge house" : who === "enemy" ? "Enemy holds bridge house" :
          who === "contested" ? "Bridge house contested" : "Send infantry to bridge house");
     }

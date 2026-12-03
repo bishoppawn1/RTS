@@ -308,6 +308,7 @@ const nearbyFields = {
 // Survey open water near each approach and farther along the shipping lanes.
 function offshoreFields(op) {
   if (!op.coastal) return [];
+  if (op.home && op.port) return [];
   if (op.port) return [["offshoreMetal",16,-37],["offshoreOil",17,-54]];
   const fields = [];
   for (const [i, y] of [8, -10, -30, -52, -73, 32].entries()) {
@@ -781,12 +782,29 @@ OPERATIONS.portMeridian = {
     alleys:[{x:-1.5,y:-17,w:1.1,d:10},{x:-1.5,y:-16,w:13,d:1.1}],
   },
 };
+// The closed harbor and its ring road belong to existing checkpoints.
+const originalPortMeridian = OPERATIONS.portMeridian;
+OPERATIONS.portMeridian = {
+  ...originalPortMeridian, seed: 46214, home: {x:-88,y:-16}, enemy: {x:88,y:-16},
+  shift: {x:89.2,y:29.4}, oil: {x:-84,y:-23}, spareFields: [], nearbyFields: [],
+  brief: "Start on opposite shores with a working mine and refinery. Contest the central oil district and crew the only drawbridge with infantry.",
+  coastline: [[-138,-16,11],[-78,-10,13],[-34,-7,9],[-20,-6,6],[-12,-6,6],
+    [6,-9,8],[45,-14,10],[106,-8,15]],
+  deposits: [["metal",-45,-21],["metal",45,-21],
+    ...[-1,1].flatMap(side => [[12,-22],[19,-12],[13,-4],[25,-24]].map(([x,y]) => ["oil",side*x,y]))],
+  frontier: [], roads: [[[-85,-13],[-58,-15],[-34,-16],[-7,-16]],[[7,-16],[34,-16],[58,-15],[85,-13]]],
+  port: {
+    deck:{x:0,y:-16,w:16,d:4}, house:{x:-9.5,y:-19.5}, eastHouse:{x:9.5,y:-19.5},
+    warehouses:[{x:-31,y:-26,w:6,d:3},{x:31,y:-26,w:6,d:3}], alleys:[],
+  },
+};
 function insidePortRect(x, y, rect, pad = 0) {
   return Math.abs(x - rect.x) < rect.w / 2 + pad && Math.abs(y - rect.y) < rect.d / 2 + pad;
 }
 function portRightOfWay(x, y, port) {
   return insidePortRect(x,y,port.deck,1) || Math.hypot(x-port.house.x,y-port.house.y)<2.8 ||
     port.warehouses.some(r => insidePortRect(x,y,r,1.2)) ||
-    Math.hypot(x-port.beach.x,y-port.beach.y)<2 ||
-    port.ring.some((end,i) => i && segmentDistance(x,y,port.ring[i-1],end)<2);
+    (port.eastHouse && Math.hypot(x-port.eastHouse.x,y-port.eastHouse.y)<2.8) ||
+    (port.beach && Math.hypot(x-port.beach.x,y-port.beach.y)<2) ||
+    port.ring?.some((end,i) => i && segmentDistance(x,y,port.ring[i-1],end)<2);
 }

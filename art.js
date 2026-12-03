@@ -1307,6 +1307,7 @@ function drawModel(p, type, opts) {
     }
     case "airTurret":
     case "seaTurret":
+    case "shoreBattery":
     case "turret": {
       const heading = p.rot,
         col = opts.team === "enemy" ? "#ab8269" : "#859680";
@@ -1315,7 +1316,7 @@ function drawModel(p, type, opts) {
       p.cyl(0, 0, 0.22, 0.6, 0.31, "#5e6d61", 8);
       p.rot = opts.aimAngle || 0;
       p.box(-0.4, -0.31, 0.52, 0.74, 0.62, 0.28, col);
-      if (type === "seaTurret") {
+      if (type === "seaTurret" || type === "shoreBattery") {
         p.box(0.2, -0.1, 0.62, 1.12, 0.2, 0.19, "#45545b");
         p.cyl(-0.32, 0, 0.8, 0.24, 0.18, "#a1a9a1", 8);
       } else if (type === "airTurret") {

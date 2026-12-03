@@ -2637,7 +2637,7 @@ test("ground routes reach mainland objectives on the same shore", () => {
 });
 
 test("fresh skirmishes deploy a scout car and foot scout near HQ", () => {
-  const skirmishes = vm.runInContext("Object.keys(OPERATIONS).filter(id => !OPERATIONS[id].scenario)", runtime);
+  const skirmishes = vm.runInContext("Object.keys(OPERATIONS).filter(id => !OPERATIONS[id].scenario && id !== 'portMeridian')", runtime);
   for (const id of skirmishes) {
     const b = new Battle(id);
     const allies = b.units.filter(u => u.team === "ally");
@@ -2912,7 +2912,7 @@ test("112-tile saves retain exploration and gain all six frontier resources exac
   assert.equal(unpackCheckpoint(packCheckpoint(migrated, raw.view)).battle.sites.length, b.sites.length);
 });
 
-test("both sides pursue a firing contact through fog, then resume their previous route", () => {
+test("both sides on Attack Move pursue a firing contact through fog, then resume the route", () => {
   for (const team of ["ally", "enemy"]) {
     const b = game("tidewater");
     b.nextDecision = 1e8;
@@ -2922,7 +2922,7 @@ test("both sides pursue a firing contact through fog, then resume their previous
     const battery = {...b.make("seaTurret", {x:18, y:-8.5}, other), built:true, queue:[]};
     b.facilities.push(battery);
     b.nav.rebuild();
-    b.command([boat], {x:19, y:-32}, null, "move");
+    b.command([boat], {x:19, y:-32}, null, "attackMove");
     const original = {...boat.goal};
     b.updateSight();
     if (team === "ally") assert(!b.spotted(battery));
@@ -2943,6 +2943,25 @@ test("both sides pursue a firing contact through fog, then resume their previous
     advance(sim, 0.1);
     assert(!unit.retaliation);
     assert.deepEqual({...unit.goal}, original);
+  }
+});
+
+test("Move reaches its waypoint under fire, then resumes normal engagement", () => {
+  for (const kind of ["move","context"]) {
+    const b = new Battle(), tank = b.spawn("tank",{x:-30,y:0}), foe = b.spawn("infantry",{x:-26,y:1},"enemy");
+    b.units = [tank,foe];
+    b.nextDecision = 1e8;
+    b.holdPosition([foe]);
+    b.command([tank], {x:-36,y:0}, null, kind);
+    b.hit(foe,tank);
+    assert(!tank.retaliation);
+    const targetHealth = foe.hp;
+    advance(b,2);
+    assert(tank.x < -31 && tank.goal && foe.hp === targetHealth);
+    advance(b,12);
+    assert(!tank.goal && Math.abs(tank.x+36)<.1);
+    b.hit(foe,tank);
+    assert.equal(tank.retaliation,foe);
   }
 });
 
@@ -4023,38 +4042,62 @@ test("attacks on friendly units mark separate encounters and refresh nearby warn
   assert.equal(b.attackZones.length, 0);
 });
 
-test("Port Meridian infantry control switches the truck route and opens the inner harbor", () => {
+test("Port Meridian has symmetric economies, central oil and one controllable land crossing", () => {
   const b = game("portMeridian"), port = b.operation.port, nav = b.nav;
-  const foot = b.units.find(u => u.team === "ally" && u.type === "infantry");
-  const ship = b.units.find(u => u.type === "destroyer"), harbor = {x:17,y:3};
-  const truck = {type:"truck",x:3,y:-8}, farBank = {x:31,y:-8};
-  const alley = nav.cell({x:-1.5,y:-14});
-  assert(nav.gridFor(foot)[alley] && !nav.gridFor(truck)[alley]);
-  assert(nav.clearSegment(truck,farBank,nav.cost));
-  assert(!nav.route(ship,harbor).length);
+  assert(b.hq.x < -80 && b.enemy.x > 80 && b.hq.y === b.enemy.y);
+  for (const home of [b.hq,b.enemy]) {
+    assert.deepEqual(Array.from(b.units.filter(u => u.team === home.team), u => u.type), ["truck"]);
+    assert.equal(b.refineries(home.team).length,1);
+    assert(b.sites.some(s => s.type === "metal" && s.team === home.team && s.built));
+    assert.equal(b.sites.filter(s => s.type === "oil" && Math.hypot(s.x-home.x,s.y-home.y) < 20).length,1);
+  }
+  assert.equal(b.sites.filter(s => s.type === "oil" && Math.hypot(s.x,s.y+16) < 30).length,8);
+  assert.equal(b.sites.filter(s => s.type === "oil" || s.type === "offshoreOil").length,10);
+  assert.equal(b.missionMarkers().length,0);
+  const west = {type:"tank",x:-11,y:-16}, east = {x:11,y:-16};
+  const ship = {type:"destroyer",x:0,y:-28}, upstream = {x:0,y:-4};
+  assert(nav.clearSegment(west,east,nav.cost));
+  assert(!nav.route(ship,upstream).length);
   assert(!b.bridgeOrder());
-  b.command([foot],{x:4,y:-9},null,"move");
-  advance(b,10);
+  const foot = b.spawn("infantry",{x:-13,y:-19.5});
+  b.command([foot],{x:port.house.x,y:port.house.y+1.5},null,"move");
+  advance(b,3);
   assert.equal(b.bridgeOperator(),"ally");
   const blocker = b.spawn("tank",port.deck);
   assert(!b.bridgeOrder());
-  blocker.x = 32;
+  blocker.x = 14;
   assert(b.bridgeOrder());
-  assert(!nav.clearSegment(truck,farBank,nav.cost));
-  const detour = nav.route(truck,farBank);
-  assert(detour.some(p => p.y >= 18));
-  assert(nav.route(ship,harbor).length && b.beachBerth(port.beach));
+  assert.notEqual(nav.groundRegion(west),nav.groundRegion(east));
+  assert(!nav.route(west,east).length && nav.route(ship,upstream).length);
   const saved = unpackCheckpoint(packCheckpoint(b,{camera:{x:0,y:0,zoom:1},selection:[]})).battle;
-  assert(saved.hq.bridgeRaised && saved.nav.route(ship,harbor).length);
-  const challenger = b.spawn("gunner",{x:4,y:-9},"enemy");
+  assert(saved.operation.port.eastHouse && saved.hq.bridgeRaised && saved.nav.route(ship,upstream).length);
+  b.spawn("gunner",{x:port.eastHouse.x,y:port.eastHouse.y+1.5},"enemy");
   assert.equal(b.bridgeOperator(),"contested");
   assert(!b.bridgeOrder("enemy"));
-  foot.x = -8;
-  Object.assign(ship,port.deck);
-  assert(!b.bridgeOrder(challenger.team));
-  ship.y = 2;
+  foot.x = -30;
+  const vessel = b.spawn("destroyer",port.deck);
+  assert(!b.bridgeOrder("enemy"));
+  vessel.y += 8;
   assert(b.bridgeOrder("enemy"));
-  assert(nav.clearSegment(truck,farBank,nav.cost));
+  assert(nav.clearSegment(west,east,nav.cost));
+  const legacy = new Battle("portMeridian","standard",7,true);
+  assert(unpackCheckpoint(packCheckpoint(legacy,{camera:{x:0,y:0,zoom:1},selection:[]})).battle.operation.port.ring);
+});
+
+test("Breakwater shore batteries hit ships and defeat a lone coastal monitor", () => {
+  const b = game("breakwater"), monitor = b.missionUnits("fleet")[0];
+  b.units = b.units.filter(u => u === monitor || u.team === "enemy");
+  const gun = b.facilities.find(s => s.missionRole === "battery");
+  monitor.x = gun.x - 7;
+  monitor.y = gun.y;
+  b.tick(.05);
+  assert(monitor.hp < monitor.maxHp && b.shots.some(s => s.source === "shoreBattery"));
+  for (const p of b.operation.locations) {
+    b.command([monitor],{x:p.x-5,y:p.y},null,"attackMove");
+    advance(b,85);
+    if (b.end) break;
+  }
+  assert.equal(b.end,"Fleet lost");
 });
 
 test("Relay Watch sends counterattacks to the relay and resumes their cadence from a checkpoint", () => {
@@ -4091,11 +4134,12 @@ test("resuming a western-bank Breakwater checkpoint moves only its surviving mis
   const fleet = game("breakwater"), batteries = fleet.facilities.filter(b => b.missionRole === "battery");
   fleet.facilities = fleet.facilities.filter(b => b !== batteries[0]);
   batteries[1].hp = 77;
-  for (const b of batteries.slice(1)) b.x = 1;
+  for (const b of batteries.slice(1)) { b.x = 1; b.type = "turret"; }
   for (const u of fleet.missionUnits("screen")) { u.x = 9; u.y += 2; }
   const saved = unpackCheckpoint(packCheckpoint(fleet,{camera:{x:0,y:0,zoom:1},selection:[]})).battle;
   assert.equal(saved.missionMarkers().length,2);
   assert.equal(saved.facilities.find(b=>b.id===batteries[1].id).hp,77);
+  assert(saved.facilities.every(b=>b.missionRole !== "battery" || b.type === "shoreBattery"));
   for (const p of saved.missionMarkers()) assert(p.x > waterBanks(p.y,saved.operation)[1]);
   for (const u of saved.missionUnits("screen"))
     assert(saved.missionMarkers().some(p=>p.y===u.y && p.x-u.x===6));

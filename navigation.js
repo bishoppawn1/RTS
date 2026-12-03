@@ -92,6 +92,7 @@ class Navigation {
       }
       for (const r of port.warehouses) this.blockFootprint(this.cost, r, r.w, r.d);
       this.blockFootprint(this.cost, port.house, 1.8, 1.3);
+      if (port.eastHouse) this.blockFootprint(this.cost, port.eastHouse, 1.8, 1.3);
     }
     for (const s of this.sim.structures) {
       const base = s === this.sim.hq || s === this.sim.enemy;
@@ -106,7 +107,7 @@ class Navigation {
         this.blockFootprint(this.deepWaterCost, s, w + 5.8, d + 5.8);
       }
     }
-    if (port) {
+    if (port?.alleys.length) {
       this.infantryCost = this.cost.slice();
       for (const r of port.alleys) this.blockFootprint(this.cost, r, r.w, r.d);
     }
@@ -217,6 +218,14 @@ class Navigation {
     return true;
   }
   route(u, goal, traffic = false, cost = this.gridFor(u)) {
+    const port = this.sim.operation.port;
+    if (port?.eastHouse) {
+      const water = TYPES[u.type].naval;
+      const blocked = water ? !this.sim.hq.bridgeRaised : this.sim.hq.bridgeRaised;
+      const axis = water ? "y" : "x";
+      if (blocked && (u[axis]-port.deck[axis]) * (goal[axis]-port.deck[axis]) < 0 &&
+          (water || riverSide(u,this.sim.operation) * riverSide(goal,this.sim.operation) === -1)) return [];
+    }
     const congestion = traffic ? new Map() : null;
     if (traffic) {
       // Penalize occupied cells instead of closing a narrow bridge or loading bay.

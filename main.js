@@ -995,13 +995,17 @@ function ui() {
   );
   $("clock").textContent = matchClock(sim.time);
   $("objective").textContent = sim.objective();
-  $("locateMission").hidden = !sim.missionMarkers().length;
+  $("locateMission").hidden = !sim.operation.port && !sim.missionMarkers().length;
+  $("locateMission").textContent = sim.operation.port ? "Locate bridge" : "Locate objective";
   const bridgeControl = $("bridgeControl");
   bridgeControl.hidden = !sim.operation.port;
   if (sim.operation.port) {
     bridgeControl.textContent = sim.hq.observedBridgeRaised ? "Lower bridge" : "Raise bridge";
-    bridgeControl.disabled = sim.bridgeOperator() !== "ally";
-    bridgeControl.title = "Station infantry in the bridge house ring to operate the span";
+    const operator = sim.bridgeOperator();
+    if (operator !== "ally")
+      bridgeControl.textContent = operator === "contested" ? "Bridge contested" : "Crew bridge";
+    bridgeControl.disabled = paused || operator === "contested";
+    bridgeControl.title = "Select infantry to send them to the bridge, then raise or lower the clear span";
   }
   $("threat").hidden = !sim.alert;
   const warning = sim.alert?.label || "";
@@ -1436,11 +1440,25 @@ mini.onpointermove = (e) => {
   if (mini.hasPointerCapture(e.pointerId) && e.buttons & 1) panMini(e);
 };
 $("bridgeControl").onclick = () => {
-  if (!paused) sim.bridgeOrder();
+  if (paused) return;
+  if (sim.bridgeOperator() === "ally") sim.bridgeOrder();
+  else {
+    const crew = selected.filter(u => u.team === "ally" && TYPES[u.type].infantry && u.hp > 0 && !u.aboard);
+    const port = sim.operation.port;
+    if (!crew.length) notify("Select infantry first. Train infantry at a barracks.");
+    else {
+      for (const station of [port.house, port.eastHouse].filter(Boolean)) {
+        const group = crew.filter(u => (port.eastHouse && u.x > port.deck.x ? port.eastHouse : port.house) === station);
+        if (group.length) sim.command(group, {x:station.x, y:station.y+1.5}, null, "move");
+      }
+      notify("Infantry moving to bridge controls");
+    }
+  }
   ui();
 };
 let markerIndex = 0;
 $("locateMission").onclick = () => {
+  if (sim.operation.port) { field.center(sim.operation.port.deck); return; }
   const marks = field.objectiveMarkers();
   if (marks.length) field.center(marks[markerIndex++ % marks.length]);
 };
@@ -2151,7 +2169,7 @@ function operationMenu() {
       context.fillRect(x - 1, y - 1, 2, 2);
     }
     for (const [point, color] of [
-      [id === "breakwater" ? {x:12,y:4} : id === "coldStart" ? {x:-9,y:3} : BASE, "#cde8ac"],
+      [id === "breakwater" ? {x:12,y:4} : id === "coldStart" ? {x:-9,y:3} : (op.home || BASE), "#cde8ac"],
       [id === "breakwater" ? op.locations[0] : op.enemy, "#efae8a"],
     ]) {
       const [x, y] = projection.screen(point.x, point.y);
@@ -2171,7 +2189,7 @@ function startOperation(id, pressure = sim.pressure) {
   const terrain = generateTerrain(battle);
   battle.nav = new Navigation(battle, terrain.things);
   const home = battle.homeAnchor;
-  const center = battle.fixedForces ? home : { x:-0.18, y:-1.33 };
+  const center = battle.fixedForces || battle.operation.home ? home : { x:-0.18, y:-1.33 };
   enterOperation(battle, terrain, { x:center.x, y:center.y, zoom:1 }, [home]);
   notify(sim.operation.name + " underway");
 }
@@ -2445,7 +2463,7 @@ function frame(now) {
   }
   if (!paused) requestFrame();
 }
-if (sim.fixedForces) field.center(sim.homeAnchor);
+if (sim.fixedForces || sim.operation.home) field.center(sim.homeAnchor);
 updateMission();
 cards();
 new ResizeObserver(() => {
