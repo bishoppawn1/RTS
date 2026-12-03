@@ -33,6 +33,7 @@ async function checkLobby() {
     }
     await pages[2].click("#leaveRoom");
     await host.locator("#roomCount").getByText("3/4").waitFor();
+    await host.selectOption("#lobbyMode", "coop");
     await host.click("#deployRoom");
     const guest = pages[1];
     await guest.waitForFunction(() => coop.running && sim.time > 0);

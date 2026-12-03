@@ -1442,3 +1442,19 @@ button.training-next {
 #roomCode { display: block; font: bold 32px var(--mono); letter-spacing: .18em; color: var(--mint); }
 #roomRoster { padding-left: 24px; line-height: 1.7; }
 #roomStatus:empty { display: none; }
+
+#lobbyMode { display: block; padding: 7px; margin: 4px 0 14px; }
+#versus { height: 100dvh; display: grid; grid-template-rows: auto minmax(0,1fr) auto; }
+.vs-bar, .vs-dock { display: flex; align-items: center; gap: 20px; padding: 14px 22px; background: var(--panel); }
+.vs-bar { border-bottom: 1px solid var(--border); }
+.vs-bar h1 { margin: 3px 0 0; font-size: 22px; }
+#vsBalance { margin-left: auto; font: 13px var(--mono); }
+#vsMap { display: block; width: 100%; height: 100%; background: #1b2624; touch-action: manipulation; }
+.vs-dock { border-top: 1px solid var(--border); align-items: flex-start; }
+.vs-dock p { margin: 5px 0 0; color: var(--dim); font-size: 14px; }
+.vs-dock > div:first-child { width: min(35vw, 340px); }
+#vsArmy { margin-left: auto; }
+#versus button { padding: 7px 11px; border-radius: 4px; border: 1px solid var(--border); background: #344035; }
+#versus button:disabled { opacity: .5; cursor: default; }
+#vsProduction { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+@media (max-width:650px) { .vs-bar,.vs-dock { gap: 8px; padding: 8px; } .vs-dock { flex-wrap: wrap; } .vs-dock > div:first-child { width: 100%; } #vsBalance { max-width: 130px; } }

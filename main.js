@@ -2355,7 +2355,7 @@ $("dialog").oncancel = (e) => {
   closeDialog();
 };
 addEventListener("keydown", (e) => {
-  if ($("lobby").open || e.target instanceof HTMLSelectElement) return;
+  if (versus.match || $("lobby").open || e.target instanceof HTMLSelectElement) return;
   const k = e.key.toLowerCase();
   if ($("dialog").open) {
     if (k === " " && e.target.tagName !== "BUTTON" && !sim.end) {
@@ -2424,7 +2424,7 @@ addEventListener("blur", () => {
   box = null;
 });
 function requestFrame() {
-  if (!frameId && !document.hidden) frameId = requestAnimationFrame(frame);
+  if (!versus.match && !frameId && !document.hidden) frameId = requestAnimationFrame(frame);
 }
 document.addEventListener("visibilitychange", () => {
   battleAudio.setQuiet(document.hidden || paused);
@@ -2439,7 +2439,7 @@ document.addEventListener("visibilitychange", () => {
 });
 function frame(now) {
   frameId = 0;
-  if (document.hidden) return;
+  if (versus.match || document.hidden) return;
   let dt = bound((now - last) / 1000, 0, 0.08);
   last = now;
   if (!paused && !document.hidden) {
@@ -2467,6 +2467,7 @@ if (sim.fixedForces || sim.operation.home) field.center(sim.homeAnchor);
 updateMission();
 cards();
 new ResizeObserver(() => {
+  if (versus.match) return;
   artKey = "";
   cards();
   ui();

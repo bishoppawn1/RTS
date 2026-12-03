@@ -4210,3 +4210,38 @@ test("bomber passes damage clustered ground enemies and spare aircraft and ships
   b.fireVolley(bomber, foes[0], {ally: [bomber], enemy: foes});
   assert.deepEqual(foes.map((o, i) => before[i] - o.hp), [64, 32, 0, 0]);
 });
+
+test("versus ownership, income, HQ elimination and victory use fixed commander slots", () => {
+  const VersusMatch = vm.runInContext("VersusMatch", runtime);
+  for (const count of [2, 3, 4]) {
+    const m = new VersusMatch(count);
+    assert.equal(new Set(m.players.map((p) => p.hq.id)).size, count);
+    const pad = m.entities.find((o) => o.seat === 1 && o.type === "helipad");
+    const build = { kind: "train", building: pad.id, type: "bomber" };
+    assert.equal(m.command(0, build), false);
+    assert(m.command(1, build));
+    assert.equal(m.players[0].metal, 420);
+    assert.equal(m.players[1].metal, 160);
+    for (let i = 0; i < 361; i++) m.tick(0.05);
+    const bomber = m.entities.find((o) => o.type === "bomber");
+    assert.equal(bomber.seat, 1);
+    const attack = {
+      kind: "order",
+      units: [bomber.id],
+      target: m.players[0].hq.id,
+      x: m.players[0].hq.x,
+      y: m.players[0].hq.y,
+    };
+    assert(!m.command(0, attack));
+    assert(m.command(1, attack));
+    for (let i = 0; i < 400; i++) m.tick(0.05);
+    assert(m.players[0].hq.hp < TYPES.hq.hp);
+    m.players[0].hq.hp = 0;
+    m.tick(0.05);
+    assert(!m.players[0].alive);
+    assert(!m.entities.some((o) => o.seat === 0));
+    for (let i = 2; i < count; i++) m.eliminate(i);
+    assert(m.finished && m.players[1].alive);
+    assert(!m.command(1, build));
+  }
+});

@@ -1,12 +1,13 @@
 "use strict";
 
 // The host sequences every order and clock tick on the same ordered channel.
-// Each browser runs the same Foothold simulation and renders its own camera.
+// Commander slots stay fixed from deployment until the match ends.
 const coop = (() => {
   const el = id => document.getElementById(id);
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const connections = new Map();
   let peer, uplink, code, host, roster = [], running = false;
+  let mode = "versus", seats = [];
   let version = 0, deadline, clock, library;
   const status = text => { el("roomStatus").textContent = text; };
   function render() {
@@ -16,9 +17,14 @@ const coop = (() => {
     el("roomCount").textContent = roster.length + "/4";
     el("roomRoster").replaceChildren(...roster.map((id, i) => {
       const li = document.createElement("li");
-      li.textContent = (i ? "Commander " + (i + 1) : "Host") + (id === peer?.id ? " (you)" : "");
+      const slot = running ? seats.indexOf(id) : i;
+      li.textContent = "Commander " + (slot + 1) + (slot === 0 ? " · Host" : "") + (id === peer?.id ? " (you)" : "");
       return li;
     }));
+    el("lobbyMode").value = mode;
+    el("lobbyMode").disabled = !host || running;
+    el("deployRoom").textContent = mode === "versus" ? "Start Versus" : "Start Foothold";
+    el("deployRoom").disabled = mode === "versus" && roster.length < 2;
     el("deployRoom").hidden = !host || running;
     el("leaveRoom").textContent = running ? "Leave match" : "Leave lobby";
     el("multiplayer").textContent = roster.length ? "Lobby · " + roster.length + "/4" : "Multiplayer";
@@ -28,7 +34,7 @@ const coop = (() => {
   }
   function rosterChanged() {
     roster = [peer.id, ...connections.keys()];
-    broadcast({type: "roster", roster});
+    broadcast({type: "roster", roster, mode});
     render();
   }
   function reset(message = "") {
@@ -41,6 +47,9 @@ const coop = (() => {
     roster = [];
     connections.clear();
     old?.destroy();
+    if (versus.match) versus.close();
+    seats = [];
+    mode = "versus";
     if (wasRunning) startOperation("foothold", "standard");
     el("createLobby").disabled = el("joinForm").querySelector("button").disabled = false;
     status(message);
@@ -53,19 +62,26 @@ const coop = (() => {
   function fail(message) { reset(message); show(); }
   function start() {
     running = true;
-    startOperation("foothold", "standard");
+    seats = [...roster];
+    if (mode === "versus") versus.start(seats.length, seats.indexOf(peer.id));
+    else startOperation("foothold", "standard");
     el("lobby").close();
     status("Match in progress.");
     render();
   }
   function step() {
+    if (versus.match) return versus.step();
     if (sim.end) return;
     sim.tick(0.05);
     if (sim.end) { ended = true; stop(); resultMenu(); }
   }
   function commit(command, sender) {
     broadcast({type: "command", command, sender});
-    applyCoopCommand(command, sender === peer.id);
+    applyOrder(command, sender);
+  }
+  function applyOrder(command, sender) {
+    if (versus.match) versus.command(seats.indexOf(sender), command, sender === peer.id);
+    else applyCoopCommand(command, sender === peer.id);
   }
   function incoming(c, generation) {
     c.on("open", () => {
@@ -85,23 +101,30 @@ const coop = (() => {
     c.on("close", () => {
       if (generation !== version || connections.get(c.peer) !== c) return;
       connections.delete(c.peer);
+      if (versus.match) {
+        const slot = seats.indexOf(c.peer);
+        broadcast({type: "forfeit", slot});
+        versus.leave(slot);
+      }
       rosterChanged();
     });
   }
   function join(generation) {
-    const c = uplink = peer.connect("iron-basin-v1-" + code, {reliable: true, serialization: "json"});
+    const c = uplink = peer.connect("iron-basin-v2-" + code, {reliable: true, serialization: "json"});
     c.on("data", m => {
       if (version !== generation || !m) return;
       if (m.type === "reject") return fail(m.reason);
       if (m.type === "roster") {
         clearTimeout(deadline);
         roster = m.roster;
-        status(running ? "Match in progress." : "Waiting for the host to start Foothold.");
+        mode = m.mode;
+        status(running ? "Match in progress." : "Waiting for the host to start.");
         render();
       }
       if (m.type === "start" && !running) start();
       if (running && m.type === "tick") step();
-      if (running && m.type === "command") applyCoopCommand(m.command, m.sender === peer.id);
+      if (running && m.type === "command") applyOrder(m.command, m.sender);
+      if (versus.match && m.type === "forfeit") versus.leave(m.slot);
     });
     c.on("close", () => { if (generation === version) fail("The host closed the connection."); });
   }
@@ -128,7 +151,7 @@ const coop = (() => {
       });
       await library;
       if (generation !== version) return;
-      peer = new Peer(create ? "iron-basin-v1-" + code : undefined);
+      peer = new Peer(create ? "iron-basin-v2-" + code : undefined);
       peer.on("connection", c => incoming(c, generation));
       peer.on("error", e => {
         if (version !== generation) return;
@@ -149,11 +172,16 @@ const coop = (() => {
   el("lobby").addEventListener("close", () => { if (!roster.length) reset(); });
   el("createLobby").onclick = () => connect(true);
   el("joinForm").onsubmit = e => { e.preventDefault(); connect(false); };
-  el("deployRoom").onclick = () => {
+  el("lobbyMode").onchange = () => {
     if (!host || running) return;
+    mode = el("lobbyMode").value;
+    rosterChanged();
+  };
+  el("deployRoom").onclick = () => {
+    if (!host || running || (mode === "versus" && roster.length < 2)) return;
     broadcast({type: "start"});
     start();
-    clock = setInterval(() => { if (!sim.end) { broadcast({type: "tick"}); step(); } }, 50);
+    clock = setInterval(() => { if (versus.match ? !versus.match.finished : !sim.end) { broadcast({type: "tick"}); step(); } }, 50);
   };
   el("leaveRoom").onclick = () => reset("You left the lobby.");
   return {

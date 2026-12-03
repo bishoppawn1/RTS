@@ -5114,3 +5114,243 @@ class Battle {
     return "Destroy the northern outpost";
   }
 }
+
+// Versus uses stable commander slots for both ownership and network orders.
+// Production prices, timers, matchups and unit models come from the regular roster.
+const VERSUS_ROSTER = {
+  barracks: ["infantry", "rocketeer"],
+  factory: ["scoutCar", "tank", "flakCarrier"],
+  helipad: ["interceptor", "bomber"],
+};
+class VersusMatch {
+  constructor(count) {
+    if (!Number.isInteger(count) || count < 2 || count > 4)
+      throw new Error("Versus requires two to four commanders");
+    this.entities = [];
+    this.players = [];
+    this.shots = [];
+    this.nextId = 1;
+    this.time = 0;
+    this.finished = false;
+    for (let seat = 0; seat < count; seat++) {
+      const a = (Math.PI * 2 * seat) / count + Math.PI / 4;
+      const place = (type, radius, side) =>
+        this.create(
+          type,
+          seat,
+          Math.cos(a) * radius - Math.sin(a) * side,
+          Math.sin(a) * radius + Math.cos(a) * side,
+        );
+      const hq = place("hq", 13, 0);
+      this.players.push({ hq, metal: 420, oil: 100, alive: true });
+      place("helipad", 12, -4);
+      place("factory", 12, 4);
+      place("barracks", 16, 2.5);
+      place("tank", 9, 1);
+      place("scoutCar", 9, -1);
+    }
+  }
+  create(type, seat, x, y) {
+    const o = {
+      id: this.nextId++,
+      type,
+      seat,
+      x,
+      y,
+      hp: TYPES[type].hp,
+      angle: Math.atan2(-y, -x),
+      cool: 0,
+    };
+    if (VERSUS_ROSTER[type]) o.queue = [];
+    if (TYPES[type].fixedWing) o.fuel = FLIGHT_FUEL;
+    this.entities.push(o);
+    return o;
+  }
+  eliminate(seat) {
+    if (!this.players[seat]?.alive) return;
+    this.players[seat].alive = false;
+    this.entities = this.entities.filter((o) => o.seat !== seat);
+    this.finished = this.players.filter((p) => p.alive).length <= 1;
+  }
+  command(seat, cmd) {
+    const player = this.players[seat];
+    if (this.finished || !player?.alive || !cmd) return false;
+    if (cmd.kind === "train") {
+      const b = this.entities.find(
+        (o) => o.id === cmd.building && o.seat === seat && o.hp > 0,
+      );
+      if (
+        !b?.queue ||
+        !VERSUS_ROSTER[b.type].includes(cmd.type) ||
+        b.queue.length >= 5
+      )
+        return false;
+      const stats = TYPES[cmd.type],
+        [metal, oil] = stats.cost;
+      if (player.metal < metal || player.oil < oil) return false;
+      player.metal -= metal;
+      player.oil -= oil;
+      b.queue.push({ type: cmd.type, left: stats.trainTime });
+      return true;
+    }
+    if (
+      cmd.kind !== "order" ||
+      !Array.isArray(cmd.units) ||
+      !Number.isFinite(cmd.x) ||
+      !Number.isFinite(cmd.y) ||
+      Math.abs(cmd.x) > 18 ||
+      Math.abs(cmd.y) > 18
+    )
+      return false;
+    const target = this.entities.find(
+      (o) => o.id === cmd.target && o.seat !== seat && o.hp > 0,
+    );
+    const army = this.entities.filter(
+      (o) =>
+        o.seat === seat && TYPES[o.type].trainTime && cmd.units.includes(o.id),
+    );
+    let ordered = false;
+    for (const [i, u] of army.entries()) {
+      if (target && !canEngage(u, target)) continue;
+      u.target = target;
+      const offset = army.length > 1 ? 0.55 * Math.sqrt(i) : 0;
+      u.goal = {
+        x: bound(cmd.x + offset * Math.cos(i * 2.4), -18, 18),
+        y: bound(cmd.y + offset * Math.sin(i * 2.4), -18, 18),
+      };
+      ordered = true;
+    }
+    return ordered;
+  }
+  move(u, dest, dt) {
+    const d = distance(u, dest),
+      step = TYPES[u.type].speed * dt;
+    if (d > 0.001) {
+      u.angle = Math.atan2(dest.y - u.y, dest.x - u.x);
+      u.x += (dest.x - u.x) * Math.min(1, step / d);
+      u.y += (dest.y - u.y) * Math.min(1, step / d);
+    }
+    return d <= step;
+  }
+  updateUnit(u, dt) {
+    const stats = TYPES[u.type];
+    u.cool = Math.max(0, u.cool - dt);
+    if (stats.fixedWing) {
+      const pad = this.entities.find(
+        (o) => o.seat === u.seat && o.type === "helipad" && o.hp > 0,
+      );
+      if (u.onPad && pad) {
+        u.fuel = Math.min(FLIGHT_FUEL, u.fuel + REFUEL_RATE * dt);
+        u.onPad = u.fuel < FLIGHT_FUEL;
+        return;
+      }
+      u.onPad = false;
+      u.fuel -= dt;
+      if (u.fuel <= 0) {
+        u.hp = 0;
+        return;
+      }
+      if (pad && u.fuel < distance(u, pad) / stats.speed + 3) {
+        u.returning = true;
+      }
+      if (pad && u.returning) {
+        if (this.move(u, pad, dt)) {
+          u.onPad = true;
+          u.returning = false;
+        }
+        return;
+      }
+    }
+    let target = u.target;
+    if (!target || target.hp <= 0 || !this.players[target.seat].alive)
+      target = u.target = null;
+    if (!target && u.goal) {
+      if (stats.fixedWing)
+        Battle.prototype.flyFighter.call(this, u, null, null, dt);
+      else if (this.move(u, u.goal, dt)) u.goal = null;
+      return;
+    }
+    if (!target) {
+      let nearest = stats.range;
+      for (const foe of this.entities) {
+        if (foe.seat === u.seat || foe.hp <= 0 || !canEngage(u, foe)) continue;
+        const d = distance(u, foe);
+        if (d <= nearest) {
+          nearest = d;
+          target = foe;
+        }
+      }
+    }
+    if (stats.fixedWing) {
+      Battle.prototype.flyFighter.call(this, u, target, null, dt);
+      return;
+    }
+    if (!target) return;
+    if (distance(u, target) > stats.range) {
+      this.move(u, target, dt);
+      return;
+    }
+    u.angle = Math.atan2(target.y - u.y, target.x - u.x);
+    this.fireVolley(u, target);
+  }
+  fireVolley(u, target) {
+    if (u.cool > 0) return;
+    const stats = TYPES[u.type];
+    u.cool = stats.reload;
+    this.shots.push({
+      x: u.x,
+      y: u.y,
+      z: unitAltitude(u),
+      target,
+      expires: this.time + 0.2,
+    });
+    const hit = (foe, factor) => {
+      foe.hp -= Math.max(
+        1,
+        Math.round(matchupDamage(stats, TYPES[foe.type]) * factor) -
+          (TYPES[foe.type].baseProtection || 0),
+      );
+    };
+    hit(target, 1);
+    if (stats.splash)
+      for (const foe of this.entities) {
+        if (
+          foe !== target &&
+          foe.hp > 0 &&
+          foe.seat !== u.seat &&
+          canEngage(u, foe) &&
+          distance(foe, target) <= stats.splash
+        )
+          hit(foe, 0.5);
+      }
+  }
+  tick(dt) {
+    if (this.finished) return;
+    this.time += dt;
+    this.shots = this.shots.filter((s) => s.expires > this.time);
+    for (const p of this.players)
+      if (p.alive) {
+        p.metal += 6 * dt;
+        p.oil += 2 * dt;
+      }
+    for (const o of this.entities.slice()) {
+      if (o.hp <= 0) continue;
+      const job = o.queue?.[0];
+      if (job && (job.left -= dt) <= 0) {
+        o.queue.shift();
+        const a = Math.atan2(-o.y, -o.x) + ((this.nextId % 5) - 2) * 0.25;
+        this.create(
+          job.type,
+          o.seat,
+          o.x + 2 * Math.cos(a),
+          o.y + 2 * Math.sin(a),
+        );
+      }
+      if (TYPES[o.type].trainTime) this.updateUnit(o, dt);
+    }
+    for (const [seat, p] of this.players.entries()) {
+      if (p.alive && p.hq.hp <= 0) this.eliminate(seat);
+    }
+    this.entities = this.entities.filter((o) => o.hp > 0);
+  }
+}

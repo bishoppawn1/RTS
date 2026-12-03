@@ -217,11 +217,19 @@
         <button id="manual"><i data-icon="keyboard"></i> Controls</button>
       </footer>
     </main>
+    <section id="versus" hidden aria-label="Versus battlefield">
+      <div class="vs-bar"><div><div class="eyebrow">IRON BASIN / VERSUS</div><h1>Four Corners</h1></div>
+        <div id="vsBalance"></div><button id="vsLobby">Lobby</button></div>
+      <canvas id="vsMap" aria-label="Battlefield. Select your units, then click a destination or an enemy."></canvas>
+      <section class="vs-dock"><div><b id="vsCommander"></b><p id="vsState" role="status"></p></div>
+        <div><b id="vsSelection"></b><div id="vsProduction"></div></div>
+        <button id="vsArmy">Select army</button></section>
+    </section>
     <dialog id="lobby" aria-labelledby="lobbyTitle">
-      <div class="dialogtop"><div class="eyebrow">IRON BASIN / CO-OP</div><button id="closeLobby" aria-label="Close lobby" data-icon="close"></button></div>
+      <div class="dialogtop"><div class="eyebrow">IRON BASIN / MULTIPLAYER</div><button id="closeLobby" aria-label="Close lobby" data-icon="close"></button></div>
       <h2 id="lobbyTitle">Multiplayer</h2>
       <div id="entry">
-        <p>Command the Foothold base with up to three friends.</p>
+        <p>Play with up to three friends.</p>
         <button id="createLobby" class="lobby-primary">Create lobby</button>
         <form id="joinForm">
           <label for="joinCode">Join code</label>
@@ -230,6 +238,8 @@
       </div>
       <div id="room" hidden>
         <small>JOIN CODE</small><strong id="roomCode"></strong>
+        <label for="lobbyMode">Match type</label>
+        <select id="lobbyMode"><option value="versus">Versus · separate bases</option><option value="coop">Co-op · shared base</option></select>
         <h3>Commanders <span id="roomCount"></span></h3><ol id="roomRoster"></ol>
         <button id="deployRoom" class="lobby-primary">Start Foothold</button>
         <button id="leaveRoom">Leave lobby</button>
@@ -253,7 +263,8 @@
       <div class="manual-sections">
         <details name="field-guide" open>
           <summary>Your first minutes</summary>
-          <p>For co-op, open <b>Multiplayer</b>. Create a lobby and share its six-character code, or enter a friend’s code to join. The host starts Foothold. Up to four commanders share troops and resources with independent cameras and selections. Keep the host tab open during play.</p>
+          <p>Choose Versus in the lobby for a two- to four-player free-for-all on Four Corners. Each commander starts with a separate HQ, barracks, factory, helipad, tank, scout car, 420 metal and 100 oil. Your base earns six metal and two oil per second. Select a facility to buy units, including bombers at the helipad. Select a unit or Select army, then click a destination or enemy. Each commander sees the whole battlefield. Losing an HQ or leaving eliminates that commander. The last HQ standing wins. Keep the host connected through the match.</p>
+          <p>For co-op, open <b>Multiplayer</b>. Create a lobby and share its six-character code, or enter a friend’s code to join. The host chooses Co-op and starts Foothold. Up to four commanders share troops and resources with independent cameras and selections. Keep the host tab open during play.</p>
           <ol>
             <li>
               On skirmish maps your mine, refinery and hauler are ready. On maps with starting scouts, send your Scout car and Skirmisher out from HQ to explore.
@@ -416,6 +427,7 @@
     <script src="navigation.js"></script>
     <script src="checkpoint.js"></script>
     <script src="audio.js"></script>
+    <script src="versus.js"></script>
     <script src="multiplayer.js"></script>
     <script src="main.js"></script>
   </body>
