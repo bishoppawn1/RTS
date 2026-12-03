@@ -1219,7 +1219,7 @@ const HORDE_BOSSES = [
 const REPAIR_HP_PER_METAL = 8;
 
 class Battle {
-  constructor(operationId = "foothold", pressure = "standard", layout = 7, legacyMission = false) {
+  constructor(operationId = "foothold", pressure = "standard", layout = 8, legacyMission = false) {
     this.operationId = Object.hasOwn(OPERATIONS, operationId)
       ? operationId
       : "foothold";
@@ -1230,6 +1230,7 @@ class Battle {
       (layout < 4 && EARLIER_FRONTS[this.operationId]) ||
       (layout === 4 && WESTERN_CAMPS[this.operationId]) ||
       (layout < 7 && COMPACT_FRONTS[this.operationId]) ||
+      (layout <= 7 && ORIGINAL_SKIRMISHES[this.operationId]) ||
       OPERATIONS[this.operationId];
     this.fixedForces = !!this.operation.fixedForces && !legacyMission;
     this.id = 0;
@@ -1277,6 +1278,7 @@ class Battle {
       ["oil", ...spareFields[1], false],
       ["metal", this.campX(-12), -44 + shift.y, true, "enemy"],
       ["oil", this.campX(-13), -48 + shift.y, false, "enemy"],
+      ...(this.operation.enemySpare || []).map(([x,y], i) => [i ? "oil" : "metal", x, y, false, "enemy"]),
     ].map(([type, x, y, built, team]) => ({
       ...this.make(type, { x, y }, team),
       built,
@@ -1288,7 +1290,7 @@ class Battle {
       ["metal", -18, -24],
       ["oil", -4, -21],
     ];
-    const outer = this.operation.ocean ? [] : OUTER_DEPOSITS;
+    const outer = this.operation.ocean || this.operation.enemySpare ? [] : OUTER_DEPOSITS;
     for (const deposit of [...midfield, ...outer, ...this.operation.frontier])
       this.addDeposit(...deposit);
     if (this.operation.scenario) this.spawn("tank", { x: 2.2, y: 3.9 });

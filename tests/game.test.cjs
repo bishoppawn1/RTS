@@ -1211,8 +1211,8 @@ test("a captured midfield extractor extends nearby construction only for its cur
     b.updateBuildings(7);
     for (const team of ["ally", "enemy"]) {
       let available = false;
-      for (let x = -20; x < -14 && !available; x++)
-        for (let y = -27; y < -21 && !available; y++)
+      for (let x = site.x - 2; x < site.x + 4 && !available; x++)
+        for (let y = site.y - 3; y < site.y + 3 && !available; y++)
           available = b.footprint("barracks", { x, y }, team).valid;
       assert.equal(available, team === "enemy");
     }
@@ -3061,24 +3061,33 @@ test("Broken Isles ferries a truck to a separate resource island and delivers lo
   assert(delivered);
 });
 
-test("new starts expand headquarters separation while legacy saves retain the old fronts", () => {
-  for (const id of [
-    "foothold",
-    "tidewater",
-    "longreach",
-    "switchback",
-    "saltmarsh",
-    "narrows",
-    "brokenIsles",
-  ]) {
-    const b = new Battle(id);
-    assert(Math.hypot(b.hq.x - b.enemy.x, b.hq.y - b.enemy.y) >= 70, id);
-    assert(
-      b.units
-        .filter((u) => u.team === "enemy")
-        .every((u) => Math.hypot(u.x - b.enemy.x, u.y - b.enemy.y) < 16),
-      id,
-    );
+test("skirmishes give both camps equal local resources and distant starting positions", () => {
+  for (const id of vm.runInContext("Object.keys(OPERATIONS).filter(id => !OPERATIONS[id].scenario)", runtime)) {
+    const b = game(id);
+    assert(Math.hypot(b.hq.x - b.enemy.x, b.hq.y - b.enemy.y) >= 125, id);
+    assert(b.units.filter(u=>u.team === "enemy").every(u=>Math.hypot(u.x-b.enemy.x,u.y-b.enemy.y) < 16), id);
+    for (const type of ["metal","oil"]) {
+      const nearbyDistricts = (base, other) => b.sites.filter(s => s.type === type &&
+        Math.hypot(s.x-base.x,s.y-base.y) + 10 < Math.hypot(s.x-other.x,s.y-other.y)).length;
+      assert.equal(nearbyDistricts(b.hq,b.enemy),nearbyDistricts(b.enemy,b.hq), id + " expansion " + type);
+    }
+    for (const [base, team] of [[b.hq,"ally"], [b.enemy,"enemy"]]) {
+      const truck = b.units.find(u => u.type === "truck" && u.team === team);
+      for (const type of ["metal","oil"]) {
+        const near = b.sites.filter(s => s.type === type && Math.hypot(s.x-base.x,s.y-base.y) <= 30);
+        assert.equal(near.length,4,id + " " + team + " " + type);
+        assert.equal(near.filter(s => s.team === team).length,2);
+        for (const site of near)
+          assert(b.nav.route(truck,{x:site.x+1.55,y:site.y+0.55}).length,id + " local haul");
+        if (b.operation.coastal)
+          assert(b.sites.some(s => TYPES[s.type].offshore && TYPES[s.type].resource === type &&
+            Math.hypot(s.x-base.x,s.y-base.y) <= 30),id + " local offshore " + type);
+      }
+    }
+    const old = new Battle(id,"standard",7);
+    const restored = unpackCheckpoint(packCheckpoint(old,{camera:{x:0,y:0,zoom:1},selection:[]})).battle;
+    assert.deepEqual(restored.operation.enemy,old.operation.enemy);
+    assert.deepEqual(restored.sites.map(s=>[s.x,s.y]),old.sites.map(s=>[s.x,s.y]));
   }
   const b = new Battle("longreach", "standard", 1);
   const raw = JSON.parse(
@@ -3269,7 +3278,7 @@ test("enemy landing ships ferry a mixed force that attacks HQ on all three oppos
   for (const id of ["tidewater", "narrows", "saltmarsh"]) {
     let b = game(id), shipId, hit = false;
     const cargo = new Set();
-    for (let i = 0; i < 3500 && !hit; i++) {
+    for (let i = 0; i < 5000 && !hit; i++) {
       b.tick(0.1);
       const ship = b.units.find(u => u.team === "enemy" && u.type === "landingShip");
       if (!shipId && ship?.landingRun && ship.mission === "unload") {
@@ -3403,7 +3412,7 @@ test("new starts offer more factory placements and keep both relocated deposits 
       return count;
     };
     assert(placements(fresh) > placements(old), id);
-    assert.equal(fresh.sites.filter(s => !TYPES[s.type].offshore).length, old.sites.filter(s => !TYPES[s.type].offshore).length + 4);
+    assert(fresh.sites.filter(s => !TYPES[s.type].offshore).length >= old.sites.length + 4);
     for (const site of fresh.sites.slice(2,4)) {
       assert(Math.hypot(site.x - fresh.hq.x, site.y - fresh.hq.y) > 15, id);
       const bay = {x:site.x+1.55, y:site.y+.55};

@@ -252,7 +252,7 @@ function unpackCheckpoint(text) {
     }
     if (restored.path?.length) restored.pathEnd = restored.path.at(-1);
   }
-  if (raw.layout !== undefined && ![1, 2, 3, 4, 5, 6, 7].includes(raw.layout)) invalid();
+  if (raw.layout !== undefined && ![1, 2, 3, 4, 5, 6, 7, 8].includes(raw.layout)) invalid();
   const legacyMission = (raw.operation === "safePassage" && !raw.canyon) ||
     (OPERATIONS[raw.operation].fixedForces && !raw.fixedForces);
   const b = new Battle(raw.operation, raw.pressure, raw.layout ?? 1, legacyMission);
