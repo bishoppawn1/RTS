@@ -3908,7 +3908,7 @@ test("super units require their domain research and deliver three distinct autom
   for (const [unit, factory, tech, lab, metal, oil, time] of [
     ["colossus","factory","advancedChassis","armory",2400,850,80],
     ["leviathan","shipyard","heavyHulls","navalBureau",3000,1200,95],
-    ["aegis","helipad","assaultAviation","avionicsLab",2200,1400,85],
+    ["aegis","helipad","assaultAviation","avionicsLab",1800,950,70],
   ]) {
     b.metal = b.oil = 10000;
     const producer = b.build(plot(b,factory),factory);
@@ -4244,4 +4244,33 @@ test("versus ownership, income, HQ elimination and victory use fixed commander s
     assert(m.finished && m.players[1].alive);
     assert(!m.command(1, build));
   }
+});
+
+test("construction earns only newly built HP and preserves damage through save and completion", () => {
+  const b = game();
+  const factory = b.build(plot(b, "factory"), "factory");
+  assert.equal(factory.hp, 0);
+  b.removeDestroyedStructures();
+  assert(b.facilities.includes(factory));
+  const tenth = TYPES.factory.buildTime / 10;
+  const near = (actual, expected) => assert(Math.abs(actual - expected) < 1e-8);
+  b.updateBuildings(tenth);
+  near(factory.hp, factory.maxHp * .10);
+  factory.hp -= factory.maxHp * .05;
+  b.updateBuildings(tenth);
+  near(factory.hp, factory.maxHp * .15);
+  const view = {camera: {x: 0, y: 0, zoom: 1}, selection: [factory]};
+  const save = packCheckpoint(b, view);
+  const restored = unpackCheckpoint(save);
+  const site = restored.selection[0];
+  restored.battle.updateBuildings(100);
+  near(site.hp, site.maxHp * .95);
+  const legacy = JSON.parse(save);
+  delete legacy.progressiveConstruction;
+  legacy.records.find(o => o.id === factory.id).hp = .95 * factory.maxHp;
+  near(unpackCheckpoint(JSON.stringify(legacy)).selection[0].hp, .15 * factory.maxHp);
+  factory.hp = 0;
+  b.updateBuildings(100);
+  b.removeDestroyedStructures();
+  assert(!b.facilities.includes(factory));
 });

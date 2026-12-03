@@ -41,7 +41,7 @@ Enemy reserves intercept armed threats near their supply trucks and facilities. 
 
 Open **Build** from anywhere on the map. Place facilities on the highlighted grid. Every tile must be within 10 tiles of a completed friendly building or HQ, or within 18 tiles of a completed construction pylon. Buildings under construction begin extending that reach when they finish. Completed extractors and offshore shipyards can support further expansion. Each footprint snaps to whole tiles. Roads, water, occupied tiles, deposits, loading areas, and units constrain placement. Metal mines and oil wells go directly on their matching deposits.
 
-Construction spends the cost and reserves the site immediately. Scaffolding and a percentage show progress. Extraction, the refinery’s free hauler, and unit production become available when construction finishes. Timers use game time and stop when paused.
+A new construction site starts at zero HP and gains health in proportion to work completed. Damage stays deducted through completion. A site destroyed during construction is lost. Construction spends the cost and reserves the site immediately. Scaffolding and a percentage show progress. Extraction, the refinery’s free hauler, and unit production become available when construction finishes. Timers use game time and stop when paused.
 
 | Building | Metal | Oil | Build time | Placement and purpose |
 | --- | ---: | ---: | ---: | --- |
@@ -228,10 +228,10 @@ On coastal operations, look for teal survey buoys over seabed metal and amber bu
 
 Every ship carries an independent anti-air gun, including carriers, tenders and landing ships. It automatically fires on the nearest enemy aircraft in range while the ship moves, attacks or supports the fleet. Right-click an enemy aircraft to give it priority without changing the ship’s current orders.
 
-The Colossus siege crawler fires seismic shells for 180 damage (360 against structures), with half damage to other surface enemies within 4.5 tiles of impact. The Leviathan dreadnought fires a broadside at up to four surface targets within 14 tiles. The Aegis sky fortress fires at air and surface targets and restores up to 150 HP to each other friendly unit within seven tiles every ten seconds. All three abilities operate automatically.
+The Colossus siege crawler fires seismic shells for 180 damage (360 against structures), with half damage to other surface enemies within 4.5 tiles of impact. The Leviathan dreadnought fires a broadside at up to four surface targets within 14 tiles. The Aegis sky fortress costs 1,800 metal and 950 oil, takes 70 seconds to train, fires for 82 damage against air and surface targets and restores up to 150 HP to each other friendly unit within seven tiles every ten seconds. All three abilities operate automatically.
 
 | Unit | Producer and research | Metal | Oil | Build time |
 | --- | --- | ---: | ---: | ---: |
 | Colossus siege crawler | Vehicle factory, Advanced chassis | 2,400 | 850 | 80 s |
 | Leviathan dreadnought | Shipyard, Heavy hulls | 3,000 | 1,200 | 95 s |
-| Aegis sky fortress | Helipad, Assault aviation | 2,200 | 1,400 | 85 s |
+| Aegis sky fortress | Helipad, Assault aviation | 1,800 | 950 | 70 s |

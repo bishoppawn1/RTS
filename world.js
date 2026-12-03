@@ -1089,7 +1089,7 @@ class Field {
       ...this.sim.structures,
       ...this.sim.units,
     ]
-      .filter((o) => !(o.hp <= 0) && this.visible(o.x, o.y, 145) &&
+      .filter((o) => (!o.id || standing(o)) && this.visible(o.x, o.y, 145) &&
         (o.id ? this.sim.spotted(o) : this.sim.inSight(o.x, o.y, this.sim.explored)))
       .sort(
         (a, b) => unitAltitude(a) - unitAltitude(b) || a.x + a.y - (b.x + b.y),

@@ -30,6 +30,7 @@ function packCheckpoint(battle, view) {
   const state = Object.fromEntries(matchFields.map((k) => [k, battle[k]]));
   const payload = {
     version: CHECKPOINT_VERSION,
+    progressiveConstruction: true,
     operation: battle.operationId,
     layout: battle.layout,
     ...(battle.fixedForces ? { fixedForces: true } : {}),
@@ -165,6 +166,12 @@ function unpackCheckpoint(text) {
       obj.maxHp <= 0
     )
       invalid();
+    if (!raw.progressiveConstruction && obj.remaining > 0 && TYPES[obj.type].buildTime && obj.hp > 0) {
+      const capacity = constructionCapacity(obj);
+      const damage = obj.maxHp - obj.hp;
+      // Preserve a surviving legacy site even if its old damage exceeds its new capacity.
+      obj.hp = Math.min(capacity, Math.max(1, capacity - damage));
+    }
     if (TYPES[obj.type].fixedWing && obj.fuel === undefined)
       obj.fuel = FLIGHT_FUEL;
     if (
@@ -475,7 +482,7 @@ function unpackCheckpoint(text) {
       zoom: bound(camera.zoom, CAMERA_ZOOM.min, CAMERA_ZOOM.max),
     },
     selection: selection.filter(
-      (o) => o && byId.get(o.id) === o && o.hp > 0 && !o.aboard,
+      (o) => o && byId.get(o.id) === o && standing(o) && !o.aboard,
     ),
   };
 }

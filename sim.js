@@ -513,8 +513,8 @@ const TYPES = {
   },
   aegis: {
     name: "Aegis sky fortress", role: "Restoration pulse heals nearby friendly units for 150 HP every 10 seconds",
-    cost: [2200, 1400], trainTime: 85, hp: 1900, altitude: 2.1, requires: "assaultAviation",
-    speed: 1.45, range: 9.5, damage: 62, reload: 1.7, antiAir: true, pulseHeal: 150,
+    cost: [1800, 950], trainTime: 70, hp: 1900, altitude: 2.1, requires: "assaultAviation",
+    speed: 1.45, range: 9.5, damage: 82, reload: 1.7, antiAir: true, pulseHeal: 150,
   },
   scoutCar: {
     name: "Scout car",
@@ -1162,6 +1162,14 @@ function cargoSpace(carrier, unit) {
   if (hold.landingCraft && unit.type === "truck") return 2;
   if (hold.landingCraft && cargo.armor) return 3;
   return hold.seats && cargo.infantry ? 1 : 0;
+}
+function constructionCapacity(building) {
+  return building.maxHp * bound(1 - building.remaining / TYPES[building.type].buildTime, 0, 1);
+}
+function standing(entity) {
+  // A newly placed foundation has zero HP until the first construction tick.
+  return entity.hp > 0 || (entity.hp === 0 && entity.remaining > 0 &&
+    entity.remaining === TYPES[entity.type].buildTime);
 }
 function occupiedSpace(carrier) {
   return carrier.passengers.reduce((sum, u) => sum + cargoSpace(carrier, u), 0);
@@ -2053,6 +2061,7 @@ class Battle {
       team,
       built: false,
       remaining: TYPES[type].buildTime,
+      hp: 0,
       queue: [],
     });
     this.nav?.rebuild();
@@ -2437,7 +2446,10 @@ class Battle {
   updateBuildings(dt) {
     for (const b of [...this.facilities, ...this.sites]) {
       if (b.remaining > 0) {
+        if (!standing(b)) continue;
+        const damage = Math.max(0, constructionCapacity(b) - b.hp);
         b.remaining = Math.max(0, b.remaining - dt);
+        b.hp = constructionCapacity(b) - damage;
         if (!b.remaining) {
           b.built = true;
           if (b.type === "refinery") {
@@ -4579,9 +4591,9 @@ class Battle {
     }
   }
   removeDestroyedStructures() {
-    const lost = [...this.facilities, ...this.sites].filter((b) => b.hp <= 0);
+    const lost = [...this.facilities, ...this.sites].filter((b) => !standing(b));
     if (!lost.length) return;
-    this.facilities = this.facilities.filter((b) => b.hp > 0);
+    this.facilities = this.facilities.filter(standing);
     for (const b of lost) {
       for (const u of this.units) {
         if (u.order === b) u.order = null;

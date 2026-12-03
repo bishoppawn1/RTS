@@ -980,8 +980,8 @@ function updateTrainingHint() {
 }
 function ui() {
   if (replayingCommand) return;
-  if (selected.some((o) => o.hp <= 0 || o.aboard || !sim.spotted(o))) {
-    selected = selected.filter((o) => o.hp > 0 && !o.aboard && sim.spotted(o));
+  if (selected.some((o) => !standing(o) || o.aboard || !sim.spotted(o))) {
+    selected = selected.filter((o) => standing(o) && !o.aboard && sim.spotted(o));
     cancelMode();
     cards();
   }
@@ -1038,18 +1038,14 @@ function ui() {
   let hp = selected.reduce((s, x) => s + Math.max(x.hp, 0), 0),
     max = selected.reduce((s, x) => s + x.maxHp, 0);
   $("healthtext").textContent = o?.remaining
-    ? Math.ceil(o.remaining) + "s to completion"
+    ? Math.ceil(hp) + " / " + max + " HP · " + Math.ceil(o.remaining) + "s to completion"
     : o?.built === false
       ? "UNDEVELOPED"
       : o
         ? Math.ceil(hp) + " / " + max + " HP"
         : "Select a unit or structure";
   $("health").style.width =
-    (o?.remaining
-      ? 100 * (1 - o.remaining / TYPES[o.type].buildTime)
-      : o && o.built !== false
-        ? (100 * hp) / max
-        : 0) + "%";
+    (o && (o.remaining || o.built !== false) ? (100 * hp) / max : 0) + "%";
   let detail = "";
   if (selected.length > 1 && TYPES[o.type].produces)
     detail =
