@@ -3430,20 +3430,34 @@ test("Field School advances through movement, hauling, production and an explici
   assert.equal(b.hq.missionState.step, 2);
   const well = b.build(b.sites[1], "oil");
   advance(b, 10);
-  assert(
-    b.assign(
-      b.units.find((u) => u.type === "truck"),
-      well,
-    ),
-  );
-  advance(b, 30);
+  assert.equal(b.hq.missionState.step, 3);
+  const factory = b.build(plot(b, "factory"), "factory");
+  assert.match(b.objective(), /under construction/);
+  advance(b, 15);
   assert.equal(b.hq.missionState.step, 4);
-  b = unpackCheckpoint(packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [] })).battle;
+  assert.match(b.objective(), /Factory Production, click Hauler/);
+  assert(b.train(factory, "truck"));
+  assert.match(b.objective(), /Hauler is queued/);
+  advance(b, 5);
+  const truck = b.missionUnits("trainingHauler")[0];
+  assert.equal(truck.sourceId, factory.id);
+  assert.equal(b.hq.missionState.step, 5);
+  assert(b.assign(truck, well));
+  assert.match(b.objective(), /Oil route assigned/);
+  advance(b, 40);
+  assert.equal(b.hq.missionState.step, 6);
+  const save = packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [] });
+  b = unpackCheckpoint(save).battle;
+  const legacy = JSON.parse(save);
+  const oldState = legacy.records.find(o => o.id === b.hq.id).missionState;
+  delete oldState.drills;
+  oldState.step = 4;
+  assert.equal(unpackCheckpoint(JSON.stringify(legacy)).battle.hq.missionState.step, 6);
   const barracks = b.build(plot(b, "barracks"), "barracks");
   advance(b, 9);
   assert(b.train(barracks, "infantry"));
   advance(b, 5);
-  assert.equal(b.hq.missionState.step, 6);
+  assert.equal(b.hq.missionState.step, 8);
   b.command([b.units.find((u) => u.type === "tank")], target, null, "attackMove");
   advance(b, 55);
   assert.equal(b.end, "Field training complete");

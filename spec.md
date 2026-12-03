@@ -18,7 +18,7 @@ The operation selector contains 16 missions. Operations 01–07 and 16 are skirm
 
 | Operation | Mission | Objective |
 | --- | --- | --- |
-| 08 | Field School | An untimed tutorial. Select and move a tank, construct an oil well, assign a hauler and deliver oil, build barracks, train infantry and attack-move against an unarmed practice target. |
+| 08 | Field School | An untimed tutorial. Select and move a tank, construct an oil well and vehicle factory, train a new hauler and use it to deliver oil, build barracks, train infantry and attack-move against an unarmed practice target. |
 | 09 | Relay Watch | Keep armed ground troops within five tiles of the relay for 45 uninterrupted seconds. Enemy ground troops contest it and reset progress. |
 | 10 | Oil Run | Deliver 650 oil in six minutes against a working enemy base. Oil spent on units or research still counts. |
 | 11 | Safe Passage | Lead at least two of three designated trucks through the pickets to the marked roadhead. Factory-built replacements cannot fulfill the contract. |

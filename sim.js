@@ -1307,6 +1307,7 @@ class Battle {
     if (!id) return;
     const points = this.operation.locations;
     const state = (this.hq.missionState = { step: 0 });
+    if (id === "fieldSchool") state.drills = 9;
     const unit = (type, point, role, team = "ally") => {
       const u = this.spawn(type, point, team);
       u.missionRole = role;
@@ -1451,15 +1452,21 @@ class Battle {
           case 1:
             return mark(p[0], "Driving range");
           case 2:
-          case 3:
             return mark(this.sites[1], "Oil field");
+          case 3:
+          case 6: {
+            const type = state.step === 3 ? "factory" : "barracks";
+            const building = this.facilities.find(b => b.team === "ally" && b.type === type);
+            return building ? mark(building, TYPES[type].name) : mark(this.hq, "Build near HQ", 5);
+          }
           case 4:
-            return mark(this.hq, "Construction area", 5);
+          case 7: {
+            const type = state.step === 4 ? "factory" : "barracks";
+            return mark(this.facilities.find(b => b.built && b.team === "ally" && b.type === type), TYPES[type].name);
+          }
           case 5:
-            return mark(
-              this.facilities.find((b) => b.built && b.team === "ally" && b.type === "barracks"),
-              "Barracks",
-            );
+            return [...mark(this.missionUnits("trainingHauler")[0], "New hauler", 1),
+              ...mark(this.sites[1], "Oil well")];
           default:
             return mark(p[1], "Practice target");
         }
@@ -1507,19 +1514,21 @@ class Battle {
         state.selectedTank,
         ally.some((u) => u.type === "tank" && distance(u, p[0]) <= 2),
         this.sites.some((s) => s.team === "ally" && s.type === "oil" && s.built),
-        state.assignedOil && this.stats.ally.oilDelivered > (state.oilBeforeAssignment ?? 0),
+        this.facilities.some(b => b.team === "ally" && b.type === "factory" && b.built),
+        this.missionUnits("trainingHauler").length > 0,
+        state.hauledOil,
         this.facilities.some((b) => b.team === "ally" && b.type === "barracks" && b.built),
         ally.some((u) => u.type === "infantry" && u.sourceId),
         state.attackOrdered && !this.missionUnits("practice").length,
       ];
       if (completed[state.step]) {
         state.step++;
-        if (state.step === 6) {
+        if (state.step === 8) {
           const target = this.spawn("truck", p[1], "enemy");
           target.missionRole = "practice";
           this.stopUnits([target]);
         }
-        if (state.step === 7) this.end = "Field training complete";
+        if (state.step === 9) this.end = "Field training complete";
       }
     } else if (id === "oilRun") {
       if (this.stats.ally.oilDelivered >= 650) this.end = "Oil contract fulfilled";
@@ -1589,21 +1598,32 @@ class Battle {
   scenarioObjective() {
     const s = this.hq.missionState;
     switch (this.operation.scenario) {
-      case "fieldSchool":
-        return (
-          "Drill " +
-          Math.min(7, s.step + 1) +
-          "/7 · " +
-          [
-            "Click your battle tank to select it.",
-            "Choose Move, then click inside the driving range ring.",
-            "Open Build (B), choose Oil well and click the marked oil field.",
-            "Select a supply truck, choose Assign route, then click the finished well. Wait for delivery.",
-            "Open Build, choose Barracks and place it on clear grid tiles near HQ.",
-            "Select your finished barracks, then choose Infantry to train a soldier.",
-            "Select your troops, choose Attack Move and click the practice target.",
-          ][Math.min(6, s.step)]
-        );
+      case "fieldSchool": {
+        const buildingType = s.step === 2 ? "oil" : s.step <= 4 ? "factory" : "barracks";
+        const buildings = (buildingType === "oil" ? this.sites : this.facilities)
+          .filter(b => b.team === "ally" && b.type === buildingType);
+        const unitType = s.step === 4 ? "truck" : "infantry";
+        const job = buildings.flatMap(b => b.queue || []).find(j => j.type === unitType);
+        let instruction = [
+          "Click Locate objective, then click the battle tank inside the ring.",
+          "With the tank selected, click Move (M) in Orders. Click the driving range ring and wait for the tank.",
+          "Click Build (B), choose Oil well, then click the marked oil field near HQ.",
+          "Click Build (B), choose Vehicle factory (190 metal), then click where all 4 × 3 tiles are green near HQ.",
+          "Click the finished Vehicle factory. In Factory Production, click Hauler (85 metal) once. It rolls out after 4 seconds.",
+          "Click the marked new hauler, click Assign route (R) in Orders, then click your finished Oil well. The hauler delivers to the refinery automatically.",
+          "Click Build (B), choose Barracks (110 metal), then click where all 3 × 2 tiles are green near HQ.",
+          "Click the finished Barracks. In Barracks Production, click Infantry (45 metal) once. Wait for the soldier to appear.",
+          "Click your battle tank or infantry. Click Attack Move (A) in Orders, then click inside the practice target ring.",
+        ][Math.min(8, s.step)];
+        const construction = buildings.find(b => b.remaining > 0);
+        if ([2, 3, 6].includes(s.step) && construction)
+          instruction = TYPES[buildingType].name + " is under construction. Wait " + Math.ceil(construction.remaining) + "s for it to finish.";
+        else if ((s.step === 4 || s.step === 7) && job)
+          instruction = TYPES[unitType].name + " is queued. Watch the building exit for your new unit.";
+        else if (s.step === 5 && this.missionUnits("trainingHauler").some(u => u.manual && u.job?.type === "oil"))
+          instruction = "Oil route assigned. Leave the hauler on this route until it unloads oil at your refinery.";
+        return "Drill " + Math.min(9, s.step + 1) + "/9 · " + instruction;
+      }
       case "relayWatch":
         return "Hold the relay with armed ground troops · " + Math.floor(s.held) + "/45 seconds";
       case "oilRun":
@@ -2019,6 +2039,8 @@ class Battle {
       (building.team === "ally" ? this.hq : this.enemy).rally ||
       null;
     unit.sourceId = building.id;
+    if (this.operation.scenario === "fieldSchool" && building.team === "ally" &&
+        building.type === "factory" && type === "truck") unit.missionRole = "trainingHauler";
     if (TYPES[type].flightDeck)
       for (const aircraft of ["interceptor", "strikeJet"])
         this.addDeckPlane(unit, aircraft);
@@ -2511,10 +2533,6 @@ class Battle {
     truck.hold = false;
     truck.job = site;
     truck.manual = site !== null;
-    if (this.operation.scenario === "fieldSchool" && truck.team === "ally" && site?.type === "oil" && !this.hq.missionState.assignedOil) {
-      this.hq.missionState.assignedOil = true;
-      this.hq.missionState.oilBeforeAssignment = this.stats.ally.oilDelivered;
-    }
     truck.progress = 0;
     truck.goal = null;
     return true;
@@ -2541,6 +2559,8 @@ class Battle {
         this.stats[u.team][u.cargoType + "Delivered"] += u.cargo;
         if (u.team === "ally" && u.cargoType === "oil")
           this.oilDelivered = true;
+        if (u.missionRole === "trainingHauler" && u.manual && u.job?.type === "oil" && u.cargoType === "oil")
+          this.hq.missionState.hauledOil = true;
         u.cargo = 0;
         if (!u.hold) u.goal = u.depot.rally || null;
         if (!u.manual) u.job = null;
@@ -3241,7 +3261,7 @@ class Battle {
       });
       if (!units.length) return;
     }
-    if (this.operation.scenario === "fieldSchool" && this.hq.missionState.step === 6 &&
+    if (this.operation.scenario === "fieldSchool" && this.hq.missionState.step === 8 &&
         units.some(u => u.team === "ally" && TYPES[u.type].damage) && kind === "attackMove" &&
         distance(p, this.operation.locations[1]) < 4) this.hq.missionState.attackOrdered = true;
     const ground = units.filter(

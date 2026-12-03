@@ -975,7 +975,8 @@ function ui() {
   } else if (o?.remaining) detail = "Under construction";
   else if (o === sim.hq) detail = "Sets the default rally point";
   else if (o?.type === "pylon") detail = "Build reach " + TYPES.pylon.buildRadius + " tiles · Sight " + sightRadius(o.type) + " tiles";
-  else if (["refinery", "seaRefinery"].includes(o?.type)) detail = "Receives metal and oil shipments";
+  else if (o?.type === "refinery") detail = "Receives shipments · Train more haulers at a Vehicle factory";
+  else if (o?.type === "seaRefinery") detail = "Receives shipments · Train sea haulers at a Shipyard";
   else if (TYPES[o?.type]?.research)
     detail = o.project
       ? PROJECTS[o.project.key].name +

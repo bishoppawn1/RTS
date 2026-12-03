@@ -379,7 +379,18 @@ function unpackCheckpoint(text) {
   if (b.operation.scenario) {
     const state = b.hq.missionState;
     if (!Number.isSafeInteger(state?.step) || state.step < 0) invalid();
-    if (b.operation.scenario === "fieldSchool" && state.step > 6) invalid();
+    if (b.operation.scenario === "fieldSchool") {
+      if (state.drills === undefined) {
+        if (state.step > 6) invalid();
+        if (state.step >= 4) state.step += 2;
+        state.drills = 9;
+        for (const u of b.units)
+          if (u.team === "ally" && u.type === "truck" &&
+              b.facilities.some(f => f.type === "factory" && f.id === u.sourceId))
+            u.missionRole = "trainingHauler";
+      }
+      if (state.drills !== 9 || state.step > 8) invalid();
+    }
     if (b.operation.scenario === "relayWatch" && !(Number.isFinite(state.held) && state.held >= 0)) invalid();
     if (b.operation.scenario === "lastLight" && (!Number.isSafeInteger(state.wave) || state.wave < 0 ||
         !Number.isSafeInteger(state.cleared) || state.cleared < 0 || state.cleared > state.wave ||

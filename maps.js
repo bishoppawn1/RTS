@@ -620,7 +620,7 @@ addMission(
   "08",
   "Field School",
   14067,
-  "A guided field exercise. Move a tank, run an oil route, train infantry and practice an attack. Take as long as you need.",
+  "A guided field exercise. Move a tank, build a vehicle factory, train a hauler, deliver oil, train infantry and practice an attack. Take as long as you need.",
   [
     [-6, 6],
     [-13, 12],
