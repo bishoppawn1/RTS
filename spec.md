@@ -14,7 +14,7 @@ The eight skirmishes cover 224 × 224 tiles. In fresh matches, the starting mine
 
 Port Meridian (operation 16) ends when an HQ falls. Move infantry into the bridge house ring and use Raise bridge or Lower bridge. Either side can operate the span with uncontested infantry. Clear vehicles, ships and foot traffic from the crossing first. Lowering it opens the shortcut to the oil district. Raising it opens the inner harbor to the starting destroyer and landing ship. The southern ring road stays open to trucks and armor. The warehouse alleys admit infantry. Locate objective cycles through the bridge house, oil district and landing beach.
 
-The operation selector contains 16 missions. Operations 01–07 and 16 are skirmishes. The eight missions below use separate checkpoint slots, objective text and cyan objective rings. **Locate objective** cycles through the rings on the field. Losing your HQ ends any mission.
+The operation selector contains 16 missions. Operations 01–07 and 16 are skirmishes. The eight missions below use separate checkpoint slots, objective text and cyan objective rings. **Locate objective** cycles through the rings on the field. On missions with a friendly HQ, losing it ends the mission.
 
 | Operation | Mission | Objective |
 | --- | --- | --- |
@@ -22,10 +22,12 @@ The operation selector contains 16 missions. Operations 01–07 and 16 are skirm
 | 09 | Relay Watch | Keep armed ground troops within five tiles of the relay for 45 uninterrupted seconds. Entering the ring triggers an infantry counterattack. Further waves alternate between northern and western approaches every 22 seconds of occupation, including an armored squad. Enemy ground troops in the ring reset the transmission. |
 | 10 | Oil Run | Deliver 650 oil in six minutes against a working enemy base. Oil spent on units or research still counts. |
 | 11 | Safe Passage | Lead at least two of three designated trucks through Copper Narrows, an open basin and the western gate. Twelve enemies in six positions defend the route to the roadhead. Older checkpoints retain the lake route. Factory-built replacements cannot fulfill the contract. |
-| 12 | Breakwater | Use a starting coastal monitor and two patrol boats to cross the inlet and silence three marked batteries on the enemy’s eastern shore. Hostile patrol boats guard the water beside the northern guns. |
-| 13 | Cold Start | Recover a light, battle and heavy tank, each starting at 20% health. Build a factory and repair all three. In part two, destroy the marked enemy outpost HQ and bring a surviving recovered tank within eight tiles to secure it. |
+| 12 | Breakwater | Use a starting coastal monitor and two patrol boats to cross the inlet and silence three marked batteries on the enemy’s eastern shore. Hostile patrol boats guard the water beside the northern guns. The three ships are your entire force. There is no base, construction or unit production. Losing the fleet ends the mission. |
+| 13 | Cold Start | Recover a light, battle and heavy tank, each starting at 20% health. Start with one repair-only factory and 91 metal, the exact cost to repair all three tanks. There is no income, construction or unit production. In part two, destroy the marked enemy outpost HQ and bring a surviving recovered tank within eight tiles to secure it. |
 | 14 | Air Bridge | Use the transport helicopter to bring four of six stranded riflemen to the home landing zone within four minutes. A hostile patrol moves in after 90 seconds. |
 | 15 | Last Light | Endless HQ defense. The first horde arrives after 55 seconds. Each cleared wave buys 18 seconds. Read the incoming formation in the objective and use Locate objective to cycle through the marked approaches. Helicopters accompany tank columns, and pincers attack from two directions simultaneously. Every fifth wave brings one boss with extra health. Heavy tanks, assault gunships and Colossus siege crawlers take turns leading these waves. The after-action report records waves cleared. |
+
+Earlier Cold Start and Breakwater checkpoints retain their starting forces and economy. Deploy again for the limited-force versions.
 
 Friendly troops, HQ and completed structures reveal nearby terrain on the field and tactical map. Sight normally reaches at least 11 tiles. Scout cars and aircraft see 15. Explored ground stays dim after observers leave, while enemy markers and labels disappear. Checkpoints retain exploration. On older saves, sight starts around surviving friendly forces.
 

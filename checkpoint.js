@@ -19,7 +19,7 @@ const matchFields = [
 ];
 function packCheckpoint(battle, view) {
   if (battle.end) throw new Error("This operation has ended");
-  const entities = [...battle.structures, ...battle.units];
+  const entities = [...new Set([battle.hq, battle.enemy, ...battle.structures]), ...battle.units];
   for (const u of battle.units)
     if (u.passengers) entities.push(...u.passengers);
   const byId = new Map(entities.map((o) => [o.id, o]));
@@ -32,6 +32,7 @@ function packCheckpoint(battle, view) {
     version: CHECKPOINT_VERSION,
     operation: battle.operationId,
     layout: battle.layout,
+    ...(battle.fixedForces ? { fixedForces: true } : {}),
     ...(battle.operation.canyon ? { canyon: true } : {}),
     mapSize: MAP.size,
     explored: battle.explored.join(""),
@@ -252,7 +253,9 @@ function unpackCheckpoint(text) {
     if (restored.path?.length) restored.pathEnd = restored.path.at(-1);
   }
   if (raw.layout !== undefined && ![1, 2, 3, 4, 5, 6, 7].includes(raw.layout)) invalid();
-  const b = new Battle(raw.operation, raw.pressure, raw.layout ?? 1, raw.operation === "safePassage" && !raw.canyon);
+  const legacyMission = (raw.operation === "safePassage" && !raw.canyon) ||
+    (OPERATIONS[raw.operation].fixedForces && !raw.fixedForces);
+  const b = new Battle(raw.operation, raw.pressure, raw.layout ?? 1, legacyMission);
   if (b.operation.coastal && !raw.eastShore)
     b.operation = { ...b.operation, eastShore: false };
   if (raw.attackZones !== undefined) {
@@ -424,12 +427,12 @@ function unpackCheckpoint(text) {
   }
   const bounds = [ORIGINAL_MAP, PREVIOUS_MAP, CAMPAIGN_MAP, MAP].find(map => map.size === (raw.mapSize ?? 80));
   if (!bounds) invalid();
-  if (bounds.size < CAMPAIGN_MAP.size) {
+  if (!b.fixedForces && bounds.size < CAMPAIGN_MAP.size) {
     for (const [type, x, y] of [...OUTER_DEPOSITS, ...b.operation.frontier])
       if (!b.sites.some(site => site.x === x && site.y === y)) b.addDeposit(type, x, y);
   }
   // Add offshore surveys to existing modern coastal saves without moving occupied structures.
-  if (b.layout >= 7 && !b.sites.some(site => TYPES[site.type].offshore)) {
+  if (!b.fixedForces && b.layout >= 7 && !b.sites.some(site => TYPES[site.type].offshore)) {
     for (const [type, x, y] of offshoreFields(b.operation))
       if (!b.structures.some(o => Math.abs(o.x - x) < 4 && Math.abs(o.y - y) < 3))
         b.addDeposit(type, x, y);

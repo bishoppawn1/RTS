@@ -705,6 +705,7 @@ addMission(
     [57.5, -29],
     [61.5, -42],
   ],
+  { fixedForces: true },
 );
 addMission(
   "coldStart",
@@ -712,13 +713,14 @@ addMission(
   "13",
   "Cold Start",
   68125,
-  "Recover three damaged tanks from the maintenance yard. Build a vehicle factory, repair all three tanks, then lead the column against the enemy outpost.",
+  "Recover three damaged tanks from the maintenance yard. Use the factory outpost and its repair metal to restore all three tanks, then lead the column against the enemy outpost.",
   [
     [-13, 7],
     [-16, 6],
     [-14, 10],
   ],
   {
+    fixedForces: true,
     lakes: [
       [-23, -7, 5, 8],
       [19, 12, 7, 4],

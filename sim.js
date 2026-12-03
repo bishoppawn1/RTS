@@ -1207,25 +1207,27 @@ const HORDE_BOSSES = [
   { type: "colossus", health: 1.25 },
 ];
 
+const REPAIR_HP_PER_METAL = 8;
+
 class Battle {
-  constructor(operationId = "foothold", pressure = "standard", layout = 7, legacyConvoy = false) {
+  constructor(operationId = "foothold", pressure = "standard", layout = 7, legacyMission = false) {
     this.operationId = Object.hasOwn(OPERATIONS, operationId)
       ? operationId
       : "foothold";
     this.layout = layout;
     this.operation =
-      (legacyConvoy && this.operationId === "safePassage" && originalConvoy) ||
+      (legacyMission && this.operationId === "safePassage" && originalConvoy) ||
       (layout === 1 && PREVIOUS_OPERATIONS[this.operationId]) ||
       (layout < 4 && EARLIER_FRONTS[this.operationId]) ||
       (layout === 4 && WESTERN_CAMPS[this.operationId]) ||
       (layout < 7 && COMPACT_FRONTS[this.operationId]) ||
       OPERATIONS[this.operationId];
-    const shift = this.operation.shift || { x: 0, y: 0 };
+    this.fixedForces = !!this.operation.fixedForces && !legacyMission;
     this.id = 0;
     this.orderId = 0;
     this.groups = [[], [], [], []];
     this.time = 0;
-    this.metal = 420;
+    this.metal = this.fixedForces ? 0 : 420;
     this.oil = 0;
     this.enemyStock = { metal: 420, oil: 0 };
     this.nextDecision = 3;
@@ -1248,6 +1250,16 @@ class Battle {
     this.oilDelivered = false;
     this.hq = this.make("hq", BASE);
     this.enemy = this.make("enemyHQ", this.operation.enemy, "enemy");
+    this.sites = [];
+    if (!this.fixedForces) this.prepareStartingBases(layout);
+    this.prepareMission();
+    if (!this.fixedForces && layout >= 7) for (const field of offshoreFields(this.operation)) this.addDeposit(...field);
+    this.visibleTiles = new Uint8Array(MAP.size ** 2);
+    this.explored = new Uint8Array(MAP.size ** 2);
+    this.updateSight();
+  }
+  prepareStartingBases(layout) {
+    const shift = this.operation.shift || { x: 0, y: 0 };
     const spareFields = layout >= 6 ? (this.operation.spareFields || expansionFields[this.operationId]) : [[-9, 3.4], [-10, -9]];
     this.sites = [
       ["metal", 0, -5.5, true],
@@ -1298,11 +1310,6 @@ class Battle {
       this.spawn("landingShip", {x:19,y:-25});
     }
     if (this.operation.canyon) this.sites = this.sites.filter(s => !onMesa(s.x, s.y, this.operation));
-    this.prepareMission();
-    if (layout >= 7) for (const field of offshoreFields(this.operation)) this.addDeposit(...field);
-    this.visibleTiles = new Uint8Array(MAP.size ** 2);
-    this.explored = new Uint8Array(MAP.size ** 2);
-    this.updateSight();
   }
   prepareMission() {
     const id = this.operation.scenario;
@@ -1332,9 +1339,15 @@ class Battle {
         unit("mechanic", { x: -7, y: 7 }, "escort");
       }
     } else if (id === "coldStart") {
+      if (this.fixedForces) {
+        const factory = this.make("factory", {x:-9,y:3});
+        this.facilities.push({...factory, built:true, remaining:0, queue:[]});
+        this.spawn("tank", {x:this.enemy.x-3,y:this.enemy.y+3}, "enemy");
+      }
       for (const [i, p] of points.entries()) {
         const u = unit(["lightTank", "tank", "heavyTank"][i], p, "salvage");
         u.hp = Math.ceil(u.maxHp * 0.2);
+        if (this.fixedForces) this.metal += Math.ceil((u.maxHp-u.hp) / REPAIR_HP_PER_METAL);
       }
     } else if (id === "airBridge") {
       unit("transport", { x: -3, y: 5 }, "rescue");
@@ -1597,6 +1610,7 @@ class Battle {
         this.end = "Convoy lost";
     } else if (id === "breakwater") {
       if (!this.facilities.some((b) => b.missionRole === "battery")) this.end = "Channel reopened";
+      else if (this.fixedForces && !this.missionUnits("fleet").length) this.end = "Fleet lost";
     } else if (id === "coldStart") {
       const tanks = this.missionUnits("salvage");
       const embarked = this.units.flatMap(u => u.passengers || []).filter(u => u.missionRole === "salvage" && u.hp > 0);
@@ -1609,6 +1623,11 @@ class Battle {
         if (state.step === 3) this.notice("Column restored · take your tanks to the marked enemy outpost");
         else if (state.step + [...tanks, ...embarked].filter(u => !u.restored).length < 3)
           this.end = "Recovery tank lost";
+        else if (this.fixedForces && !this.facilities.some(b => b.team === "ally" && b.type === "factory"))
+          this.end = "Repair outpost lost";
+        else if (this.fixedForces && this.metal < tanks.reduce((sum,u) =>
+          sum + (u.restored ? 0 : Math.ceil((u.maxHp-u.hp) / REPAIR_HP_PER_METAL)), 0))
+          this.end = "Insufficient metal to restore the column";
       }
       if (state.step === 3) {
         if (!tanks.length && !embarked.length) this.end = "Recovery column lost";
@@ -1689,7 +1708,8 @@ class Battle {
       case "coldStart":
         if (s.step === 3) return this.enemy.hp > 0 ? "Part 2/2 · Attack the marked enemy outpost with your repaired tanks" :
           "Part 2/2 · Bring a repaired tank into the outpost ring";
-        return "Part 1/2 · Build a factory and repair the tanks (V) · " + s.step + "/3 restored";
+        return (this.fixedForces ? "Part 1/2 · Select the damaged tanks and choose Repair (V)" :
+          "Part 1/2 · Build a factory and repair the tanks (V)") + " · " + s.step + "/3 restored";
       case "airBridge":
         return (
           "Use the helicopter to pick up (G) four riflemen and unload (U) in the home ring · " +
@@ -1842,7 +1862,12 @@ class Battle {
     account.metal -= metal * count;
     account.oil -= oil * count;
   }
+  get homeAnchor() {
+    if (!this.fixedForces) return this.hq;
+    return this.facilities.find(b => b.team === "ally") || this.units.find(u => u.team === "ally");
+  }
   get structures() {
+    if (this.fixedForces) return this.operationId === "coldStart" ? [this.enemy, ...this.facilities] : this.facilities;
     return [this.hq, this.enemy, ...this.sites, ...this.facilities];
   }
   refineries(team = "ally", type = "refinery") {
@@ -1979,7 +2004,7 @@ class Battle {
   }
   build(site, type, team = "ally") {
     if (
-      this.end ||
+      this.fixedForces || this.end ||
       !site ||
       !TYPES[type]?.buildTime ||
       (TYPES[type].coastal && !this.operation.coastal) ||
@@ -2203,6 +2228,7 @@ class Battle {
     return true;
   }
   productionBlock(buildings, type, team = "ally") {
+    if (this.fixedForces) return "This operation uses the issued force";
     if (this.end || !buildings.length) return "No available producer";
     for (const b of buildings) {
       if (
@@ -2324,7 +2350,7 @@ class Battle {
     ) {
       unit.serviceClock -= interval;
       stock.metal -= 1;
-      unit.hp = Math.min(unit.maxHp, unit.hp + 8);
+      unit.hp = Math.min(unit.maxHp, unit.hp + REPAIR_HP_PER_METAL);
       this.shots.push({
         x: station.x,
         y: station.y,

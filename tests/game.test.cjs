@@ -866,7 +866,7 @@ test("a barracks opening can win the inland and legacy western coast fronts with
     assert(b.build(plot(b, "refinery", mine), "refinery"));
     let fort, second;
     const sent = new Set(),
-      lineup = ["rocketeer", "infantry", "gunner", "medic"];
+      lineup = ["rocketeer", "rocketeer", "gunner", "medic"];
     let produced = 0,
       nextPush = 0;
     // Allow reinforcements time to cross the expanded front between pushes.
@@ -3609,11 +3609,16 @@ test("convoy, salvage, coastal batteries and air evacuation can be completed wit
   }
   assert.equal(convoy.end, "Convoy delivered");
   const recovery = game("coldStart"),
-    factory = recovery.build(plot(recovery, "factory"), "factory");
-  advance(recovery, 15);
+    factory = recovery.homeAnchor;
+  assert.equal(factory.type, "factory");
+  assert.equal(recovery.metal, 91);
+  assert.equal(recovery.structures.filter(b => b.team === "ally").length, 1);
+  assert.equal(recovery.units.filter(u => u.team === "ally").length, 3);
+  assert(!recovery.train(factory,"truck") && !recovery.build({x:-5,y:8},"barracks"));
   for (const tank of recovery.missionUnits("salvage")) assert(recovery.requestRepair(tank, factory));
   advance(recovery, 150);
   assert.equal(recovery.end, "");
+  assert.equal(recovery.metal,0);
   assert.match(recovery.objective(), /Part 2/);
   assert.equal(recovery.missionMarkers()[0].x, recovery.enemy.x);
   const attack = unpackCheckpoint(packCheckpoint(recovery,{camera:{x:0,y:0,zoom:1},selection:[]})).battle;
@@ -3621,6 +3626,9 @@ test("convoy, salvage, coastal batteries and air evacuation can be completed wit
   advance(attack, 250);
   assert.equal(attack.end, "Outpost secured");
   const fleet = game("breakwater");
+  assert.equal(fleet.structures.filter(b => b.team === "ally").length,0);
+  assert.equal(fleet.units.filter(u => u.team === "ally").length,3);
+  assert.equal(fleet.sites.length,0);
   for (const p of fleet.operation.locations) {
     const [west, east] = waterBanks(p.y, fleet.operation);
     assert(fleet.hq.x < west && p.x > east);
@@ -4079,4 +4087,30 @@ test("resuming a western-bank Breakwater checkpoint moves only its surviving mis
   for (const p of saved.missionMarkers()) assert(p.x > waterBanks(p.y,saved.operation)[1]);
   for (const u of saved.missionUnits("screen"))
     assert(saved.missionMarkers().some(p=>p.y===u.y && p.x-u.x===6));
+});
+
+test("fixed-force missions preserve their roster and repair budget through saves", () => {
+  const view = {camera:{x:0,y:0,zoom:1},selection:[]};
+  const repair = game("coldStart"), tanks = repair.missionUnits("salvage");
+  for (const tank of tanks) assert(repair.requestRepair(tank));
+  advance(repair, 9);
+  assert(repair.metal > 0 && repair.metal < 91);
+  const resumed = unpackCheckpoint(packCheckpoint(repair,view)).battle;
+  assert(resumed.fixedForces && resumed.homeAnchor.type === "factory");
+  assert.equal(resumed.metal,repair.metal);
+  advance(resumed,70);
+  assert.equal(resumed.hq.missionState.step,3);
+  assert.equal(resumed.metal,0);
+  const fleet = game("breakwater");
+  fleet.missionUnits("fleet")[0].hp = 0;
+  fleet.tick(.1);
+  const remaining = unpackCheckpoint(packCheckpoint(fleet,view)).battle;
+  assert.equal(remaining.sites.length,0);
+  assert.equal(remaining.missionUnits("fleet").length,2);
+  for (const ship of remaining.missionUnits("fleet")) ship.hp = 0;
+  remaining.tick(.1);
+  assert.equal(remaining.end,"Fleet lost");
+  const old = new Battle("coldStart","standard",7,true);
+  const legacy = unpackCheckpoint(packCheckpoint(old,view)).battle;
+  assert(!legacy.fixedForces && legacy.homeAnchor === legacy.hq && legacy.sites.length);
 });

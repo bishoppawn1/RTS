@@ -42,7 +42,7 @@ document
 const query = new URLSearchParams(location.search);
 let sim = new Battle(query.get("operation"), query.get("pressure")),
   field = new Field($("field"), sim),
-  selected = [sim.hq],
+  selected = [sim.homeAnchor],
   mode = null,
   cursor = null,
   touchFootprint = null,
@@ -193,6 +193,7 @@ function contextTypes() {
       (k) => PROJECTS[k].facility === o.type && !PROJECTS[k].legacy,
     );
   if (sim.canRally(o) && ["refinery", "seaRefinery"].includes(o.type)) return ["dispatch", "rally"];
+  if (sim.fixedForces && sim.canRally(o)) return ["rally"];
   if (sim.canRally(o)) return [...(TYPES[o.type].produces || []), "rally"];
   const units = selected.filter(
     (u) => u.team === "ally" && u.angle !== undefined,
@@ -214,7 +215,7 @@ function contextTypes() {
       : []),
     "patrol",
     ...(units.some((u) => TYPES[u.type].loadSize) ? ["haul"] : []),
-    ...(units.some((u) => !TYPES[u.type].infantry) ? ["repair"] : []),
+    ...(units.some((u) => !TYPES[u.type].infantry) && !(sim.fixedForces && sim.operationId === "breakwater") ? ["repair"] : []),
     ...(units.some(u => !TYPES[u.type].fixedWing) ? ["holdPosition"] : []),
     "halt",
   ];
@@ -631,7 +632,7 @@ $("closeQueue").onclick = () => showQueue(false);
 function cards() {
   const commands = contextTypes();
   const producer =
-    sim.canRally(selected[0]) && TYPES[selected[0].type].produces;
+    !sim.fixedForces && sim.canRally(selected[0]) && TYPES[selected[0].type].produces;
   $("commandTitle").textContent = producer
     ? TYPES[selected[0].type].panel.toUpperCase() + " PRODUCTION"
     : TYPES[selected[0]?.type]?.research
@@ -659,6 +660,7 @@ $("selectProducers").onclick = () => {
   else notify("Construction in progress");
 };
 function showBuild(open) {
+  if (open && sim.fixedForces) return;
   $("buildMenu").hidden = !open;
   $("openBuild").setAttribute("aria-expanded", String(open));
   if (open) {
@@ -1054,6 +1056,7 @@ function ui() {
         "s remaining"
       : TYPES[o.type].role;
   else if (TYPES[o?.type]?.defense) detail = TYPES[o.type].role;
+  else if (sim.fixedForces && o?.type === "factory") detail = "Repair outpost · 32 HP/s";
   else if (o?.built && TYPES[o.type].produces)
     detail = o.queue.length
       ? "Queue " +
@@ -1849,8 +1852,8 @@ canvas.onwheel = (e) => {
 $("zin").onclick = () => zoom(0.1);
 $("zout").onclick = () => zoom(-0.1);
 $("home").onclick = () => {
-  field.center(sim.hq);
-  choose([sim.hq]);
+  const target = sim.homeAnchor;
+  if (target) { field.center(target); choose([target]); }
 };
 function dialog(title, body, actions) {
   const d = $("dialog");
@@ -2063,13 +2066,13 @@ function operationMenu() {
     paintMapTerrain(context, projection, preview.width, preview.height, op);
     context.fillStyle = "#e5ca76";
     const deposits = [...op.frontier, ...(op.deposits || [])].map(([, x, y]) => [x, y]);
-    for (const [wx, wy] of [...deposits, ...(op.nearbyFields || nearbyFields[id])]) {
+    for (const [wx, wy] of op.fixedForces ? [] : [...deposits, ...(op.nearbyFields || nearbyFields[id])]) {
       const [x, y] = projection.screen(wx, wy);
       context.fillRect(x - 1, y - 1, 2, 2);
     }
     for (const [point, color] of [
-      [BASE, "#cde8ac"],
-      [op.enemy, "#efae8a"],
+      [id === "breakwater" ? {x:12,y:4} : id === "coldStart" ? {x:-9,y:3} : BASE, "#cde8ac"],
+      [id === "breakwater" ? op.locations[0] : op.enemy, "#efae8a"],
     ]) {
       const [x, y] = projection.screen(point.x, point.y);
       context.fillStyle = color;
@@ -2087,7 +2090,9 @@ function startOperation(id, pressure = sim.pressure) {
   const battle = new Battle(id, pressure);
   const terrain = generateTerrain(battle);
   battle.nav = new Navigation(battle, terrain.things);
-  enterOperation(battle, terrain, { x: -0.18, y: -1.33, zoom: 1 }, [battle.hq]);
+  const home = battle.homeAnchor;
+  const center = battle.fixedForces ? home : { x:-0.18, y:-1.33 };
+  enterOperation(battle, terrain, { x:center.x, y:center.y, zoom:1 }, [home]);
   notify(sim.operation.name + " underway");
 }
 function enterOperation(battle, terrain, camera, selection) {
@@ -2116,6 +2121,10 @@ function enterOperation(battle, terrain, camera, selection) {
   resume();
 }
 function updateMission() {
+  $("openBuild").hidden = sim.fixedForces;
+  const homeLabel = sim.fixedForces ? (sim.operationId === "coldStart" ? "Center on repair outpost" : "Center on fleet") : "Center on HQ";
+  $("home").title = homeLabel + " (H)";
+  $("home").setAttribute("aria-label",homeLabel);
   markerIndex = 0;
   $("operationNumber").textContent = "OPERATION " + sim.operation.number;
   $("operationName").textContent = sim.operation.name;
@@ -2356,6 +2365,7 @@ function frame(now) {
   }
   if (!paused) requestFrame();
 }
+if (sim.fixedForces) field.center(sim.homeAnchor);
 updateMission();
 cards();
 new ResizeObserver(() => {
