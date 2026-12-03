@@ -894,7 +894,7 @@ function aircraftModel(p, type, enemy) {
     color = enemy ? "#aa7861" : strike ? "#7e8b78" : "#83999b";
   const trim = enemy ? "#dab296" : "#b9c9ba",
     wing =
-      type === "maritimePlane"
+      type === "bomber" ? 1.5 : type === "maritimePlane"
         ? 1.27
         : strike || type === "twinTail"
           ? 1.08
@@ -917,6 +917,8 @@ function aircraftModel(p, type, enemy) {
       ],
       trim,
     );
+    if (type === "bomber")
+      for (const offset of [0.55, 1.05]) p.box(-0.49, side * offset - 0.085, 0.16, 0.58, 0.17, 0.2, trim);
     if (strike)
       p.line(
         [-0.33, side * 0.61, 0.2],
@@ -1404,6 +1406,7 @@ function drawModel(p, type, opts) {
     case "interceptor":
     case "maritimePlane":
     case "twinTail":
+    case "bomber":
     case "strikeJet":
       if (opts.bank)
         p.bank = { sin: Math.sin(opts.bank), cos: Math.cos(opts.bank) };
