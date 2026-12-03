@@ -2621,7 +2621,7 @@ test("ground routes reach mainland objectives on the same shore", () => {
     const b = game(id);
     assert.equal(b.operationId, id);
     const tank = b.units.find(u => u.type === "tank" && u.team === "ally");
-    const deposits = b.sites.filter(s => s.contested);
+    const deposits = b.sites.filter(s => s.contested && !TYPES[s.type].offshore);
     assert.equal(deposits.length, id === "saltmarsh" ? 24 : 22);
     layouts.add(JSON.stringify(deposits.map(s => [s.x, s.y])));
     for (const objective of [...deposits, b.enemy]) {
@@ -3123,7 +3123,7 @@ test("both starting economies deliver over 1300 metal in two minutes at the new 
 test("fresh operations add four dry metal and oil pairs while saved layouts keep their sites", () => {
   for (const id of ["foothold", "tidewater", "switchback", "longreach", "narrows", "saltmarsh", "brokenIsles"]) {
     const b = game(id), old = new Battle(id, "standard", 2);
-    const additions = b.sites.slice(-8);
+    const additions = b.sites.filter(s => !TYPES[s.type].offshore).slice(-8);
     assert.equal(additions.length, 8);
     for (const type of ["metal", "oil"])
       assert.equal(additions.filter(s => s.contested && s.type === type).length, 4);
@@ -3390,7 +3390,7 @@ test("new starts offer more factory placements and keep both relocated deposits 
       return count;
     };
     assert(placements(fresh) > placements(old), id);
-    assert.equal(fresh.sites.length, old.sites.length + 4);
+    assert.equal(fresh.sites.filter(s => !TYPES[s.type].offshore).length, old.sites.filter(s => !TYPES[s.type].offshore).length + 4);
     for (const site of fresh.sites.slice(2,4)) {
       assert(Math.hypot(site.x - fresh.hq.x, site.y - fresh.hq.y) > 15, id);
       const bay = {x:site.x+1.55, y:site.y+.55};
@@ -3852,4 +3852,55 @@ test("super units require their domain research and deliver three distinct autom
   assert.deepEqual(allies.map(u=>u.maxHp-u.hp),[50,50,200]);
   b.tick(0.1);
   assert.equal(allies[0].maxHp-allies[0].hp,50);
+});
+
+test("sea haulers deliver offshore metal and oil to sea refineries through a checkpoint", () => {
+  let b = game("tidewater");
+  b.nextDecision = 1e8;
+  b.metal = 3000;
+  b.oil = 300;
+  const mine = b.sites.find(s => s.type === "offshoreMetal");
+  const well = b.sites.find(s => s.type === "offshoreOil");
+  assert(!b.build(mine, "metal") && !b.build(well, "oil"));
+  assert(b.build(mine, mine.type) && b.build(well, well.type));
+  const yard = b.build(plot(b, "shipyard"), "shipyard");
+  assert(!b.footprint("seaRefinery", b.hq).valid);
+  b.updateBuildings(12);
+  assert(b.train(yard, "seaHauler"));
+  b.updateBuildings(7);
+  let boat = b.units.find(u => u.type === "seaHauler");
+  advance(b, 4);
+  assert.equal(boat.cargo, 0);
+  assert(!boat.depot);
+  const seaRefinery = b.build(plot(b, "seaRefinery"), "seaRefinery");
+  b.updateBuildings(12);
+  const truck = b.units.find(u => u.type === "truck");
+  assert(!b.assign(truck, mine));
+  assert(!b.assign(boat, truck.job));
+  assert(b.assign(boat, mine));
+  // Isolate the deliveries from the starting land economy.
+  b.stopUnits(b.units.filter(u => u.type === "truck"));
+  for (let i = 0; i < 800 && !boat.cargo; i++) b.tick(0.1);
+  assert.equal(boat.cargo, 85);
+  assert.equal(boat.depot, seaRefinery);
+  const loaded = unpackCheckpoint(packCheckpoint(b, {camera:{x:0,y:0,zoom:1}, selection:[boat]}));
+  b = loaded.battle;
+  boat = loaded.selection[0];
+  const metal = b.metal;
+  for (let i = 0; i < 800 && boat.cargo; i++) b.tick(0.1);
+  assert.equal(b.metal, metal + 85);
+  const oil = b.oil;
+  const rig = b.sites.find(s => s.id === well.id);
+  b.command([boat], rig, rig);
+  for (let i = 0; i < 2000 && b.oil === oil; i++) b.tick(0.1);
+  assert.equal(b.oil, oil + 85);
+  for (const id of ["tidewater", "narrows", "saltmarsh", "brokenIsles"]) {
+    const map = new Battle(id);
+    for (const type of ["offshoreMetal", "offshoreOil"]) {
+      const sites = map.sites.filter(s => s.type === type);
+      assert.equal(sites.length, 3, id);
+      assert(sites.every(s => inWater(s.x, s.y, map.operation, 3)));
+    }
+  }
+  assert(!new Battle("foothold").sites.some(s => TYPES[s.type].offshore));
 });

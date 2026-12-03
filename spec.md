@@ -210,6 +210,8 @@ GitHub Pages serves the static game from the root of the repository’s main bra
 
 ## Super units
 
+On coastal operations, look for teal survey buoys over seabed metal and amber buoys over offshore oil. Build a Seabed mine or Offshore oil rig on the matching buoy. Place a Sea refinery in open water within construction range, then train a Sea hauler at the Shipyard. The mine extracts 16 metal per second and the rig extracts 12 oil per second. The boat automatically collects up to 85 metal or oil per trip from reachable platforms and unloads at a friendly Sea refinery. Right-click a working platform to dedicate a boat to it, or use the refinery’s Hauler routes panel to switch routes.
+
 Every ship carries an independent anti-air gun, including carriers, tenders and landing ships. It automatically fires on the nearest enemy aircraft in range while the ship moves, attacks or supports the fleet. Right-click an enemy aircraft to give it priority without changing the ship’s current orders.
 
 The Colossus siege crawler fires seismic shells for 180 damage (360 against structures), with half damage to other surface enemies within 4.5 tiles of impact. The Leviathan dreadnought fires a broadside at up to four surface targets within 14 tiles. The Aegis sky fortress fires at air and surface targets and restores up to 150 HP to each other friendly unit within seven tiles every ten seconds. All three abilities operate automatically.

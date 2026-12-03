@@ -65,7 +65,7 @@ function notify(s) {
 }
 function buildTypes() {
   const types = ["refinery", "barracks", "factory", "metal", "oil", "helipad"];
-  if (sim.operation.coastal) types.push("shipyard");
+  if (sim.operation.coastal) types.push("shipyard", "seaRefinery", "offshoreMetal", "offshoreOil");
   types.push("pylon", "turret", "armory", "infantrySchool", "avionicsLab");
   if (sim.operation.coastal) types.push("navalBureau");
   types.push("airTurret");
@@ -173,7 +173,7 @@ function contextTypes() {
     return Object.keys(PROJECTS).filter(
       (k) => PROJECTS[k].facility === o.type && !PROJECTS[k].legacy,
     );
-  if (sim.canRally(o) && o.type === "refinery") return ["dispatch", "rally"];
+  if (sim.canRally(o) && ["refinery", "seaRefinery"].includes(o.type)) return ["dispatch", "rally"];
   if (sim.canRally(o)) return [...(TYPES[o.type].produces || []), "rally"];
   const units = selected.filter(
     (u) => u.team === "ally" && u.angle !== undefined,
@@ -190,10 +190,10 @@ function contextTypes() {
     ...(units.some((u) => TYPES[u.type].flightDeck)
       ? ["launchWing", "recoverWing", "autoLaunch"]
       : []),
-    ...(units.some((u) => u.type !== "truck" && !u.passengers)
+    ...(units.some((u) => !TYPES[u.type].loadSize && !u.passengers)
       ? ["attackMove", "patrol"]
       : []),
-    ...(units.some((u) => u.type === "truck") ? ["haul"] : []),
+    ...(units.some((u) => TYPES[u.type].loadSize) ? ["haul"] : []),
     ...(units.some((u) => !TYPES[u.type].infantry) ? ["repair"] : []),
     ...(units.some(u => !TYPES[u.type].fixedWing) ? ["holdPosition"] : []),
     "halt",
@@ -397,7 +397,7 @@ function updateRoutes() {
   if ($("routePanel").hidden) return;
   const refinery = selected[0];
   if (
-    refinery?.type !== "refinery" ||
+    !["refinery", "seaRefinery"].includes(refinery?.type) ||
     !refinery.built ||
     !sim.facilities.includes(refinery)
   ) {
@@ -405,9 +405,9 @@ function updateRoutes() {
     return;
   }
   const trucks = sim.units.filter(
-    (u) => u.type === "truck" && u.depot === refinery,
+    (u) => TYPES[u.type].loadSize && u.depot === refinery,
   );
-  const friendly = sim.sites.filter((s) => s.team === "ally"),
+  const friendly = sim.sites.filter((s) => s.team === "ally" && !!TYPES[s.type].offshore === !!TYPES[refinery.type].offshore),
     sites = friendly.filter((s) => s.built);
   const label = (site) =>
     TYPES[site.type].name +
@@ -421,6 +421,7 @@ function updateRoutes() {
   const host = $("truckRoutes");
   const signature = [
     refinery.id,
+    sim.nav?.version,
     sites.map((s) => s.id).join(","),
     trucks.map((t) => t.id).join(","),
   ].join("/");
@@ -433,12 +434,15 @@ function updateRoutes() {
       const name = document.createElement("label"),
         select = document.createElement("select"),
         detail = document.createElement("small");
-      name.textContent = "Hauler " + t.id;
+      name.textContent = TYPES[t.type].name + " " + t.id;
       select.id = "route-" + t.id;
       name.htmlFor = select.id;
       select.add(new Option("Automatic", "auto"));
-      for (const site of sites)
-        select.add(new Option(label(site), String(site.id)));
+      for (const site of sites) {
+        const option = new Option(label(site), String(site.id));
+        option.disabled = !sim.haulReachable(t, site);
+        select.add(option);
+      }
       select.onchange = () => {
         const site =
           select.value === "auto"
@@ -470,7 +474,7 @@ function updateRoutes() {
         : t.cargo
           ? "Delivering " + t.cargo + " " + t.cargoType
           : t.job?.loader === t.id
-            ? "Loading " + t.job.type
+            ? "Loading " + (TYPES[t.job.type].resource || t.job.type)
             : t.job
               ? "Collecting from " + label(t.job)
               : "Awaiting collection";
@@ -938,7 +942,7 @@ function ui() {
   } else if (o?.remaining) detail = "Under construction";
   else if (o === sim.hq) detail = "Sets the default rally point";
   else if (o?.type === "pylon") detail = "Build reach " + TYPES.pylon.buildRadius + " tiles · Sight " + sightRadius(o.type) + " tiles";
-  else if (o?.type === "refinery") detail = "Receives metal and oil shipments";
+  else if (["refinery", "seaRefinery"].includes(o?.type)) detail = "Receives metal and oil shipments";
   else if (TYPES[o?.type]?.research)
     detail = o.project
       ? PROJECTS[o.project.key].name +
@@ -972,14 +976,16 @@ function ui() {
   else if (o?.stopped) detail = "Stopped";
   else if (o?.service)
     detail = o.serviceStatus + " · " + TYPES[o.service.type].name;
-  else if (o?.type === "truck")
+  else if (TYPES[o?.type]?.loadSize)
     detail = o.cargo
       ? "Returning · " + o.cargo + " " + o.cargoType
       : o.job?.loader === o.id
-        ? "Loading " + o.job.type
+        ? "Loading " + (TYPES[o.job.type].resource || o.job.type)
         : o.job
-          ? "Hauling " + o.job.type
-          : "Ready";
+          ? "Hauling " + (TYPES[o.job.type].resource || o.job.type)
+          : o.type === "seaHauler" && !o.depot
+            ? "Waiting for a reachable sea refinery"
+            : "Ready";
   else if (o)
     detail =
       o.team === "enemy"
@@ -1500,8 +1506,8 @@ function order(ground, obj, kind = "context", append = false) {
     }
   }
   let dest = kind === "context" && obj?.team === "enemy" ? obj : ground;
-  if (kind === "haul") units = units.filter((u) => u.type === "truck");
-  if (kind === "patrol") units = units.filter((u) => u.type !== "truck");
+  if (kind === "haul") units = units.filter((u) => TYPES[u.type].loadSize);
+  if (kind === "patrol") units = units.filter((u) => !TYPES[u.type].loadSize);
   sim.command(units, dest, obj, kind === "haul" ? "context" : kind, append);
   point = { ...dest, until: performance.now() + 700 };
   notify(
@@ -1514,8 +1520,8 @@ function order(ground, obj, kind = "context", append = false) {
           : (kind === "context" || kind === "haul") &&
               sim.sites.includes(obj) &&
               obj.built &&
-              units.every((u) => u.type === "truck")
-            ? "Hauling route assigned"
+              units.every((u) => TYPES[u.type].loadSize)
+            ? units.some(u => u.job === obj) ? "Hauling route assigned" : "Choose a reachable extractor for this hauler"
             : kind === "context" && obj?.team === "enemy"
               ? "Attack order received"
               : "Move order received",
@@ -1562,7 +1568,7 @@ function click(p, e) {
         choose([built]);
       } else
         notify(
-          TYPES[mode].offshore
+          onGrid && TYPES[mode].offshore
             ? "Place the entire footprint on clear water within friendly build range"
             : onGrid
               ? "Use clear tiles within friendly build range and leave the exit open"
@@ -1596,7 +1602,7 @@ function click(p, e) {
         o.team === "enemy" ||
         (sim.sites.includes(o) &&
           o.built &&
-          selected.some((u) => u.type === "truck"))))
+          selected.some((u) => TYPES[u.type].loadSize))))
   ) {
     order(field.inverse(p.x, p.y), o, "context", e.shiftKey);
     return;

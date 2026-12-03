@@ -155,7 +155,7 @@ function unpackCheckpoint(text) {
           obj.contested &&
           !obj.built &&
           !obj.remaining &&
-          ["metal", "oil"].includes(obj.type))
+          TYPES[obj.type]?.extractionRate)
       ) ||
       ![obj.x, obj.y, obj.hp, obj.maxHp].every(Number.isFinite) ||
       obj.maxHp <= 0
@@ -367,7 +367,7 @@ function unpackCheckpoint(text) {
     b.enemy?.type !== "enemyHQ" ||
     !b.units.every((o) => TYPES[o.type].trainTime) ||
     !b.facilities.every((o) => Array.isArray(o.queue) && TYPES[o.type].tiles) ||
-    !b.sites.every((o) => o.type === "metal" || o.type === "oil")
+    !b.sites.every((o) => TYPES[o.type].extractionRate)
   )
     invalid();
   if (b.operation.scenario) {
@@ -386,6 +386,12 @@ function unpackCheckpoint(text) {
   if (bounds.size < CAMPAIGN_MAP.size) {
     for (const [type, x, y] of [...OUTER_DEPOSITS, ...b.operation.frontier])
       if (!b.sites.some(site => site.x === x && site.y === y)) b.addDeposit(type, x, y);
+  }
+  // Add offshore surveys to existing modern coastal saves without moving occupied structures.
+  if (b.layout >= 7 && !b.sites.some(site => TYPES[site.type].offshore)) {
+    for (const [type, x, y] of offshoreFields(b.operation))
+      if (!b.structures.some(o => Math.abs(o.x - x) < 4 && Math.abs(o.y - y) < 3))
+        b.addDeposit(type, x, y);
   }
   b.explored.fill(0);
   if (raw.explored !== undefined) {

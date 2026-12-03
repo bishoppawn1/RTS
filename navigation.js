@@ -77,6 +77,7 @@ class Navigation {
   rebuild() {
     this.bridgeLanes = new Map();
     this.groundRegions = null;
+    this.waterRegions = null;
     this.version++;
     this.waterCost.set(this.waterTerrain);
     this.deepWaterCost.set(this.deepWaterTerrain);
@@ -96,15 +97,22 @@ class Navigation {
     }
   }
   groundRegion(point) {
-    const cell = this.cell(point);
-    if (!this.cost[cell]) return null;
     this.groundRegions ||= new Int32Array(this.cost.length);
-    if (this.groundRegions[cell]) return this.groundRegions[cell];
-    // Diagonal movement cannot cut corners, so cardinal neighbors identify each landmass.
+    return this.connectedRegion(point, this.cost, this.groundRegions);
+  }
+  waterRegion(point) {
+    this.waterRegions ||= new Int32Array(this.waterCost.length);
+    return this.connectedRegion(point, this.waterCost, this.waterRegions);
+  }
+  connectedRegion(point, grid, regions) {
+    const cell = this.cell(point);
+    if (!grid[cell]) return null;
+    if (regions[cell]) return regions[cell];
+    // Diagonal movement cannot cut corners, so cardinal neighbors identify each connected region.
     const label = cell + 1,
       open = [cell],
       width = this.size;
-    this.groundRegions[cell] = label;
+    regions[cell] = label;
     for (let i = 0; i < open.length; i++) {
       const at = open[i],
         x = at % width;
@@ -114,8 +122,8 @@ class Navigation {
         x ? at - 1 : -1,
         x + 1 < width ? at + 1 : -1,
       ]) {
-        if (!this.cost[next] || this.groundRegions[next]) continue;
-        this.groundRegions[next] = label;
+        if (!grid[next] || regions[next]) continue;
+        regions[next] = label;
         open.push(next);
       }
     }

@@ -63,6 +63,7 @@ const TYPES = {
     plural: "shipyards",
     panel: "Shipyard",
     produces: [
+      "seaHauler",
       "patrolBoat",
       "monitor",
       "torpedoBoat",
@@ -620,6 +621,23 @@ const TYPES = {
     damage: 20,
     reload: 1.25,
     role: "Fast air support",
+  },
+  offshoreMetal: {
+    name: "Seabed mine", siteName: "Seabed metal deposit", resource: "metal",
+    coastal: true, offshore: true, cost: [165, 0], hp: 520, buildTime: 9, extractionRate: 16,
+  },
+  offshoreOil: {
+    name: "Offshore oil rig", siteName: "Offshore oil field", resource: "oil",
+    coastal: true, offshore: true, cost: [180, 0], hp: 500, buildTime: 10, extractionRate: 12,
+  },
+  seaRefinery: {
+    name: "Sea refinery", role: "Receives metal and oil from sea haulers",
+    tiles: [3, 2], coastal: true, offshore: true, cost: [170, 0], hp: 650, buildTime: 12,
+  },
+  seaHauler: {
+    name: "Sea hauler", role: "Ferries offshore metal and oil to a sea refinery",
+    naval: true, cost: [110, 0], hp: 170, trainTime: 7, speed: 2.6,
+    loadSize: 85, loadTime: 1.2, airDefense: { range: 5, damage: 8, reload: 1.5 },
   },
   metal: {
     name: "Metal mine",
@@ -1272,6 +1290,7 @@ class Battle {
       (this.operation.nearbyFields || nearbyFields[this.operationId]).forEach(([x, y], i) =>
         this.addDeposit(i % 2 ? "oil" : "metal", x, y));
     this.prepareMission();
+    if (layout >= 7) for (const field of offshoreFields(this.operation)) this.addDeposit(...field);
     this.visibleTiles = new Uint8Array(MAP.size ** 2);
     this.explored = new Uint8Array(MAP.size ** 2);
     this.updateSight();
@@ -1725,9 +1744,9 @@ class Battle {
   get structures() {
     return [this.hq, this.enemy, ...this.sites, ...this.facilities];
   }
-  refineries(team = "ally") {
+  refineries(team = "ally", type = "refinery") {
     return this.facilities.filter(
-      (p) => p.type === "refinery" && p.team === team && p.built && p.hp > 0,
+      (p) => p.type === type && p.team === team && p.built && p.hp > 0,
     );
   }
   inBuildReach(x, y, team, structures) {
@@ -1850,7 +1869,10 @@ class Battle {
       site.type === type &&
       (site.team === team || (site.contested && site.team === "neutral")) &&
       !site.built &&
-      !site.remaining
+      !site.remaining &&
+      (!TYPES[type].offshore || !this.units.some(u => TYPES[u.type].naval && u.hp > 0 &&
+        Math.abs(u.x - site.x) < 1.9 + unitRadius(u.type) &&
+        Math.abs(u.y - site.y) < 1.5 + unitRadius(u.type)))
     );
   }
   build(site, type, team = "ally") {
@@ -1881,7 +1903,7 @@ class Battle {
   exitPoint(building, type) {
     const width =
       (building.savedTiles || TYPES[building.type]?.tiles)?.[0] || 3;
-    if (building.type === "shipyard") {
+    if (TYPES[building.type]?.offshore) {
       const large = TYPES[type]?.hullLength;
       const point = mapPoint(
         building.x + (building.team === "enemy" && this.operation.oppositeShore ? -1 : 1) * (width / 2 + (large ? 3.25 : 1)),
@@ -1943,7 +1965,7 @@ class Battle {
       !TYPES[building.type].produces?.every((type) => TYPES[type].altitude)
         ? navigation.snap(
             dest,
-            building.type === "shipyard"
+            TYPES[building.type].offshore
               ? navigation.waterCost
               : navigation.cost,
           )
@@ -1964,7 +1986,7 @@ class Battle {
     if (TYPES[type].flightDeck)
       for (const aircraft of ["interceptor", "strikeJet"])
         this.addDeckPlane(unit, aircraft);
-    if (type !== "truck") {
+    if (!TYPES[type].loadSize) {
       if (!unit.goal && unit.team === "enemy") {
         const y = Math.max(MAP.top + 1, this.enemy.y - 2);
         const muster = TYPES[type].naval
@@ -2428,15 +2450,23 @@ class Battle {
     if (TYPES[u.type].armor) u.aimAngle = u.angle;
     return !intermediate && step === d && (!routed || u.path.length === 1);
   }
+  haulReachable(unit, building) {
+    if (!!TYPES[unit.type].naval !== !!TYPES[building.type].offshore) return false;
+    if (!TYPES[unit.type].naval)
+      return islandRegion(unit, this.operation) === islandRegion(building, this.operation);
+    if (!this.nav) return true;
+    const dock = this.exitPoint(building);
+    const region = this.nav.waterRegion(unit);
+    return region !== null && distance(building, dock) < 5 && this.nav.waterRegion(dock) === region;
+  }
   assign(truck, site) {
-    if (truck?.type !== "truck" || truck.hp <= 0) return false;
+    if (!TYPES[truck?.type]?.loadSize || truck.hp <= 0) return false;
     if (
       site !== null &&
       (!this.sites.includes(site) ||
         !site.built ||
         truck.team !== site.team ||
-        islandRegion(truck, this.operation) !==
-          islandRegion(site, this.operation))
+        !this.haulReachable(truck, site))
     )
       return false;
     if (truck.job?.loader === truck.id) truck.job.loader = null;
@@ -2454,21 +2484,22 @@ class Battle {
     return true;
   }
   route(u, dt) {
+    const stats = TYPES[u.type];
     if (
       !u.depot?.built ||
       u.depot.hp <= 0 ||
-      islandRegion(u, this.operation) !== islandRegion(u.depot, this.operation)
+      !this.haulReachable(u, u.depot)
     )
-      u.depot = this.refineries(u.team)
+      u.depot = this.refineries(u.team, stats.naval ? "seaRefinery" : "refinery")
         .filter(
           (b) =>
-            islandRegion(b, this.operation) === islandRegion(u, this.operation),
+            this.haulReachable(u, b),
         )
         .sort((a, b) => distance(u, a) - distance(u, b))[0];
     if (!u.depot) return;
     if (u.cargo) {
       const dock = this.exitPoint(u.depot);
-      this.move(u, dock, dt, TYPES.truck.speed);
+      this.move(u, dock, dt, stats.speed);
       if (distance(u, dock) < 0.32) {
         this.stock(u.team)[u.cargoType] += u.cargo;
         this.stats[u.team][u.cargoType + "Delivered"] += u.cargo;
@@ -2480,6 +2511,7 @@ class Battle {
       }
       return;
     }
+    if (u.job && stats.naval && !this.haulReachable(u, u.job)) this.assign(u, null);
     if (!u.job) {
       const waiting = new Map();
       for (const other of this.units)
@@ -2495,12 +2527,12 @@ class Battle {
       for (const site of this.sites) {
         if (site.team !== u.team || !site.built || site.hp <= 0) continue;
         if (
-          islandRegion(u, this.operation) !== islandRegion(site, this.operation)
+          !this.haulReachable(u, site)
         )
           continue;
-        const tripSeconds = (distance(u, site) + distance(site, u.depot)) / TYPES.truck.speed;
-        const available = site.reserve - TYPES.truck.loadSize * (waiting.get(site) || 0);
-        const score = available / (TYPES.truck.loadTime + tripSeconds);
+        const tripSeconds = (distance(u, site) + distance(site, u.depot)) / stats.speed;
+        const available = site.reserve - stats.loadSize * (waiting.get(site) || 0);
+        const score = available / (stats.loadTime + tripSeconds);
         if (score > best) {
           best = score;
           u.job = site;
@@ -2509,18 +2541,18 @@ class Battle {
     }
     const s = u.job;
     if (!s) return;
-    const p = { x: s.x + 1.55, y: s.y + 0.55 };
+    const p = stats.naval ? this.exitPoint(s) : { x: s.x + 1.55, y: s.y + 0.55 };
     const waiting = s.loader !== null && s.loader !== u.id;
-    this.move(u, p, dt, TYPES.truck.speed);
+    this.move(u, p, dt, stats.speed);
     if (distance(u, p) >= 0.45 || waiting || s.reserve < 1) return;
     if (s.loader === null) {
       if (s.reserve < 12) return;
       s.loader = u.id;
     }
     u.progress += dt;
-    if (u.progress >= TYPES.truck.loadTime) {
-      u.cargo = Math.min(TYPES.truck.loadSize, Math.floor(s.reserve));
-      u.cargoType = s.type;
+    if (u.progress >= stats.loadTime) {
+      u.cargo = Math.min(stats.loadSize, Math.floor(s.reserve));
+      u.cargoType = TYPES[s.type].resource || s.type;
       u.goal = s.rally || null;
       s.reserve -= u.cargo;
       s.loader = null;
@@ -3128,7 +3160,7 @@ class Battle {
       if (u.job?.loader === u.id) u.job.loader = null;
       u.job = null;
       u.progress = 0;
-      u.hold = u.type === "truck";
+      u.hold = !!TYPES[u.type].loadSize;
       u.stopped = true;
     }
   }
@@ -3252,7 +3284,7 @@ class Battle {
       if (u.onPad) return;
       if (
         kind === "context" &&
-        u.type === "truck" &&
+        TYPES[u.type].loadSize &&
         this.sites.includes(target) &&
         target.built &&
         target.team === u.team
@@ -3418,7 +3450,7 @@ class Battle {
     const scout = troops.find(u => u.type === "scoutCar" && !u.service && !u.retaliation);
     if (scout && (!scout.scouting || !scout.goal || this.time >= scout.nextSearch)) {
       // Survey known resource locations, independent of who currently owns them.
-      const sites = this.sites.filter((s) => s.contested && (!this.operation.oppositeShore ||
+      const sites = this.sites.filter((s) => s.contested && !TYPES[s.type].offshore && (!this.operation.oppositeShore ||
         islandRegion(s, this.operation) === islandRegion(scout, this.operation)));
       const index = (this.enemy.searchIndex || 0) % sites.length;
       const site = sites[index];
@@ -3475,6 +3507,7 @@ class Battle {
     return length;
   }
   enemyHaulDistance(depot, site) {
+    if (TYPES[site.type].offshore) return Infinity;
     if (!this.haulDistances || this.haulMapVersion !== this.nav?.version) {
       this.haulMapVersion = this.nav?.version;
       this.haulDistances = new Map();
@@ -3498,7 +3531,7 @@ class Battle {
     )
       return false;
     const remote = buildings
-      .filter((b) => b.built && TYPES[b.type].extractionRate)
+      .filter((b) => b.built && TYPES[b.type].extractionRate && !TYPES[b.type].offshore)
       .map((site) => ({
         site,
         haul: Math.min(...depots.map((d) => this.enemyHaulDistance(d, site))),
@@ -3720,7 +3753,7 @@ class Battle {
       const fields = this.sites.filter((s) => {
         const island = region(s);
         return (
-          s.contested &&
+          s.contested && !TYPES[s.type].offshore &&
           s.team === "neutral" &&
           island > 0 &&
           island !== home &&
@@ -3776,7 +3809,7 @@ class Battle {
       shortest = Infinity;
     for (const site of this.sites) {
       if (
-        !this.canPlace(site, site.type, "enemy") ||
+        TYPES[site.type].offshore || !this.canPlace(site, site.type, "enemy") ||
         this.enemyStock.metal < TYPES[site.type].cost[0] + TYPES.truck.cost[0]
       )
         continue;
@@ -4105,7 +4138,7 @@ class Battle {
     const reinforcements = troops.filter(
       (u) =>
         !u.guardIsland && !reserved.has(u.id) &&
-        u.type !== "truck" && u.type !== "scoutCar" &&
+        !TYPES[u.type].loadSize && u.type !== "scoutCar" &&
         !u.aboard && !u.onPad && !u.retaliation && !u.raiding &&
         !u.service &&
         !u.carrierDefense &&
@@ -4643,7 +4676,7 @@ class Battle {
     const stride = Math.ceil(MAP.size / cellSize) + 3;
     const layerSize = stride * stride;
     const bodies = this.units.filter(
-      (u) => u.hp > 0 && !u.aboard && u.type !== "truck",
+      (u) => u.hp > 0 && !u.aboard && !TYPES[u.type].loadSize,
     );
     for (const u of bodies) delete u.inTraffic;
     for (let pass = 0; pass < 3; pass++) {
@@ -4733,16 +4766,16 @@ class Battle {
       }
       if (u.returningToDeck) continue;
       this.advanceRoute(u);
-      if (u.type === "truck") {
+      const stats = TYPES[u.type];
+      if (stats.airDefense) this.fireShipAirDefense(u, aircraft[u.team === "ally" ? "enemy" : "ally"]);
+      if (stats.loadSize) {
         if (u.stopped) continue;
         if (u.goal) {
-          if (this.move(u, u.goal, dt, TYPES.truck.speed)) u.goal = null;
+          if (this.move(u, u.goal, dt, stats.speed)) u.goal = null;
         } else if (!u.hold || u.cargo) this.route(u, dt);
         continue;
       }
-      const stats = TYPES[u.type],
-        range = stats.range;
-      if (stats.airDefense) this.fireShipAirDefense(u, aircraft[u.team === "ally" ? "enemy" : "ally"]);
+      const range = stats.range;
       if (stats.pulseHeal && this.time >= (u.nextPulse || 0)) {
         const wounded = this.units.filter(v => v !== u && v.team === u.team &&
           v.hp > 0 && v.hp < v.maxHp && distance(u,v) <= 7);

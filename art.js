@@ -502,13 +502,13 @@ function shipyardModel(p, built, enemy) {
   p.line([0.65, 0.59, 1.85], [0.64, 0.59, 1.16], "#485650", 0.029);
   crate(p, 0.12, -0.78, 0.38);
 }
-function boatModel(p, enemy, underway, type, aboard) {
+function boatModel(p, enemy, underway, type, aboard, cargo) {
   const monitor = type === "monitor";
   const col = enemy ? "#a87966" : "#788c83";
   const length = TYPES[type].hullLength;
   const beam = length ? length * (type === "battleship" ? 0.15 : 0.13) : 0;
   const hull =
-    type === "landingShip"
+    (type === "landingShip" || type === "seaHauler")
       ? [
           [-1.25, -0.49],
           [0.84, -0.54],
@@ -642,6 +642,14 @@ function boatModel(p, enemy, underway, type, aboard) {
         enemy ? "#d6b3a1" : "#d3d9ce",
       );
     }
+    return;
+  }
+  if (type === "seaHauler") {
+    p.box(-1.02, -0.35, 0.25, 0.52, 0.7, 0.4, col);
+    p.box(-0.97, -0.3, 0.65, 0.44, 0.6, 0.17, "#507583");
+    p.box(-1.03, -0.37, 0.82, 0.55, 0.74, 0.06, "#e1ba73");
+    for (const y of [-0.44, 0.36]) p.box(-0.42, y, 0.25, 1.44, 0.08, 0.25, col);
+    if (cargo) for (const x of [-0.32, 0.12, 0.56]) p.box(x, -0.28, 0.26, 0.36, 0.56, 0.29, "#b69761");
     return;
   }
   if (type === "landingShip") {
@@ -1254,6 +1262,24 @@ function drawModel(p, type, opts) {
     return;
   }
   switch (type) {
+    case "offshoreMetal":
+    case "offshoreOil":
+    case "seaRefinery": {
+      const metal = type === "offshoreMetal";
+      if (opts.built === false) {
+        const color = metal ? "#71cbcb" : "#efb15c";
+        p.cyl(0, 0, 0, 0.49, 0.19, color, 8);
+        tower(p, 0, 0, 0.18, 0.88, 0.26, 0.09, "#435d63");
+        p.cyl(0, 0, 1.02, 0.17, 0.15, color, 8);
+      } else {
+        for (const y of [-0.97, 0.73]) p.box(-1.45, y, 0, 2.9, 0.24, 0.23, "#446b78");
+        if (metal) mineModel(p);
+        else if (type === "offshoreOil") oilModel(p, opts.time || 0);
+        else facilityModel(p, "refinery");
+        for (const x of [-1.28, 1.18]) p.cyl(x, 0.86, 0.19, 0.085, 0.26, "#eabd73");
+      }
+      break;
+    }
     case "refinery":
     case "helipad":
     case "factory":
@@ -1325,6 +1351,7 @@ function drawModel(p, type, opts) {
       break;
     case "carrier":
     case "landingShip":
+    case "seaHauler":
     case "patrolBoat":
     case "frigate":
     case "destroyer":
@@ -1342,6 +1369,7 @@ function drawModel(p, type, opts) {
         opts.goal,
         type,
         opts.passengers?.length ?? (type === "carrier" ? 2 : 0),
+        opts.cargo,
       );
       break;
     case "colossus": {

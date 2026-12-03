@@ -305,6 +305,29 @@ const nearbyFields = {
   saltmarsh: [[-13, 0], [-16, -10], [-14, -71], [-19, -83], [-24, -13], [-25, -21], [-16, -44], [-19, -51]],
   brokenIsles: [[-13, 1], [-12, 7], [28, -83], [25, -71], [4, -31], [8, -39], [-34, 17], [-31, -35]],
 };
+// Survey open water near each approach and farther along the shipping lanes.
+function offshoreFields(op) {
+  if (!op.coastal) return [];
+  const fields = [];
+  for (const [i, y] of [8, -10, -30, -52, -73, 32].entries()) {
+    const [west, east] = waterBanks(y, op);
+    const anchor = op.ocean ? [16, 10, -10, 23, 6, -26][i]
+      : west + Math.min((east - west) * (i % 2 ? 0.64 : 0.36), 18);
+    let best = null, nearest = Infinity;
+    for (let dy = -12; dy <= 12; dy++)
+      for (let dx = -20; dx <= 20; dx++) {
+        const x = Math.round(anchor) + dx, row = y + dy;
+        const d = dx * dx + dy * dy;
+        if (d >= nearest || !inWater(x, row, op, 4) ||
+            !inWater(x + 3, row, op, 1) ||
+            fields.some(([, fx, fy]) => Math.hypot(x - fx, row - fy) < 9)) continue;
+        nearest = d;
+        best = [i % 2 ? "offshoreOil" : "offshoreMetal", x, row];
+      }
+    if (best) fields.push(best);
+  }
+  return fields;
+}
 function shorelineScale(angle, cx, cy) {
   return 1 + 0.07 * Math.sin(3 * angle + cx) + 0.045 * Math.cos(5 * angle + cy);
 }

@@ -616,7 +616,7 @@ class Field {
       unit.team,
       body,
       stats.armor ? turret : 0,
-      unit.type === "truck" && !!unit.cargo,
+      !!stats.loadSize && !!unit.cargo,
       !!stats.naval && !!unit.goal,
       stats.naval && unit.passengers?.length,
     ].join("/");
@@ -1043,7 +1043,7 @@ class Field {
         o.angle === undefined &&
         !o.remaining &&
         !TYPES[o.type].defense &&
-        !(o.type === "oil" && o.built)
+        !((o.type === "oil" || o.type === "offshoreOil") && o.built)
       )
         this.paintBuilding(p, o);
       else if (o.angle !== undefined && !altitude) this.paintUnit(p, o);
