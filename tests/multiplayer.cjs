@@ -31,6 +31,29 @@ async function checkLobby() {
       if (n === 4) await guest.getByText("This lobby is full.").waitFor();
       else await host.locator("#roomCount").getByText((n + 1) + "/4").waitFor();
     }
+    if (process.argv[3] === "versus") {
+      await host.click("#deployRoom");
+      const guest = pages[2];
+      await guest.waitForFunction(() => versus.match?.time > 0);
+      const pad = await guest.evaluate(() => {
+        const r = document.getElementById("vsMap").getBoundingClientRect();
+        const p = new Painter(null, Math.min((r.width - 16) / 64, (r.height - 32) / 34), r.width / 2, r.height / 2 + 6);
+        const pad = versus.match.entities.find(o => o.type === "helipad" && o.seat === 2);
+        const [x, y] = p.screen(pad.x, pad.y, .65);
+        return [r.left + x, r.top + y];
+      });
+      await guest.mouse.click(...pad);
+      await guest.getByRole("button", {name: /Basin bomber/}).click();
+      for (const page of pages.slice(0, 4))
+        await page.waitForFunction(() => versus.match.entities.some(o => o.seat === 2 && o.queue?.[0]?.type === "bomber"));
+      for (const page of pages.slice(1, 4)) {
+        await page.click("#vsLobby");
+        await page.click("#leaveRoom");
+      }
+      await host.getByText("Victory! Your HQ is the last standing.").waitFor();
+      assert.deepEqual(errors, []);
+      return;
+    }
     await pages[2].click("#leaveRoom");
     await host.locator("#roomCount").getByText("3/4").waitFor();
     await host.selectOption("#lobbyMode", "coop");

@@ -251,6 +251,7 @@ const versus = (() => {
       draw();
     },
     leave(slot) {
+      if (match.finished) return;
       match.eliminate(slot);
       draw();
     },
