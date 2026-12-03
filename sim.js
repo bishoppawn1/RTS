@@ -163,6 +163,7 @@ const TYPES = {
       "maritimePlane",
       "twinTail",
       "aegis",
+      "bomber",
     ],
   },
   surgeon: {
@@ -565,6 +566,13 @@ const TYPES = {
     range: 7.1,
     damage: 36,
     reload: 1.4,
+  },
+  bomber: {
+    name: "Basin bomber",
+    role: "Bombing passes against clustered ground troops",
+    cost: [260, 95], trainTime: 18, hp: 195,
+    fixedWing: true, groundOnly: true, altitude: 2, speed: 2.15, turnRate: 1.25,
+    range: 4.8, damage: 64, versusStructure: 22, reload: 3.8, splash: 2.4,
   },
   strikeJet: {
     turnRate: 1.85,
@@ -1166,6 +1174,7 @@ function weaponCanTarget(weapon, target) {
   if (weapon.defense === "ground") return !target.altitude && !target.naval;
   if (weapon.defense === "air") return !!target.altitude;
   if (weapon.defense === "sea") return !!(target.naval || target.altitude);
+  if (weapon.groundOnly && (target.altitude || target.naval)) return false;
   return (
     !!weapon.damage && (target.altitude ? !!weapon.antiAir : !weapon.airOnly)
   );

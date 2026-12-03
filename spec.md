@@ -76,6 +76,7 @@ The in-game field manual compares cost, production time, HP, reach, speed, and d
 | Flak carrier | Vehicle factory | 145 | 35 | 9 s |
 | Transport helicopter | Helipad | 155 | 50 | 10 s |
 | Interceptor | Helipad | 160 | 65 | 10 s |
+| Basin bomber | Helipad | 260 | 95 | 18 s |
 | Strike aircraft | Helipad | 220 | 85 | 13 s |
 | Torpedo boat | Shipyard | 140 | 40 | 8 s |
 | Fleet tender | Shipyard | 135 | 25 | 9 s |
@@ -105,6 +106,8 @@ The in-game field manual compares cost, production time, HP, reach, speed, and d
 | Missile cruiser | Shipyard · Heavy hulls | 395 | 135 | 22 s |
 
 Breachers specialize against buildings. Skirmishers are fast, lightly protected infantry. Air-defense troopers engage aircraft exclusively. Field surgeons treat up to three different friendly infantry within 3.2 tiles, restoring up to 10 HP each every 1.5 seconds, prioritizing the lowest health fractions. Medevac helicopters fly over terrain to treat one infantry member at a time. Recovery crawlers spend one metal to repair up to 10 HP on another ground vehicle every 1.5 seconds. Guard tanks absorb 3 damage per hit before research.
+
+Train a Basin bomber at a helipad for 260 metal and 95 oil in 18 seconds. Right-click a ground target for repeated bombing passes. A hit deals 64 damage to a ground unit or 22 to a structure, with half damage to eligible enemies within 2.4 tiles. Aircraft and ships are immune.
 
 Twin-tail fighters can hit two different aircraft in their forward firing cone in a volley. Maritime patrol planes deal 52 damage to ships and 15 to other surface targets. Assault gunships deal 34 damage to infantry and 23 to other surface targets. Harbor cutters cost only metal. Rocket barges deal half damage, rounded to the nearest integer before armor, to other enemy surface targets within 1.45 tiles of impact. Missile cruisers can hit two distinct surface targets per volley. A second shot requires another eligible enemy within weapon range.
 

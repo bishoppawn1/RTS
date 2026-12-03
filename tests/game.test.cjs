@@ -1339,6 +1339,7 @@ test("existing producers train their expanded paid roster and launch in the corr
       ["transport", 155, 50, 10],
       ["interceptor", 160, 65, 10],
       ["strikeJet", 220, 85, 13],
+      ["bomber", 260, 95, 18],
     ],
     shipyard: [
       ["torpedoBoat", 140, 40, 8],
@@ -4137,4 +4138,15 @@ test("fixed-force missions preserve their roster and repair budget through saves
   const old = new Battle("coldStart","standard",7,true);
   const legacy = unpackCheckpoint(packCheckpoint(old,view)).battle;
   assert(!legacy.fixedForces && legacy.homeAnchor === legacy.hq && legacy.sites.length);
+});
+
+test("bomber passes damage clustered ground enemies and spare aircraft and ships", () => {
+  const b = game();
+  const bomber = b.spawn("bomber", {x: 0, y: 0});
+  const foes = ["tank", "tank", "interceptor", "patrolBoat"].map((type, i) =>
+    b.spawn(type, {x: 3, y: i * 0.2}, "enemy"));
+  const before = foes.map(o => o.hp);
+  bomber.cool = 0;
+  b.fireVolley(bomber, foes[0], {ally: [bomber], enemy: foes});
+  assert.deepEqual(foes.map((o, i) => before[i] - o.hp), [64, 32, 0, 0]);
 });
