@@ -391,7 +391,13 @@ function unpackCheckpoint(text) {
       }
       if (state.drills !== 9 || state.step > 8) invalid();
     }
-    if (b.operation.scenario === "relayWatch" && !(Number.isFinite(state.held) && state.held >= 0)) invalid();
+    if (b.operation.scenario === "relayWatch") {
+      if (!Number.isFinite(state.held) || state.held < 0) invalid();
+      if (state.relayWave !== undefined || state.relayCountdown !== undefined) {
+        if (!Number.isSafeInteger(state.relayWave) || state.relayWave < 1 ||
+            !Number.isFinite(state.relayCountdown) || state.relayCountdown < 0 || state.relayCountdown > 22) invalid();
+      }
+    }
     if (b.operation.scenario === "lastLight" && (!Number.isSafeInteger(state.wave) || state.wave < 0 ||
         !Number.isSafeInteger(state.cleared) || state.cleared < 0 || state.cleared > state.wave ||
         !Number.isFinite(state.nextWave) || typeof state.waiting !== "boolean" ||

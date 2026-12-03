@@ -4006,3 +4006,33 @@ test("Port Meridian infantry control switches the truck route and opens the inne
   assert(b.bridgeOrder("enemy"));
   assert(nav.clearSegment(truck,farBank,nav.cost));
 });
+
+test("Relay Watch sends counterattacks to the relay and resumes their cadence from a checkpoint", () => {
+  const b = game("relayWatch"), relay = b.operation.locations[0];
+  const tank = b.units.find(u => u.team === "ally" && u.type === "tank");
+  const state = b.hq.missionState;
+  advance(b,2);
+  assert.equal(b.missionUnits("relayAssault").length,0);
+  Object.assign(tank,relay);
+  advance(b,.1);
+  const first = b.missionUnits("relayAssault");
+  assert.equal(first.length,2);
+  const goalIsRelay = u => u.goal && Math.hypot(u.goal.x-relay.x,u.goal.y-relay.y)<3;
+  b.enemyTurn();
+  assert(first.every(u => goalIsRelay(u) && !u.raiding));
+  tank.x += 50;
+  const remaining = state.relayCountdown;
+  advance(b,20);
+  assert.equal(state.relayCountdown, remaining);
+  assert(first.some(u => Math.hypot(u.x-relay.x,u.y-relay.y)<=5));
+  const saved = unpackCheckpoint(packCheckpoint(b,{camera:{x:0,y:0,zoom:.2},selection:[]})).battle;
+  const s = saved.hq.missionState;
+  assert.equal(s.relayWave,1);
+  assert.equal(s.relayCountdown,remaining);
+  Object.assign(saved.units.find(u=>u.id===tank.id),relay);
+  saved.updateMissionRules(remaining-.1);
+  assert.equal(s.relayWave,1);
+  saved.updateMissionRules(.2);
+  assert.equal(s.relayWave,2);
+  assert(saved.missionUnits("relayAssault").some(u => u.type==="lightTank" && goalIsRelay(u)));
+});

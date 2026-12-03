@@ -1407,6 +1407,23 @@ class Battle {
     state.waiting = false;
     this.warn("Wave " + wave + " · " + name, this.operation.locations[lanes[0]], 1, 12);
   }
+  launchRelayWave(state) {
+    const [relay] = this.operation.locations;
+    const [north, west] = this.operation.relayApproaches;
+    const wave = (state.relayWave || 0) + 1;
+    const approach = wave % 2 ? north : west;
+    const squads = [["infantry", "infantry"], ["lightTank", "infantry", "rocketeer"], ["gunner", "infantry", "infantry"]];
+    const squad = squads[(wave - 1) % squads.length];
+    for (const [i,type] of squad.entries()) {
+      const start = {x:approach.x + i, y:approach.y};
+      const u = this.spawn(type, this.nav?.snap(start) || start, "enemy");
+      u.missionRole = "relayAssault";
+      this.command([u], {x:relay.x + i - 1, y:relay.y}, null, "attackMove");
+    }
+    state.relayWave = wave;
+    state.relayCountdown = 22;
+    this.warn("Relay wave " + wave + " from the " + (wave % 2 ? "north" : "west"), approach, 1, 8);
+  }
   bridgeOperator() {
     const house = this.operation.port.house;
     let team = null;
@@ -1537,8 +1554,13 @@ class Battle {
       const occupying = this.units.filter(
         (u) => u.hp > 0 && TYPES[u.type].damage && movementLayer(u.type) === 0 && distance(u, p[0]) <= 5,
       );
+      const defending = occupying.some((u) => u.team === "ally");
+      if (defending) {
+        state.relayCountdown = (state.relayCountdown || 0) - dt;
+        if (state.relayCountdown <= 0) this.launchRelayWave(state);
+      }
       state.held =
-        occupying.some((u) => u.team === "ally") && !occupying.some((u) => u.team === "enemy")
+        defending && !occupying.some((u) => u.team === "enemy")
           ? state.held + dt
           : 0;
       if (state.held >= 45) this.end = "Signal transmitted";
@@ -1625,7 +1647,8 @@ class Battle {
         return "Drill " + Math.min(9, s.step + 1) + "/9 · " + instruction;
       }
       case "relayWatch":
-        return "Hold the relay with armed ground troops · " + Math.floor(s.held) + "/45 seconds";
+        return "Hold the relay · " + Math.floor(s.held) + "/45s · " +
+          (s.relayWave ? "Counterattack " + s.relayWave : "Move armed ground troops into the ring");
       case "oilRun":
         return (
           "Deliver oil · " +
@@ -4165,7 +4188,9 @@ class Battle {
     const buildings = [...this.facilities, ...this.sites].filter(
       (b) => b.team === "enemy" && (b.built || b.remaining) && b.hp > 0,
     );
-    const troops = this.units.filter((u) => u.team === "enemy" && u.hp > 0);
+    // The relay garrison and its counterattacks keep their objective orders during ordinary base raids.
+    const troops = this.units.filter(u => u.team === "enemy" && u.hp > 0 &&
+      u.missionRole !== "relayAssault" && u.missionRole !== "sentry");
     const islandDepots = this.operation.islands && this.nav ? this.refineries("enemy").filter(d => {
       const r = islandRegion(d, this.operation);
       return r > 0 && r !== islandRegion(this.enemy, this.operation) && r !== islandRegion(this.hq, this.operation);

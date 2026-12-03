@@ -638,9 +638,9 @@ addMission(
   "09",
   "Relay Watch",
   39442,
-  "Take the western relay with ground troops. Keep the signal clear for 45 uninterrupted seconds while the northern base mobilizes.",
+  "Take the western relay with ground troops. Repel counterattacks from the north and west and hold the signal clear for 45 uninterrupted seconds.",
   [[-22, -16]],
-  { enemyEconomy: true },
+  { enemyEconomy: true, relayApproaches: [{ x: -24, y: -31 }, { x: -38, y: -19 }] },
 );
 addMission(
   "oilRun",
