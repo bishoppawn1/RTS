@@ -3196,7 +3196,7 @@ class Battle {
         : null;
     unit.movement = leg.movement;
   }
-  command(units, p, target, kind = "context", append = false) {
+  command(units, p, target, kind = "context", append = false, patrolEnd = null) {
     if (kind === "context" && target && TYPES[target.type]?.altitude && !target.onPad && !target.aboard) {
       units = units.filter(u => {
         if (!TYPES[u.type].airDefense || !activeOpponent(u, target)) return true;
@@ -3253,14 +3253,15 @@ class Battle {
         ),
       0,
     );
-    const slots = units.map((_, i) => {
+    const formationPoint = (center, i) => {
       const row = Math.floor(i / columns),
         rowSize = Math.min(columns, units.length - row * columns);
       return mapPoint(
-        p.x + ((i % columns) - (rowSize - 1) / 2) * spacing,
-        p.y + (row - (rows - 1) / 2) * spacing,
+        center.x + ((i % columns) - (rowSize - 1) / 2) * spacing,
+        center.y + (row - (rows - 1) / 2) * spacing,
       );
-    });
+    };
+    const slots = units.map((_, i) => formationPoint(p, i));
     const shoreSide = riverSide(p, this.operation);
     if (
       march &&
@@ -3281,7 +3282,7 @@ class Battle {
       (u) => !ordered.has(u) && u.hp > 0 && u.type !== "truck",
     );
     units.forEach((u, i) => {
-      if (u.onPad) return;
+      if (u.onPad && kind !== "patrol") return;
       if (
         kind === "context" &&
         TYPES[u.type].loadSize &&
@@ -3322,7 +3323,7 @@ class Battle {
             ? target
             : null,
         movement:
-          u.type !== "truck" && (kind === "attackMove" || kind === "patrol")
+          !TYPES[u.type].loadSize && (kind === "attackMove" || kind === "patrol")
             ? "attackMove"
             : "move",
       };
@@ -3338,8 +3339,13 @@ class Battle {
       }
       this.stopUnits([u]);
       u.stopped = false;
-      if (kind === "patrol" && u.type !== "truck")
-        u.patrol = { from: { x: u.x, y: u.y }, to: goal };
+      if (kind === "patrol") {
+        if (patrolEnd) {
+          const end = formationPoint(patrolEnd, i);
+          const to = this.nav && !TYPES[u.type].altitude ? this.nav.snap(end, this.nav.gridFor(u)) : end;
+          u.patrol = { from: goal, to, returning: true };
+        } else u.patrol = { from: { x: u.x, y: u.y }, to: goal };
+      }
       this.startLeg(u, leg);
     });
   }

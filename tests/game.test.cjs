@@ -3904,3 +3904,26 @@ test("sea haulers deliver offshore metal and oil to sea refineries through a che
   }
   assert(!new Battle("foothold").sites.some(s => TYPES[s.type].offshore));
 });
+
+test("all mobile units visit both chosen patrol points repeatedly and haulers retain cargo", () => {
+  const b = new Battle("tidewater");
+  b.nextDecision = 1e8;
+  const first = {x: 12, y: -12}, second = {x: 18, y: -12};
+  for (const type of Object.keys(TYPES).filter(type => TYPES[type].trainTime)) {
+    b.units = [];
+    const unit = b.spawn(type, {x: 8, y: -12});
+    if (TYPES[type].loadSize) Object.assign(unit, {cargo: 15, cargoType: "metal"});
+    b.command([unit], first, null, "patrol", false, second);
+    const headings = [];
+    for (let i = 0; i < 600 && headings.length < 3; i++) {
+      b.tick(0.05);
+      if (headings.at(-1) !== unit.patrol?.returning) headings.push(unit.patrol?.returning);
+    }
+    assert.deepEqual(headings, [true, false, true], type);
+    assert.equal(unit.patrol.from.x, first.x);
+    assert.equal(unit.patrol.to.x, second.x);
+    if (TYPES[type].loadSize) assert.equal(unit.cargo, 15);
+    b.stopUnits([unit]);
+    assert.equal(unit.patrol, null);
+  }
+});

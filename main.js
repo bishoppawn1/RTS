@@ -44,6 +44,7 @@ let sim = new Battle(query.get("operation"), query.get("pressure")),
   mode = null,
   cursor = null,
   touchFootprint = null,
+  patrolStart = null,
   lastPick = null,
   paused = false,
   drag = null,
@@ -191,8 +192,9 @@ function contextTypes() {
       ? ["launchWing", "recoverWing", "autoLaunch"]
       : []),
     ...(units.some((u) => !TYPES[u.type].loadSize && !u.passengers)
-      ? ["attackMove", "patrol"]
+      ? ["attackMove"]
       : []),
+    "patrol",
     ...(units.some((u) => TYPES[u.type].loadSize) ? ["haul"] : []),
     ...(units.some((u) => !TYPES[u.type].infantry) ? ["repair"] : []),
     ...(units.some(u => !TYPES[u.type].fixedWing) ? ["holdPosition"] : []),
@@ -657,6 +659,7 @@ $("mapToggle").onclick = () => {
   minimap();
 };
 function cancelMode() {
+  patrolStart = null;
   mode = null;
   touchFootprint = null;
   $("placement").hidden = true;
@@ -744,6 +747,7 @@ function action(type) {
   }
   if (orders[type]) {
     if (!contextTypes().includes(type)) return;
+    patrolStart = null;
     mode = type;
     $("placement").textContent =
       orders[type].prompt ||
@@ -754,7 +758,7 @@ function action(type) {
           : type === "rally"
             ? "Select a rally point"
             : type === "patrol"
-              ? "Select the far end of the patrol route"
+              ? "Select the first patrol point"
               : type === "haul"
                 ? "Select an operating mine or oil well"
                 : "Select " +
@@ -1290,6 +1294,10 @@ mini.onpointerdown = (e) => {
       cancelMode();
       return;
     }
+    if (mode === "patrol" && e.button === 2) {
+      cancelMode();
+      return;
+    }
     if (order(q, null, mode || "context", e.shiftKey) !== false) cancelMode();
   } else if (e.button === 0) {
     mini.setPointerCapture(e.pointerId);
@@ -1400,6 +1408,17 @@ function order(ground, obj, kind = "context", append = false) {
     notify("Select a hauler or combat unit first");
     return;
   }
+  if (kind === "patrol") {
+    point = { ...ground, until: performance.now() + 700 };
+    if (!patrolStart) {
+      patrolStart = { ...ground, until: Infinity };
+      $("placement").textContent = "Select the second patrol point · Esc to cancel";
+      return false;
+    }
+    sim.command(units, patrolStart, null, "patrol", false, ground);
+    notify("Patrol route set");
+    return true;
+  }
   const groundTarget =
     obj?.team === "enemy" &&
     TYPES[obj.type].trainTime &&
@@ -1507,24 +1526,21 @@ function order(ground, obj, kind = "context", append = false) {
   }
   let dest = kind === "context" && obj?.team === "enemy" ? obj : ground;
   if (kind === "haul") units = units.filter((u) => TYPES[u.type].loadSize);
-  if (kind === "patrol") units = units.filter((u) => !TYPES[u.type].loadSize);
   sim.command(units, dest, obj, kind === "haul" ? "context" : kind, append);
   point = { ...dest, until: performance.now() + 700 };
   notify(
-    kind === "patrol"
-      ? "Patrol route set"
-      : append
-        ? "Waypoint ordered"
-        : kind === "attackMove"
-          ? "Attack Move order received"
-          : (kind === "context" || kind === "haul") &&
-              sim.sites.includes(obj) &&
-              obj.built &&
-              units.every((u) => TYPES[u.type].loadSize)
-            ? units.some(u => u.job === obj) ? "Hauling route assigned" : "Choose a reachable extractor for this hauler"
-            : kind === "context" && obj?.team === "enemy"
-              ? "Attack order received"
-              : "Move order received",
+    append
+      ? "Waypoint ordered"
+      : kind === "attackMove"
+        ? "Attack Move order received"
+        : (kind === "context" || kind === "haul") &&
+            sim.sites.includes(obj) &&
+            obj.built &&
+            units.every((u) => TYPES[u.type].loadSize)
+          ? units.some(u => u.job === obj) ? "Hauling route assigned" : "Choose a reachable extractor for this hauler"
+          : kind === "context" && obj?.team === "enemy"
+            ? "Attack order received"
+            : "Move order received",
   );
 }
 function click(p, e) {
@@ -1635,6 +1651,7 @@ canvas.onpointerdown = (e) => {
   const p = coords(e);
   drag = {
     start: p,
+    additive: e.shiftKey,
     last: p,
     id: e.pointerId,
     pan: e.button === 1 || e.altKey || e.pointerType === "touch",
@@ -1677,17 +1694,25 @@ canvas.onpointerup = (e) => {
     };
     let group = sim.units.filter(u => u.team === "ally" && u.hp > 0 && !u.aboard &&
       inside(u, unitAltitude(u) + 0.2));
-    if (!group.length) {
+    const additive = drag.additive || e.shiftKey;
+    const priorUnits = selected.filter(u => u.team === "ally" && u.angle !== undefined);
+    if (additive && (group.length || priorUnits.length))
+      group = [...new Set([...priorUnits, ...group])];
+    else if (!group.length) {
       const byType = new Map();
       for (const b of sim.structures) {
         if (b.team !== "ally" || !b.built || b.hp <= 0 || !inside(b, 0)) continue;
         if (!byType.has(b.type)) byType.set(b.type, []);
         byType.get(b.type).push(b);
       }
-      for (const matches of byType.values())
-        if (matches.length > group.length) group = matches;
+      if (additive && selected[0]?.team === "ally" && selected[0].built) {
+        group = [...new Set([...selected, ...(byType.get(selected[0].type) || [])])];
+      } else {
+        for (const matches of byType.values())
+          if (matches.length > group.length) group = matches;
+      }
     }
-    choose(group);
+    if (!additive || group.length) choose(group);
   }
   drag = null;
   box = null;
@@ -2204,7 +2229,7 @@ function frame(now) {
     y = (keys.has("arrowdown") ? 1 : 0) - (keys.has("arrowup") ? 1 : 0);
   if (x || y)
     field.pan(((x + y) * dt * 5) / field.zoom, ((y - x) * dt * 5) / field.zoom);
-  field.render(selected, mode, box, point, cursor);
+  field.render(selected, mode, box, mode === "patrol" && patrolStart ? patrolStart : point, cursor);
   if (now - lastUI > 150) {
     ui();
     minimap();
