@@ -671,6 +671,28 @@ addMission(
     ],
   },
 );
+const originalConvoy = OPERATIONS.safePassage;
+// Westbound cross-sections give the road one entrance. The closed western
+// end prevents a convoy from driving around the outside of the canyon.
+const canyonSections = [
+  [-13, 2, 17], [-22, 5, 13], [-35, 9, 16], [-46, 10, 17],
+  [-55, 3, 27], [-68, 1, 35], [-78, 9, 32], [-86, 16, 23],
+  [-94, 12, 29], [-104, 11, 32],
+];
+const canyonWalls = [[[-108,-9],[-104,-9],[-104,42],[-108,42]]];
+for (let i = 1; i < canyonSections.length; i++) {
+  const [east, eLow, eHigh] = canyonSections[i - 1], [west, wLow, wHigh] = canyonSections[i];
+  canyonWalls.push([[west,-9],[east,-9],[east,eLow],[west,wLow]],
+    [[west,wHigh],[east,eHigh],[east,42],[west,42]]);
+}
+const convoyRoad = [[-6,4], ...canyonSections.slice(0,-1).map(([x, low, high]) => [x,(low+high)/2]), [-99,22]];
+OPERATIONS.safePassage = {
+  ...originalConvoy, canyon: true, lakes: undefined, mesas: canyonWalls,
+  ground: [188,157,120], overviewLand: "#917757",
+  brief: "Escort two supply trucks through Copper Narrows, across the open basin and through the western gate. Clear each position before bringing the trucks forward.",
+  locations: [[-99,22],[-27,11],[-44,14],[-63,13],[-71,23],[-85,20],[-96,22]].map(([x,y])=>({x,y})),
+};
+OPERATIONS.safePassage.roads = [...trimTerrainRoads({...OPERATIONS.safePassage, roads: originalConvoy.roads}), convoyRoad];
 addMission(
   "breakwater",
   "tidewater",

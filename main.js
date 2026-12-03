@@ -892,6 +892,75 @@ function choose(arr) {
   cards();
   ui();
 }
+let suggestedPlot, highlightedControl;
+function trainingPlot(type) {
+  if (suggestedPlot && suggestedPlot.type === type && sim.footprint(type, suggestedPlot).valid)
+    return suggestedPlot;
+  for (let radius = 2; radius <= 10; radius++)
+    for (let dx = -radius; dx <= radius; dx++)
+      for (let dy = -radius; dy <= radius; dy++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
+        const plot = sim.footprint(type, {x: sim.hq.x + dx, y: sim.hq.y + dy});
+        if (plot.valid) return suggestedPlot = {...plot, type};
+      }
+}
+function fieldSchoolHint() {
+  if (sim.operation.scenario !== "fieldSchool" || sim.end) return {};
+  const step = sim.hq.missionState.step;
+  const tank = sim.units.find(u => u.team === "ally" && u.type === "tank");
+  const well = sim.sites[1];
+  const target = (point, label, radius = 1.5) => point ? {point, label, radius} : {};
+  const card = type => ({control: document.querySelector('#cards [data-type="' + type + '"]')});
+  if (step === 0) return target(tank, "Select tank");
+  if (step === 1 || step === 8) {
+    const fight = step === 8, destination = sim.operation.locations[Number(fight)];
+    if (fight ? sim.hq.missionState.attackOrdered : tank?.goal && distance(tank.goal, destination) < 2) return {};
+    if (!selected.some(u => u.team === "ally" && (u.type === "tank" || (fight && u.type === "infantry"))))
+      return target(tank, "Select tank");
+    const order = fight ? "attackMove" : "move";
+    return mode === order ? target(destination, fight ? "Practice target" : "Driving range") : card(order);
+  }
+  if (step === 2 || step === 3 || step === 6) {
+    const type = step === 2 ? "oil" : step === 3 ? "factory" : "barracks";
+    if (sim.structures.some(b => b.team === "ally" && b.type === type && (b.built || b.remaining))) return {};
+    if (mode === type) return type === "oil" ? target(well, "Build oil well") :
+      target(trainingPlot(type), "Place " + TYPES[type].name.toLowerCase(), 2);
+    return {control: $("buildMenu").hidden ? $("openBuild") :
+      document.querySelector('#buildCards [data-type="' + type + '"]')};
+  }
+  if (step === 4 || step === 7) {
+    const producer = step === 4 ? "factory" : "barracks", unit = step === 4 ? "truck" : "infantry";
+    const buildings = sim.facilities.filter(b => b.type === producer && b.team === "ally" && b.built);
+    if (buildings.some(b => b.queue.some(job => job.type === unit))) return {};
+    if (buildings.some(b => selected.includes(b))) {
+      const hint = card(unit);
+      hint.instruction = sim.canBuy(unit) ? "Click " + TYPES[unit].name + " in " + TYPES[producer].panel +
+        " Production (" + TYPES[unit].cost[0] + " metal)." : "Wait for a metal delivery. " + TYPES[unit].name + " costs " + TYPES[unit].cost[0] + " metal.";
+      return hint;
+    }
+    return target(buildings[0], "Select " + TYPES[producer].name.toLowerCase(), 2.7);
+  }
+  if (step === 5) {
+    const trucks = sim.missionUnits("trainingHauler");
+    if (trucks.some(u => u.manual && u.job?.type === "oil")) return {};
+    if (!trucks.some(u => selected.includes(u))) return target(trucks[0], "Select new hauler");
+    return mode === "haul" ? target(well, "Assign oil well") : card("haul");
+  }
+  return {};
+}
+function updateTrainingHint() {
+  const hint = fieldSchoolHint();
+  field.trainingHint = hint.point ? hint : null;
+  if (hint.instruction) $("objective").textContent =
+    "Drill " + (sim.hq.missionState.step + 1) + "/9 · " + hint.instruction;
+  let control = hint.control;
+  if (hint.point && field.p && !field.visible(hint.point.x, hint.point.y, 0)) control = $("locateMission");
+  if (highlightedControl !== control) {
+    highlightedControl?.classList.remove("training-next");
+    control?.classList.add("training-next");
+    highlightedControl = control;
+  }
+}
 function ui() {
   if (selected.some((o) => o.hp <= 0 || o.aboard || !sim.spotted(o))) {
     selected = selected.filter((o) => o.hp > 0 && !o.aboard && sim.spotted(o));
@@ -1169,6 +1238,7 @@ function ui() {
           : PROJECTS[b.dataset.type].seconds + "s";
     }
   });
+  updateTrainingHint();
   while (sim.events.length) notify(sim.events.shift());
   if (performance.now() > messageUntil) $("message").textContent = "";
 }
@@ -1209,7 +1279,7 @@ function minimap() {
     h = cv.clientHeight;
   if (!w || !h) return;
   const d = Math.min(devicePixelRatio || 1, 2),
-    key = [w, h, d, sim.operationId, sim.layout, sim.operation.eastShore, sim.hq.bridgeRaised].join("/"),
+    key = [w, h, d, sim.operationId, sim.layout, sim.operation.canyon, sim.operation.eastShore, sim.hq.bridgeRaised].join("/"),
     c = cv.getContext("2d"),
     p = radarProjection(w, h);
   if (key !== radarKey) {
@@ -1262,11 +1332,11 @@ function minimap() {
     c.strokeRect(x - 2, y - 2, 4, 4);
     c.restore();
   }
-  for (const mark of sim.missionMarkers()) {
+  for (const mark of field.objectiveMarkers()) {
     const [x, y] = p.screen(mark.x, mark.y);
     c.beginPath();
     c.arc(x, y, 4, 0, Math.PI * 2);
-    c.strokeStyle = "#8ce9f2";
+    c.strokeStyle = field.trainingHint ? "#ffda70" : "#8ce9f2";
     c.lineWidth = 1.5;
     c.stroke();
   }
@@ -1351,7 +1421,7 @@ $("bridgeControl").onclick = () => {
 };
 let markerIndex = 0;
 $("locateMission").onclick = () => {
-  const marks = sim.missionMarkers();
+  const marks = field.objectiveMarkers();
   if (marks.length) field.center(marks[markerIndex++ % marks.length]);
 };
 $("threat").onclick = () => {

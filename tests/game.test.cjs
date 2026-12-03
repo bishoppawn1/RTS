@@ -3582,13 +3582,31 @@ test("relay occupation resets on contact and oil contracts count delivered oil i
   assert.equal(late.end, "Evacuation deadline missed");
 });
 
+test("Safe Passage checkpoints keep the roadhead and terrain of the saved mission", () => {
+  for (const legacy of [true, false]) {
+    const b = new Battle("safePassage", "standard", 7, legacy);
+    const restored = unpackCheckpoint(packCheckpoint(b, {camera:{x:0,y:0,zoom:1},selection:[]})).battle;
+    assert.equal(!!restored.operation.canyon, !legacy);
+    assert.deepEqual(restored.operation.locations, b.operation.locations);
+    assert.equal(restored.missionUnits("picket").length, legacy ? 4 : 12);
+  }
+});
+
 test("convoy, salvage, coastal batteries and air evacuation can be completed with field orders", () => {
-  const convoy = game("safePassage"),
-    end = convoy.operation.locations[0];
-  convoy.command([convoy.units[0], ...convoy.missionUnits("escort")], end, null, "attackMove");
-  advance(convoy, 12);
-  convoy.command(convoy.missionUnits("convoy"), end, null, "move");
-  advance(convoy, 90);
+  const convoy = game("safePassage");
+  const trucks = convoy.missionUnits("convoy");
+  const escorts = [convoy.units[0], ...convoy.missionUnits("escort")];
+  assert.equal(convoy.missionUnits("picket").length, 12);
+  const open = (x,y) => !!convoy.nav.terrainCost[convoy.nav.cell({x,y})];
+  assert(!open(-35,6) && open(-35,12) && !open(-35,19));
+  assert(open(-65,7) && open(-65,25));
+  for (const destination of [...convoy.operation.locations.slice(1), convoy.operation.locations[0]]) {
+    convoy.command(escorts.filter(u => u.hp > 0), destination, null, "attackMove");
+    advance(convoy, 50);
+    convoy.command(trucks.filter(u => u.hp > 0 && !u.evacuated), destination, null, "move");
+    advance(convoy, 16);
+    if (convoy.end) break;
+  }
   assert.equal(convoy.end, "Convoy delivered");
   const recovery = game("coldStart"),
     factory = recovery.build(plot(recovery, "factory"), "factory");

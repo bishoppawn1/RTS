@@ -32,6 +32,7 @@ function packCheckpoint(battle, view) {
     version: CHECKPOINT_VERSION,
     operation: battle.operationId,
     layout: battle.layout,
+    ...(battle.operation.canyon ? { canyon: true } : {}),
     mapSize: MAP.size,
     explored: battle.explored.join(""),
     eastShore: !!battle.operation.eastShore,
@@ -251,7 +252,7 @@ function unpackCheckpoint(text) {
     if (restored.path?.length) restored.pathEnd = restored.path.at(-1);
   }
   if (raw.layout !== undefined && ![1, 2, 3, 4, 5, 6, 7].includes(raw.layout)) invalid();
-  const b = new Battle(raw.operation, raw.pressure, raw.layout ?? 1);
+  const b = new Battle(raw.operation, raw.pressure, raw.layout ?? 1, raw.operation === "safePassage" && !raw.canyon);
   if (b.operation.coastal && !raw.eastShore)
     b.operation = { ...b.operation, eastShore: false };
   if (raw.attackZones !== undefined) {

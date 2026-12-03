@@ -1421,3 +1421,9 @@ dialog:has(.manual-sections) {
   font-size: 11px;
   padding: 2px 0;
 }
+
+button.training-next {
+  outline: 3px solid #ffda70;
+  outline-offset: -3px;
+  box-shadow: inset 0 0 12px #ffda704d;
+}

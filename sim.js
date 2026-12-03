@@ -1208,12 +1208,13 @@ const HORDE_BOSSES = [
 ];
 
 class Battle {
-  constructor(operationId = "foothold", pressure = "standard", layout = 7) {
+  constructor(operationId = "foothold", pressure = "standard", layout = 7, legacyConvoy = false) {
     this.operationId = Object.hasOwn(OPERATIONS, operationId)
       ? operationId
       : "foothold";
     this.layout = layout;
     this.operation =
+      (legacyConvoy && this.operationId === "safePassage" && originalConvoy) ||
       (layout === 1 && PREVIOUS_OPERATIONS[this.operationId]) ||
       (layout < 4 && EARLIER_FRONTS[this.operationId]) ||
       (layout === 4 && WESTERN_CAMPS[this.operationId]) ||
@@ -1296,6 +1297,7 @@ class Battle {
       this.spawn("destroyer", {x:16,y:-20});
       this.spawn("landingShip", {x:19,y:-25});
     }
+    if (this.operation.canyon) this.sites = this.sites.filter(s => !onMesa(s.x, s.y, this.operation));
     this.prepareMission();
     if (layout >= 7) for (const field of offshoreFields(this.operation)) this.addDeposit(...field);
     this.visibleTiles = new Uint8Array(MAP.size ** 2);
@@ -1315,11 +1317,20 @@ class Battle {
     };
     if (id === "safePassage") {
       for (let i = 0; i < 3; i++) this.stopUnits([unit("truck", { x: -6 - i, y: 4 }, "convoy")]);
-      for (const p of points.slice(1)) {
-        this.holdPosition([unit("gunner", p, "picket", "enemy")]);
-        this.holdPosition([unit("rocketeer", { x: p.x + 1, y: p.y + 1 }, "picket", "enemy")]);
-      }
+      const garrisons = this.operation.canyon ? [
+        ["gunner", "infantry"], ["rocketeer", "gunner"], ["lightTank", "infantry"],
+        ["rocketeer", "infantry"], ["gunner", "rocketeer"], ["lightTank", "gunner"],
+      ] : points.slice(1).map(() => ["gunner", "rocketeer"]);
+      points.slice(1).forEach((p, i) => {
+        for (const [j, type] of garrisons[i].entries())
+          this.holdPosition([unit(type, { x: p.x + j, y: p.y + j }, "picket", "enemy")]);
+      });
       unit("lightTank", { x: -4, y: 5 }, "escort");
+      if (this.operation.canyon) {
+        unit("heavyTank", { x: -4, y: 7 }, "escort");
+        unit("gunner", { x: -6, y: 6 }, "escort");
+        unit("mechanic", { x: -7, y: 7 }, "escort");
+      }
     } else if (id === "coldStart") {
       for (const [i, p] of points.entries()) {
         const u = unit(["lightTank", "tank", "heavyTank"][i], p, "salvage");
@@ -1492,6 +1503,7 @@ class Battle {
       case "safePassage":
         return [
           ...mark(p[0], "Roadhead", 4),
+          ...(this.operation.canyon ? [...mark(p[2], "Copper Narrows"), ...mark(p[3], "Open basin"), ...mark(p[5], "Western gate")] : []),
           ...this.missionUnits("convoy")
             .filter((u) => !u.evacuated)
             .flatMap((u) => mark(u, "Convoy", 1)),
@@ -1658,7 +1670,7 @@ class Battle {
           "s left"
         );
       case "safePassage":
-        return "Move the marked trucks to the roadhead · " + s.step + "/2 delivered";
+        return (this.operation.canyon ? "Escort the trucks through Copper Narrows, the open basin and the western gate" : "Move the marked trucks to the roadhead") + " · " + s.step + "/2 delivered";
       case "breakwater":
         return (
           "Destroy the marked shore batteries · " +

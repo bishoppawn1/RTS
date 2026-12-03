@@ -990,6 +990,11 @@ class Field {
     c.drawImage(this.fogCanvas, 0, 0);
     c.restore();
   }
+  objectiveMarkers() {
+    const hint = this.trainingHint;
+    if (hint) return [{x: hint.point.x, y: hint.point.y, radius: hint.radius, label: hint.label}];
+    return this.sim.missionMarkers();
+  }
   render(selected, mode, box, point, cursor) {
     this.size();
     const p = this.p,
@@ -1020,7 +1025,7 @@ class Field {
     );
     p.x = p.y = p.rot = 0;
     this.drawFog(c, p);
-    for (const mark of this.sim.missionMarkers()) {
+    for (const mark of this.objectiveMarkers()) {
       if (!this.visible(mark.x, mark.y, 160)) continue;
       const [x,y] = p.screen(mark.x,mark.y);
       const radius = mark.radius * p.scale;
@@ -1029,7 +1034,7 @@ class Field {
       c.ellipse(x,y, radius * 1.225, radius * .636, 0, 0, Math.PI * 2);
       c.fillStyle = "#66d8e413";
       c.fill();
-      c.strokeStyle = "#9de9f2";
+      c.strokeStyle = this.trainingHint ? "#ffda70" : "#9de9f2";
       c.lineWidth = 2;
       c.setLineDash([7,4]);
       c.stroke();
@@ -1180,6 +1185,22 @@ class Field {
     }
     for (let o of this.labels)
       this.label(o, selected.includes(o), this.sim.canPlace(o, mode));
+    if (this.trainingHint) {
+      const t = this.trainingHint.point;
+      const [x,y] = p.screen(t.x, t.y, t.built ? 2.8 : 1);
+      const tip = y - 7 - 2 * Math.sin(this.sim.time * 4);
+      c.save();
+      c.beginPath();
+      c.moveTo(x - 7, tip - 9);
+      c.lineTo(x + 7, tip - 9);
+      c.lineTo(x, tip);
+      c.closePath();
+      c.fillStyle = "#ffda70";
+      c.fill();
+      c.strokeStyle = "#493b1e";
+      c.stroke();
+      c.restore();
+    }
     if (box) {
       c.fillStyle = "rgba(156,220,182,.15)";
       c.strokeStyle = "#b8eed2";

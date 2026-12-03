@@ -18,10 +18,10 @@ The operation selector contains 16 missions. Operations 01–07 and 16 are skirm
 
 | Operation | Mission | Objective |
 | --- | --- | --- |
-| 08 | Field School | An untimed tutorial. Select and move a tank, construct an oil well and vehicle factory, train a new hauler and use it to deliver oil, build barracks, train infantry and attack-move against an unarmed practice target. |
+| 08 | Field School | An untimed tutorial. A gold pointer marks the next map click and a gold outline marks the next control. Select and move a tank, construct an oil well and vehicle factory, train a new hauler and use it to deliver oil, build barracks, train infantry and attack-move against an unarmed practice target. |
 | 09 | Relay Watch | Keep armed ground troops within five tiles of the relay for 45 uninterrupted seconds. Entering the ring triggers an infantry counterattack. Further waves alternate between northern and western approaches every 22 seconds of occupation, including an armored squad. Enemy ground troops in the ring reset the transmission. |
 | 10 | Oil Run | Deliver 650 oil in six minutes against a working enemy base. Oil spent on units or research still counts. |
-| 11 | Safe Passage | Lead at least two of three designated trucks through the pickets to the marked roadhead. Factory-built replacements cannot fulfill the contract. |
+| 11 | Safe Passage | Lead at least two of three designated trucks through Copper Narrows, an open basin and the western gate. Twelve enemies in six positions defend the route to the roadhead. Older checkpoints retain the lake route. Factory-built replacements cannot fulfill the contract. |
 | 12 | Breakwater | Use a starting coastal monitor and two patrol boats to silence three marked land batteries. Hostile patrol boats screen the northern guns. |
 | 13 | Cold Start | Recover a light, battle and heavy tank, each starting at 20% health. Build a factory and use its repair bay to restore all three. |
 | 14 | Air Bridge | Use the transport helicopter to bring four of six stranded riflemen to the home landing zone within four minutes. A hostile patrol moves in after 90 seconds. |
