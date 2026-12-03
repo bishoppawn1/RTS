@@ -3470,6 +3470,7 @@ class Battle {
         if (march && ranks.has(u))
           neighbors.push({ type: u.type, team: u.team, goal });
       }
+      const movement = kind === "scout" ? "scout" : "move";
       const leg = {
         ...(march && ranks.has(u) ? { march, rank: ranks.get(u) } : {}),
         goal,
@@ -3483,7 +3484,7 @@ class Battle {
         movement:
           !TYPES[u.type].loadSize && (kind === "attackMove" || kind === "patrol")
             ? "attackMove"
-            : "move",
+            : movement,
       };
       if (
         append &&
@@ -3622,7 +3623,8 @@ class Battle {
         this.enemy.searchIndex = index + 1;
         scout.scouting = true;
         scout.nextSearch = this.time + 150;
-        this.command([scout], { x: site.x - 2, y: site.y + 2 }, null, "move");
+        // A surveying scout can defend itself when attacked on its route.
+        this.command([scout], { x: site.x - 2, y: site.y + 2 }, null, "scout");
       }
     }
     const observers = [

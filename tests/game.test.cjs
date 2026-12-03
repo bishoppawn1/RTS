@@ -154,7 +154,7 @@ test("a Move order bypasses enemies while Attack Move engages and resumes", () =
     b.units = [];
     const tank = b.spawn("tank", { x: 0, y: 0 }),
       foe = b.spawn("infantry", { x: 2, y: 1 }, "enemy");
-    foe.cool = 100; // A move bypasses contacts that have not fired on the unit.
+    foe.cool = 100; // Isolate acquisition as the unit passes a contact.
     const destination = { x: 8, y: 0 };
     b.command([tank], destination, null, kind);
     advance(b, 3);
@@ -2895,6 +2895,9 @@ test("a searching scout discovers an outpost and redirects a raid using last-kno
   Object.assign(scout, {x:site.x, y:site.y});
   b.enemyTurn();
   assert(!raider.raidSite);
+  const attacker = b.spawn("infantry", {x:scout.x+2, y:scout.y});
+  b.hit(attacker,scout);
+  assert.equal(scout.retaliation,attacker);
 });
 
 test("112-tile saves retain exploration and gain all six frontier resources exactly once", () => {
