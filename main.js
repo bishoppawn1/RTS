@@ -1322,7 +1322,7 @@ function minimap() {
   field.drawFog(c, p);
   field.drawResourceMarkers(c, p, true);
   for (const o of [...sim.structures, ...sim.units]) {
-    if (o.hp <= 0 || !sim.spotted(o) || (TYPES[o.type].extractionRate && !o.built && !o.remaining)) continue;
+    if (!standing(o) || !sim.spotted(o) || (TYPES[o.type].extractionRate && !o.built && !o.remaining)) continue;
     const [x, y] = p.screen(o.x, o.y),
       r = o.angle === undefined ? 2 : 1.5;
     c.fillStyle =
@@ -1475,7 +1475,7 @@ function pick(p) {
   let best = null,
     score = 1;
   for (let o of [...sim.structures, ...sim.units]) {
-    if (o.hp <= 0 || !sim.spotted(o)) continue;
+    if (!standing(o) || !sim.spotted(o)) continue;
     let base = o.type === "hq" || o.type === "enemyHQ",
       unit = o.angle !== undefined;
     let [x, y] = field.p.screen(
@@ -1708,7 +1708,7 @@ function applyCoopCommand(cmd, mine) {
   const entities = new Map([...sim.structures, ...sim.units].map(o => [o.id, o]));
   const ally = id => {
     const o = entities.get(id);
-    return o?.team === "ally" && o.hp > 0 && !o.aboard ? o : null;
+    return o?.team === "ally" && standing(o) && !o.aboard ? o : null;
   };
   const validPoint = p => p && Number.isFinite(p.x) && Number.isFinite(p.y) &&
     p.x >= MAP.left && p.x <= MAP.right && p.y >= MAP.top && p.y <= MAP.bottom;

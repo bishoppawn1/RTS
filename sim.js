@@ -3654,7 +3654,7 @@ class Battle {
     const visible = [...this.facilities, ...this.sites].filter(
       (b) =>
         b.team === "ally" &&
-        b.hp > 0 &&
+        standing(b) &&
         (b.built || b.remaining) &&
         distance(b, this.hq) > 12 &&
         observed(b),
@@ -3912,7 +3912,7 @@ class Battle {
     const claimed = new Set(
       this.structures
         .filter(
-          (b) => b.team === "ally" && b.hp > 0 && (b.built || b.remaining),
+          (b) => b.team === "ally" && standing(b) && (b.built || b.remaining),
         )
         .map(region),
     );
@@ -4279,10 +4279,13 @@ class Battle {
       return this.train(barracks, "infantry", "enemy");
     return false;
   }
-  enemyTurn() {
-    const buildings = [...this.facilities, ...this.sites].filter(
-      (b) => b.team === "enemy" && (b.built || b.remaining) && b.hp > 0,
+  enemyBuildings() {
+    return [...this.facilities, ...this.sites].filter(
+      (b) => b.team === "enemy" && (b.built || b.remaining) && standing(b),
     );
+  }
+  enemyTurn() {
+    const buildings = this.enemyBuildings();
     // The relay garrison and its counterattacks keep their objective orders during ordinary base raids.
     const troops = this.units.filter(u => u.team === "enemy" && u.hp > 0 &&
       u.missionRole !== "relayAssault" && u.missionRole !== "sentry");

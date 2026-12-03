@@ -512,7 +512,7 @@ test("rebuilding navigation reserves construction and restores the exact terrain
   const underConstruction = Array.from(b.nav.cost);
   b.nav.rebuild();
   assert.deepEqual(Array.from(b.nav.cost), underConstruction);
-  factory.hp = 0;
+  b.hit(b.enemy, factory, 1, b.enemy, 1);
   b.removeDestroyedStructures();
   assert.deepEqual(Array.from(b.nav.cost), initial);
 });
@@ -2227,7 +2227,7 @@ test("shipyards extend construction across water and restore occupied water cell
   const second = b.build(next, "shipyard");
   assert(second && !b.nav.waterCost[b.nav.cell(next)]);
   assert(!b.footprint("shipyard", { x: 13, y: -3.5 }, "enemy").valid);
-  second.hp = 0;
+  b.hit(b.enemy, second, 1, b.enemy, 1);
   b.removeDestroyedStructures();
   assert(b.nav.waterCost[b.nav.cell(next)]);
   assert(b.footprint("shipyard", next).valid);
@@ -3321,10 +3321,7 @@ test("enemy landing ships ferry a mixed force that attacks HQ on all three oppos
 
 test("a distant mine and well share a paid forward refinery and unload there after a checkpoint", () => {
   let b = game("foothold");
-  const enemyBuildings = () =>
-    [...b.facilities, ...b.sites].filter(
-      (o) => o.team === "enemy" && o.hp > 0 && (o.built || o.remaining),
-    );
+  const enemyBuildings = () => b.enemyBuildings();
   const depots = () =>
     b.facilities.filter((o) => o.team === "enemy" && o.type === "refinery");
   const fields = b.operation.frontier
