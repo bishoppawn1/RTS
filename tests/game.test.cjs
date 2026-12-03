@@ -866,7 +866,7 @@ test("a barracks opening can win the inland and legacy western coast fronts with
     assert(b.build(plot(b, "refinery", mine), "refinery"));
     let fort, second;
     const sent = new Set(),
-      lineup = ["rocketeer", "rocketeer", "gunner", "medic"];
+      lineup = map === "foothold" ? ["breacher", "rocketeer", "breacher", "medic"] : ["rocketeer", "rocketeer", "gunner", "medic"];
     let produced = 0,
       nextPush = 0;
     // Allow reinforcements time to cross the expanded front between pushes.
@@ -877,14 +877,24 @@ test("a barracks opening can win the inland and legacy western coast fronts with
         if (fort && !second && b.metal >= 170) second = b.build(plot(b, "barracks"), "barracks");
         for (const producer of [barracks, second].filter(Boolean))
           if (b.train(producer, lineup[produced % 4])) produced++;
+        const reserves = map === "foothold" ? b.units.filter(u => u.team === "ally" && u.type === "rocketeer").slice(0,6) : [];
         const army = b.units.filter(
-          (u) => u.team === "ally" && u.type !== "truck" && !sent.has(u.id),
+          (u) => u.team === "ally" && u.type !== "truck" && !sent.has(u.id) && !reserves.includes(u),
         );
-        if (army.length >= 16 && b.time >= nextPush) {
+        if (army.length >= (map === "foothold" ? 20 : 16) && b.time >= nextPush) {
           army.forEach((u) => sent.add(u.id));
-          b.command(army, b.enemy, null, "attackMove");
-          nextPush = b.time + 55;
+          if (map === "foothold") {
+            // Keep a home guard and send breachers around the main road.
+            b.command(army, {x:b.enemy.x-10, y:(b.enemy.y+b.hq.y)/2}, null, "move");
+            b.command(army, b.enemy, null, "move", true);
+          } else b.command(army, b.enemy, null, "attackMove");
+          nextPush = b.time + (map === "foothold" ? 45 : 55);
         }
+      }
+      if (map === "foothold" && i % 60 === 0 && b.spotted(b.enemy)) {
+        const attackers = b.units.filter(u => sent.has(u.id) && u.order !== b.enemy &&
+          Math.hypot(u.x-b.enemy.x,u.y-b.enemy.y) < 15);
+        if (attackers.length) b.command(attackers,b.enemy,b.enemy);
       }
       b.tick(0.05);
     }
