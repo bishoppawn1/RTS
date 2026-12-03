@@ -3616,8 +3616,14 @@ test("convoy, salvage, coastal batteries and air evacuation can be completed wit
   assert.equal(recovery.end, "Column restored");
   const fleet = game("breakwater");
   for (const p of fleet.operation.locations) {
-    fleet.command(fleet.missionUnits("fleet"), { x: p.x + 4, y: p.y }, null, "attackMove");
-    advance(fleet, 70);
+    const [west, east] = waterBanks(p.y, fleet.operation);
+    assert(fleet.hq.x < west && p.x > east);
+    for (const dx of [-.5,.5])
+      for (const dy of [-.5,.5]) assert(!inWater(p.x+dx,p.y+dy,fleet.operation));
+    const approach = { x: p.x - 5, y: p.y };
+    assert(inWater(approach.x, approach.y, fleet.operation, 1));
+    fleet.command(fleet.missionUnits("fleet"), approach, null, "attackMove");
+    advance(fleet, 85);
   }
   assert.equal(fleet.end, "Channel reopened");
   const rescue = game("airBridge"),
@@ -4053,4 +4059,18 @@ test("Relay Watch sends counterattacks to the relay and resumes their cadence fr
   saved.updateMissionRules(.2);
   assert.equal(s.relayWave,2);
   assert(saved.missionUnits("relayAssault").some(u => u.type==="lightTank" && goalIsRelay(u)));
+});
+
+test("resuming a western-bank Breakwater checkpoint moves only its surviving mission pieces", () => {
+  const fleet = game("breakwater"), batteries = fleet.facilities.filter(b => b.missionRole === "battery");
+  fleet.facilities = fleet.facilities.filter(b => b !== batteries[0]);
+  batteries[1].hp = 77;
+  for (const b of batteries.slice(1)) b.x = 1;
+  for (const u of fleet.missionUnits("screen")) { u.x = 9; u.y += 2; }
+  const saved = unpackCheckpoint(packCheckpoint(fleet,{camera:{x:0,y:0,zoom:1},selection:[]})).battle;
+  assert.equal(saved.missionMarkers().length,2);
+  assert.equal(saved.facilities.find(b=>b.id===batteries[1].id).hp,77);
+  for (const p of saved.missionMarkers()) assert(p.x > waterBanks(p.y,saved.operation)[1]);
+  for (const u of saved.missionUnits("screen"))
+    assert(saved.missionMarkers().some(p=>p.y===u.y && p.x-u.x===6));
 });

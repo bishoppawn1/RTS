@@ -699,11 +699,11 @@ addMission(
   "12",
   "Breakwater",
   53174,
-  "Lead a coastal monitor and two patrol boats up the inlet. Silence three marked shore batteries while their patrol boats defend the channel.",
+  "Lead a coastal monitor and two patrol boats across the inlet. Silence three marked batteries on the enemy’s eastern shore while their patrol boats defend the channel.",
   [
-    [2, -13],
-    [1, -29],
-    [1, -42],
+    [37.5, -13],
+    [57.5, -29],
+    [61.5, -42],
   ],
 );
 addMission(

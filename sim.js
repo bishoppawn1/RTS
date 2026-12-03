@@ -1357,7 +1357,7 @@ class Battle {
       for (const [i, type] of ["monitor", "patrolBoat", "patrolBoat"].entries())
         unit(type, { x: 12 + i * 2, y: 4 }, "fleet");
       for (let i = 1; i < points.length; i++)
-        this.holdPosition([unit("patrolBoat", { x: 9, y: points[i].y + 2 }, "screen", "enemy")]);
+        this.holdPosition([unit("patrolBoat", { x: points[i].x - 6, y: points[i].y }, "screen", "enemy")]);
     } else if (id === "relayWatch") {
       state.held = 0;
       this.holdPosition([unit("gunner", points[0], "sentry", "enemy")]);

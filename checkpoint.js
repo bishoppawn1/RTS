@@ -377,6 +377,23 @@ function unpackCheckpoint(text) {
     !b.sites.every((o) => TYPES[o.type].extractionRate)
   )
     invalid();
+  let relocatedBattery = false;
+  if (b.operation.scenario === "breakwater") {
+    for (const [i, point] of b.operation.locations.entries()) {
+      // Update surviving mission pieces at their original western-bank stations.
+      for (const battery of b.facilities) {
+        if (battery.missionRole !== "battery" || battery.y !== point.y || battery.x !== (i === 0 ? 2 : 1)) continue;
+        battery.x = point.x;
+        relocatedBattery = true;
+      }
+      for (const boat of b.units) {
+        if (boat.missionRole === "screen" && boat.x === 9 && boat.y === point.y + 2) {
+          boat.x = point.x - 6;
+          boat.y = point.y;
+        }
+      }
+    }
+  }
   if (b.operation.scenario) {
     const state = b.hq.missionState;
     if (!Number.isSafeInteger(state?.step) || state.step < 0) invalid();
@@ -432,7 +449,7 @@ function unpackCheckpoint(text) {
   if (!Number.isSafeInteger(raw.navVersion) || raw.navVersion < 1) invalid();
   b.nav.version = raw.navVersion;
   // Earlier checkpoints used a smaller navigation mesh. Replan in-flight paths.
-  if (bounds !== MAP || raw.berths || Object.hasOwn(raw.state, "nextRaid"))
+  if (relocatedBattery || bounds !== MAP || raw.berths || Object.hasOwn(raw.state, "nextRaid"))
     for (const u of b.units) delete u.pathKey;
   const camera = raw.view?.camera;
   const selection = resolve(raw.view?.selection || []);
