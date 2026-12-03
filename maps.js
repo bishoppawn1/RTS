@@ -712,7 +712,7 @@ addMission(
   "13",
   "Cold Start",
   68125,
-  "Recover three damaged tanks from the maintenance yard. Build a vehicle factory and get all three back to full health.",
+  "Recover three damaged tanks from the maintenance yard. Build a vehicle factory, repair all three tanks, then lead the column against the enemy outpost.",
   [
     [-13, 7],
     [-16, 6],

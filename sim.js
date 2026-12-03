@@ -1509,6 +1509,7 @@ class Battle {
             .flatMap((u) => mark(u, "Convoy", 1)),
         ];
       case "coldStart":
+        if (state.step === 3) return mark(this.enemy, this.enemy.hp > 0 ? "Enemy outpost" : "Secure the outpost", 8);
         return this.missionUnits("salvage")
           .filter((u) => !u.restored)
           .flatMap((u) => mark(u, "Damaged tank", 1));
@@ -1598,13 +1599,21 @@ class Battle {
       if (!this.facilities.some((b) => b.missionRole === "battery")) this.end = "Channel reopened";
     } else if (id === "coldStart") {
       const tanks = this.missionUnits("salvage");
-      for (const u of tanks)
-        if (!u.restored && u.hp >= u.maxHp) {
-          u.restored = true;
-          state.step++;
-        }
-      if (state.step === 3) this.end = "Column restored";
-      else if (state.step + tanks.filter((u) => !u.restored).length < 3) this.end = "Recovery tank lost";
+      const embarked = this.units.flatMap(u => u.passengers || []).filter(u => u.missionRole === "salvage" && u.hp > 0);
+      if (state.step < 3) {
+        for (const u of tanks)
+          if (!u.restored && u.hp >= u.maxHp) {
+            u.restored = true;
+            state.step++;
+          }
+        if (state.step === 3) this.notice("Column restored · take your tanks to the marked enemy outpost");
+        else if (state.step + [...tanks, ...embarked].filter(u => !u.restored).length < 3)
+          this.end = "Recovery tank lost";
+      }
+      if (state.step === 3) {
+        if (!tanks.length && !embarked.length) this.end = "Recovery column lost";
+        else if (this.enemy.hp <= 0 && tanks.some(u => distance(u,this.enemy) <= 8)) this.end = "Outpost secured";
+      }
     } else if (id === "airBridge") {
       if (!state.patrolMoving && this.time >= 90) {
         this.command(this.missionUnits("patrol"), p[0], null, "attackMove");
@@ -1678,7 +1687,9 @@ class Battle {
           "/3"
         );
       case "coldStart":
-        return "Build a factory. Select damaged tanks and choose Repair (V) · " + s.step + "/3 restored";
+        if (s.step === 3) return this.enemy.hp > 0 ? "Part 2/2 · Attack the marked enemy outpost with your repaired tanks" :
+          "Part 2/2 · Bring a repaired tank into the outpost ring";
+        return "Part 1/2 · Build a factory and repair the tanks (V) · " + s.step + "/3 restored";
       case "airBridge":
         return (
           "Use the helicopter to pick up (G) four riflemen and unload (U) in the home ring · " +
@@ -2304,13 +2315,14 @@ class Battle {
       return;
     }
     unit.serviceStatus = "Repairing";
+    const interval = station.type === "factory" ? 0.25 : 0.5;
     unit.serviceClock += dt;
     while (
-      unit.serviceClock >= 0.5 &&
+      unit.serviceClock >= interval &&
       stock.metal >= 1 &&
       unit.hp < unit.maxHp
     ) {
-      unit.serviceClock -= 0.5;
+      unit.serviceClock -= interval;
       stock.metal -= 1;
       unit.hp = Math.min(unit.maxHp, unit.hp + 8);
       this.shots.push({

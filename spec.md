@@ -23,7 +23,7 @@ The operation selector contains 16 missions. Operations 01–07 and 16 are skirm
 | 10 | Oil Run | Deliver 650 oil in six minutes against a working enemy base. Oil spent on units or research still counts. |
 | 11 | Safe Passage | Lead at least two of three designated trucks through Copper Narrows, an open basin and the western gate. Twelve enemies in six positions defend the route to the roadhead. Older checkpoints retain the lake route. Factory-built replacements cannot fulfill the contract. |
 | 12 | Breakwater | Use a starting coastal monitor and two patrol boats to cross the inlet and silence three marked batteries on the enemy’s eastern shore. Hostile patrol boats guard the water beside the northern guns. |
-| 13 | Cold Start | Recover a light, battle and heavy tank, each starting at 20% health. Build a factory and use its repair bay to restore all three. |
+| 13 | Cold Start | Recover a light, battle and heavy tank, each starting at 20% health. Build a factory and repair all three. In part two, destroy the marked enemy outpost HQ and bring a surviving recovered tank within eight tiles to secure it. |
 | 14 | Air Bridge | Use the transport helicopter to bring four of six stranded riflemen to the home landing zone within four minutes. A hostile patrol moves in after 90 seconds. |
 | 15 | Last Light | Endless HQ defense. The first horde arrives after 55 seconds. Each cleared wave buys 18 seconds. Read the incoming formation in the objective and use Locate objective to cycle through the marked approaches. Helicopters accompany tank columns, and pincers attack from two directions simultaneously. Every fifth wave brings one boss with extra health. Heavy tanks, assault gunships and Colossus siege crawlers take turns leading these waves. The after-action report records waves cleared. |
 
@@ -187,7 +187,7 @@ Select a completed refinery and open **Hauler routes (L)** to see reserves, each
 
 Field mechanics are unarmed infantry who can accompany armor across the larger maps. While idle or attack-moving, each mechanic spends one metal to restore up to five HP to a nearby friendly armored vehicle or hauler every 1.5 seconds within 2.2 tiles. Move orders take priority.
 
-Choose **Repair (V)** on damaged vehicles to send each to its nearest compatible producer, or right-click the desired producer. Factories repair ground vehicles, helipads repair aircraft, and shipyards repair vessels. One bay works in request order independently of the production queue. Service starts on physical arrival and costs one metal per increment of up to 8 HP every half second. Empty stockpiles pause work. A new movement order releases the bay. Haulers retain their cargo and assigned collection route. The northern army can service damaged reserves through its own economy.
+Choose **Repair (V)** on damaged vehicles to send each to its nearest compatible producer, or right-click the desired producer. Factories repair ground vehicles, helipads repair aircraft, and shipyards repair vessels. One bay works in request order independently of the production queue. Service starts on arrival and costs one metal per increment of up to 8 HP. Factories repair every quarter second (32 HP per second). Helipads and shipyards repair every half second. Empty stockpiles pause work. A new movement order releases the bay. Haulers retain their cargo and assigned collection route. The northern army can service damaged reserves through its own economy.
 
 ## Orders and camera
 

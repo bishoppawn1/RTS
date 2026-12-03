@@ -675,7 +675,7 @@ test("a factory repairs one arrived vehicle at a time using its owner's metal", 
   assert.equal(f.repairLine.length, 2);
   assert(!b.requestRepair(b.spawn("infantry", point), f));
   const stock = b.metal;
-  b.tick(0.5);
+  b.tick(0.25);
   assert.equal(heavy.hp, heavy.maxHp - 11);
   assert.equal(light.hp, light.maxHp - 16);
   assert.equal(b.metal, stock - 1);
@@ -3613,7 +3613,13 @@ test("convoy, salvage, coastal batteries and air evacuation can be completed wit
   advance(recovery, 15);
   for (const tank of recovery.missionUnits("salvage")) assert(recovery.requestRepair(tank, factory));
   advance(recovery, 150);
-  assert.equal(recovery.end, "Column restored");
+  assert.equal(recovery.end, "");
+  assert.match(recovery.objective(), /Part 2/);
+  assert.equal(recovery.missionMarkers()[0].x, recovery.enemy.x);
+  const attack = unpackCheckpoint(packCheckpoint(recovery,{camera:{x:0,y:0,zoom:1},selection:[]})).battle;
+  attack.command(attack.missionUnits("salvage"), attack.enemy, null, "attackMove");
+  advance(attack, 250);
+  assert.equal(attack.end, "Outpost secured");
   const fleet = game("breakwater");
   for (const p of fleet.operation.locations) {
     const [west, east] = waterBanks(p.y, fleet.operation);
