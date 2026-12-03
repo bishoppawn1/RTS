@@ -308,12 +308,18 @@ const nearbyFields = {
 // Survey open water near each approach and farther along the shipping lanes.
 function offshoreFields(op) {
   if (!op.coastal) return [];
-  if (op.home && op.port) return [];
-  if (op.port) return [["offshoreMetal",16,-37],["offshoreOil",17,-54]];
+  if (op.port?.eastHouse) return [];
+  if (op.port && !op.enemySpare) return [["offshoreMetal",16,-37],["offshoreOil",17,-54]];
   const fields = [];
-  for (const [i, y] of [8, -10, -30, -52, -73, 32].entries()) {
+  const survey = op.enemySpare ? [
+    [op.ocean ? 15 : 12, 8], [op.ocean ? 14 : 16, -10],
+    [op.ocean ? 42 : (op.enemy.x / 2), -53], [op.ocean ? 49 : (op.enemy.x / 2), -66],
+    [op.enemy.x + (op.ocean ? 9 : -14), op.enemy.y + 9],
+    [op.enemy.x + (op.ocean ? 10 : -18), op.enemy.y - 5],
+  ] : null;
+  for (const [i, y] of (survey ? survey.map(p=>p[1]) : [8, -10, -30, -52, -73, 32]).entries()) {
     const [west, east] = waterBanks(y, op);
-    const anchor = op.ocean ? [16, 10, -10, 23, 6, -26][i]
+    const anchor = survey ? survey[i][0] : op.ocean ? [16, 10, -10, 23, 6, -26][i]
       : west + Math.min((east - west) * (i % 2 ? 0.64 : 0.36), 18);
     let best = null, nearest = Infinity;
     for (let dy = -12; dy <= 12; dy++)
@@ -782,10 +788,61 @@ OPERATIONS.portMeridian = {
     alleys:[{x:-1.5,y:-17,w:1.1,d:10},{x:-1.5,y:-16,w:13,d:1.1}],
   },
 };
+function insidePortRect(x, y, rect, pad = 0) {
+  return Math.abs(x - rect.x) < rect.w / 2 + pad && Math.abs(y - rect.y) < rect.d / 2 + pad;
+}
+function portRightOfWay(x, y, port) {
+  return insidePortRect(x,y,port.deck,1) || Math.hypot(x-port.house.x,y-port.house.y)<2.8 ||
+    port.warehouses.some(r => insidePortRect(x,y,r,1.2)) ||
+    (port.eastHouse && Math.hypot(x-port.eastHouse.x,y-port.eastHouse.y)<2.8) ||
+    (port.beach && Math.hypot(x-port.beach.x,y-port.beach.y)<2) ||
+    port.ring?.some((end,i) => i && segmentDistance(x,y,port.ring[i-1],end)<2);
+}
+
+// Keep the previous camps and resource surveys available to existing checkpoints.
+const ORIGINAL_SKIRMISHES = { ...OPERATIONS };
+const distantCamps = {
+  foothold: [-69,-106], switchback: [-78,-103], longreach: [69,-107],
+  tidewater: [67,-111], narrows: [69,-109], saltmarsh: [68,-111],
+  brokenIsles: [89,-99], portMeridian: [46,-117],
+};
+// Metal/oil districts alternate between the two approaches, followed by the midfield sites.
+const surveyDistricts = {
+  foothold: [[-18,-21],[-57,-88],[-14,1],[-85,-104],[-39,16],[-31,-122],[-61,-10],[-9,-95],[-52,46],[-1,-101],[-37,-55]],
+  switchback: [[-22,-18],[-62,-88],[-15,15],[-92,-103],[-40,19],[-40,-119],[-58,2],[-20,-100],[-73,22],[-10,-90],[-62,-38]],
+  longreach: [[10,-17],[57,-89],[-15,15],[85,-106],[-44,11],[30,-118],[52,7],[17,-108],[62,35],[16,-80],[32,-54]],
+  tidewater: [[-18,-21],[75,-91],[-15,15],[83,-116],[-39,12],[98,-88],[-51,-18],[98,-66],[-64,27],[99,-50],[-7,-80]],
+  narrows: [[-18,-21],[77,-89],[-15,15],[85,-114],[-34,20],[101,-86],[-52,-15],[98,-62],[-63,27],[100,-48],[-7,-80]],
+  saltmarsh: [[-18,-21],[76,-91],[-15,15],[84,-116],[-38,15],[99,-85],[-54,-16],[97,-63],[-66,23],[104,-52],[18,-25],[18,-96]],
+  brokenIsles: [[-12,6],[74,-97],[-13,-10],[73,-110],[33,-19],[36,-97],[-12,-44],[2,-107],[-57,37],[81,-30],[30,-59]],
+  portMeridian: [[-15,15],[53,-118],[-17,-21],[53,-97],[-40,15],[77,-104],[34,-9],[68,-83],[-5,-71]],
+};
+for (const [id, [x,y]] of Object.entries(distantCamps)) {
+  const old = OPERATIONS[id];
+  const op = {...old, enemy:{x,y}, shift:{x:old.shift.x+x-old.enemy.x,y:old.shift.y+y-old.enemy.y}};
+  if (op.oppositeShore) {
+    op.coastline = [[-130,3,x-4],[-100,3,x-4],...old.coastline];
+  }
+  if (op.ocean) {
+    op.islands = [...old.islands.slice(0,4), [33,-60,17,12], [74,-109,22,23],
+      [36,-97,13,13], [81,-30,19,16], [2,-107,15,16]];
+    op.spareFields = [[-21,9],[-19,-11]];
+  }
+  op.enemySpare = op.ocean ? [[69,-94],[68,-108]] :
+    [[x + (op.coastal ? 20 : -19), y+7], [x + (op.coastal ? 20 : -19),y-6]];
+  const districts = surveyDistricts[id];
+  const deposits = districts.flatMap(([cx,cy]) => [["metal",cx,cy],["oil",cx+4,cy+4]]);
+  op.deposits = deposits.slice(0,8);
+  op.frontier = deposits.slice(8);
+  op.nearbyFields = [];
+  op.roads = [...old.roads,...trimTerrainRoads({...op, roads:[[[old.enemy.x,old.enemy.y],[x+3,y+6],[x+3,y+2]]]})];
+  OPERATIONS[id] = op;
+}
+
 // The closed harbor and its ring road belong to existing checkpoints.
 const originalPortMeridian = OPERATIONS.portMeridian;
 OPERATIONS.portMeridian = {
-  ...originalPortMeridian, seed: 46214, home: {x:-88,y:-16}, enemy: {x:88,y:-16},
+  ...ORIGINAL_SKIRMISHES.portMeridian, seed: 46214, home: {x:-88,y:-16}, enemy: {x:88,y:-16},
   shift: {x:89.2,y:29.4}, oil: {x:-84,y:-23}, spareFields: [], nearbyFields: [],
   brief: "Start on opposite shores with a working mine and refinery. Contest the central oil district and crew the only drawbridge with infantry.",
   coastline: [[-138,-16,11],[-78,-10,13],[-34,-7,9],[-20,-6,6],[-12,-6,6],
@@ -798,13 +855,3 @@ OPERATIONS.portMeridian = {
     warehouses:[{x:-31,y:-26,w:6,d:3},{x:31,y:-26,w:6,d:3}], alleys:[],
   },
 };
-function insidePortRect(x, y, rect, pad = 0) {
-  return Math.abs(x - rect.x) < rect.w / 2 + pad && Math.abs(y - rect.y) < rect.d / 2 + pad;
-}
-function portRightOfWay(x, y, port) {
-  return insidePortRect(x,y,port.deck,1) || Math.hypot(x-port.house.x,y-port.house.y)<2.8 ||
-    port.warehouses.some(r => insidePortRect(x,y,r,1.2)) ||
-    (port.eastHouse && Math.hypot(x-port.eastHouse.x,y-port.eastHouse.y)<2.8) ||
-    (port.beach && Math.hypot(x-port.beach.x,y-port.beach.y)<2) ||
-    port.ring?.some((end,i) => i && segmentDistance(x,y,port.ring[i-1],end)<2);
-}
