@@ -1412,7 +1412,9 @@ dialog:has(.manual-sections) {
 .mission:has(#locateMission:not([hidden])) {
   max-width: min(370px, calc(100% - 44px));
 }
-#locateMission {
+#bridgeControl { margin-left: 10px; }
+#bridgeControl:disabled { opacity: .5; }
+#locateMission, #bridgeControl {
   pointer-events: auto;
   color: #adf0f5;
   margin-top: 5px;

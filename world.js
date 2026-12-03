@@ -1,6 +1,7 @@
 "use strict";
 function clearLand(x, y, b, clearings) {
   if (
+    (b.operation.port && portRightOfWay(x,y,b.operation.port)) ||
     onMesa(x, y, b.operation) ||
     inWater(x, y, b.operation, -0.38) ||
     [...BUILD_ZONES, ...FORWARD_ZONES, ...ENEMY_ZONES].some(
@@ -231,6 +232,10 @@ function generateTerrain(b) {
     return !additions.some(([x, y]) =>
       Math.hypot(o.x - x, o.y - y) < 2.6 || Math.hypot(o.x - x - 1.55, o.y - y - 0.55) < 1.5);
   });
+  if (b.operation.port) {
+    const port = b.operation.port;
+    scenery.push(...port.warehouses.map(r => ({...r,type:"warehouse"})), {...port.house,type:"bridgeHouse"});
+  }
   const reeds = [];
   if (b.operation.reeds) {
     const sample = random(b.operation.seed + 51);
@@ -511,6 +516,23 @@ class Field {
           "rgba(146,131,99,.33)",
         );
     }
+    const port = this.sim.operation.port;
+    if (port) {
+      pathStroke(port.ring, 2.4, "#777e77");
+      pathStroke(port.ring, 2.05, "#666e6e");
+      const r = port.deck, half = r.w / 2, edge = r.d / 2;
+      for (const side of [-1,1]) {
+        const bank = r.x + side*half;
+        const tip = this.sim.hq.bridgeRaised ? bank - side*2.4 : r.x;
+        const height = this.sim.hq.bridgeRaised ? 4.8 : 0.12;
+        p.poly([[bank,r.y-edge,.12],[tip,r.y-edge,height],[tip,r.y+edge,height],[bank,r.y+edge,.12]], "#5e6c71");
+        for (const y of [r.y-edge,r.y+edge]) {
+          p.line([bank,y,.16],[tip,y,height+.04],"#edbb69",.14);
+          p.line([bank,y,.55],[tip,y,height+.42],"#818f92",.09);
+        }
+        p.line([bank,r.y,.15],[tip,r.y,height+.03],"#d0cab1",.08);
+      }
+    }
     for (const [x, y, s] of this.map.marks)
       if (visible(x, y, 5))
         p.line([x, y], [x + s, y], "rgba(119,108,84,.27)", 0.015);
@@ -695,6 +717,23 @@ class Field {
     );
   }
   scenery(p, o) {
+    if (o.type === "warehouse") {
+      const x = -o.w/2, y = -o.d/2;
+      p.box(x,y,0,o.w,o.d,1.1,"#8d8c79");
+      p.box(x-.08,y-.08,1.1,o.w+.16,o.d+.16,.12,"#617780");
+      for (const dx of [-1.8,0,1.8]) {
+        p.box(dx-.55,.1,1.23,1.1,.65,.16,"#a9b9b8");
+        p.box(dx-.56,o.d/2,.03,1.12,.04,.84,"#535f60");
+      }
+      return;
+    }
+    if (o.type === "bridgeHouse") {
+      p.box(-.9,-.65,0,1.8,1.3,1,"#d4b177");
+      p.box(-.83,-.59,1,1.66,1.18,.38,"#557277");
+      p.box(-1,-.75,1.38,2,1.5,.12,"#46545b");
+      p.box(.5,.3,1.5,.18,.18,.22,this.sim.hq.bridgeRaised ? "#f9ab63" : "#9be7ad");
+      return;
+    }
     const key = o.type + ":" + o.k + ":" + Math.round((o.h || 0) * 10);
     let s = this.sprites.get(key);
     if (!s) {

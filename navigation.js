@@ -82,6 +82,17 @@ class Navigation {
     this.waterCost.set(this.waterTerrain);
     this.deepWaterCost.set(this.deepWaterTerrain);
     this.cost.set(this.terrainCost);
+    const port = this.sim.operation.port;
+    if (port) {
+      if (!this.sim.hq.bridgeRaised) {
+        const r = port.deck;
+        this.blockFootprint(this.cost, r, r.w, r.d, 1);
+        this.blockFootprint(this.waterCost, r, r.w + 2, r.d);
+        this.blockFootprint(this.deepWaterCost, r, r.w + 2, r.d);
+      }
+      for (const r of port.warehouses) this.blockFootprint(this.cost, r, r.w, r.d);
+      this.blockFootprint(this.cost, port.house, 1.8, 1.3);
+    }
     for (const s of this.sim.structures) {
       const base = s === this.sim.hq || s === this.sim.enemy;
       if (!s.built && !s.remaining && !base) continue;
@@ -94,6 +105,10 @@ class Navigation {
         this.blockFootprint(this.waterCost, s, w + 1, d + 1);
         this.blockFootprint(this.deepWaterCost, s, w + 5.8, d + 5.8);
       }
+    }
+    if (port) {
+      this.infantryCost = this.cost.slice();
+      for (const r of port.alleys) this.blockFootprint(this.cost, r, r.w, r.d);
     }
   }
   groundRegion(point) {
@@ -140,14 +155,14 @@ class Navigation {
     }
     return this.bridgeLanes.get(dir);
   }
-  blockFootprint(grid, s, w, d) {
+  blockFootprint(grid, s, w, d, value = 0) {
     // Cells precisely on the footprint boundary remain traversable.
     const left = Math.max(0, Math.floor((s.x - w / 2 - MAP.left) * 2) + 1);
     const right = Math.min(this.size, Math.ceil((s.x + w / 2 - MAP.left) * 2));
     const top = Math.max(0, Math.floor((s.y - d / 2 - MAP.top) * 2) + 1);
     const bottom = Math.min(this.size, Math.ceil((s.y + d / 2 - MAP.top) * 2));
     for (let y = top; y < bottom; y++)
-      grid.fill(0, this.index(left, y), this.index(right, y));
+      grid.fill(value, this.index(left, y), this.index(right, y));
   }
   nearest(i, cost = this.cost) {
     if (cost[i]) return i;
@@ -171,6 +186,7 @@ class Navigation {
     return best;
   }
   gridFor(unit) {
+    if (this.infantryCost && TYPES[unit.type].infantry) return this.infantryCost;
     if (TYPES[unit.type].hullLength) return this.deepWaterCost;
     return TYPES[unit.type].naval ? this.waterCost : this.cost;
   }

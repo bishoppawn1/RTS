@@ -308,6 +308,7 @@ const nearbyFields = {
 // Survey open water near each approach and farther along the shipping lanes.
 function offshoreFields(op) {
   if (!op.coastal) return [];
+  if (op.port) return [["offshoreMetal",16,-37],["offshoreOil",17,-54]];
   const fields = [];
   for (const [i, y] of [8, -10, -30, -52, -73, 32].entries()) {
     const [west, east] = waterBanks(y, op);
@@ -357,6 +358,7 @@ function coastalSection(y, sections) {
   return [a[1] + (b[1] - a[1]) * blend, a[2] + (b[2] - a[2]) * blend];
 }
 function waterBanks(y, operation) {
+  if (operation.port) return coastalSection(y, operation.coastline);
   if (operation.coastline) {
     const [west, east] = coastalSection(y, operation.coastline);
     return [west + shore(y) - 3.6, operation.eastShore ? east + Math.sin(y * 0.24) * 0.65 : MAP.right + 10];
@@ -385,7 +387,7 @@ function riverSide(point, operation) {
   return point.x < west ? -1 : point.x > east ? 1 : 0;
 }
 function inWater(x, y, operation, inset = 0) {
-  if (operation.mesas) return false;
+  if (operation.mesas || (operation.port && y >= operation.port.harborEnd)) return false;
   const [left, right] = waterBanks(y, operation);
   if (operation.lakes) return operation.lakes.some(shape=>insideOval(x,y,shape,-inset));
   return x >= left + inset && x <= right - inset &&
@@ -411,8 +413,10 @@ function waterTile(col, row, operation) {
 function waterOutline(operation, inset = 0) {
   const left = [],
     right = [];
-  for (let y = MAP.top - 10; y <= MAP.bottom + 10; y += 0.34) {
+  const end = operation.port?.harborEnd ?? MAP.bottom + 10;
+  for (let y = MAP.top - 10; y <= end; y += 0.34) {
     const [a, b] = waterBanks(y, operation);
+    if (operation.port && b-a <= 2*inset) break;
     left.push([a + inset, y]);
     right.push([b - inset, y]);
   }
@@ -730,3 +734,35 @@ addMission(
     ],
   },
 );
+
+const harborRingRoad = [[2,-8],[2,8],[4,18],[9,22],[25,22],[32,16],[32,-8]];
+OPERATIONS.portMeridian = {
+  number: "16", name: "Port Meridian", seed: 46213, coastal: true, eastShore: true,
+  brief: "Hold the bridge house with infantry. Lower the span for a shortcut to the oil district, or raise it to sail your destroyer into the harbor.",
+  ground: [156,162,146], overviewLand: "#56645c", deepWater: "#547e8b",
+  enemy: {x:40,y:-65}, shift: {x:41.2,y:-19.6}, oil: {x:-6,y:6},
+  spareFields: [[-17,9],[-21,-6]],
+  nearbyFields: [[-12,1],[-15,-11],[49,-57],[49,-74],[34,-9],[30,2],[-24,-38],[-30,-45]],
+  deposits: [["metal",37,12],["oil",34,5]],
+  frontier: [["metal",-67,-54],["oil",-60,-48],["metal",64,40],["oil",72,35]],
+  coastline: [[-138,0,32],[-65,7,27],[-22,5,28],[-10,8,24],[-6,8,24],[0,6,27],[8,8,25],[14,12,22],[18,17,17]],
+  roads: [harborRingRoad, [[-18,-8],[7,-8]], [[25,-8],[32,-8],[36,-30],[40,-60]],
+    [[-6,3],[2,3]], [[32,12],[39,12]]],
+  frontierRoads: [], outerRoads: [],
+  port: {
+    harborEnd:18, deck:{x:16,y:-8,w:18,d:4}, house:{x:4,y:-10.5},
+    ring: harborRingRoad, beach:{x:27.7,y:0}, oilDistrict:{x:30,y:2},
+    warehouses:[{x:-5,y:-14,w:6,d:3},{x:2,y:-14,w:6,d:3},
+      {x:-5,y:-19,w:6,d:5},{x:2,y:-19,w:6,d:5}],
+    alleys:[{x:-1.5,y:-17,w:1.1,d:10},{x:-1.5,y:-16,w:13,d:1.1}],
+  },
+};
+function insidePortRect(x, y, rect, pad = 0) {
+  return Math.abs(x - rect.x) < rect.w / 2 + pad && Math.abs(y - rect.y) < rect.d / 2 + pad;
+}
+function portRightOfWay(x, y, port) {
+  return insidePortRect(x,y,port.deck,1) || Math.hypot(x-port.house.x,y-port.house.y)<2.8 ||
+    port.warehouses.some(r => insidePortRect(x,y,r,1.2)) ||
+    Math.hypot(x-port.beach.x,y-port.beach.y)<2 ||
+    port.ring.some((end,i) => i && segmentDistance(x,y,port.ring[i-1],end)<2);
+}

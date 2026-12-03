@@ -908,7 +908,14 @@ function ui() {
   );
   $("clock").textContent = matchClock(sim.time);
   $("objective").textContent = sim.objective();
-  $("locateMission").hidden = !sim.operation.scenario || !sim.missionMarkers().length;
+  $("locateMission").hidden = !sim.missionMarkers().length;
+  const bridgeControl = $("bridgeControl");
+  bridgeControl.hidden = !sim.operation.port;
+  if (sim.operation.port) {
+    bridgeControl.textContent = sim.hq.bridgeRaised ? "Lower bridge" : "Raise bridge";
+    bridgeControl.disabled = sim.bridgeOperator() !== "ally";
+    bridgeControl.title = "Station infantry in the bridge house ring to operate the span";
+  }
   $("threat").hidden = !sim.alert;
   const warning = sim.alert?.label || "";
   if ($("threatLabel").textContent !== warning) $("threatLabel").textContent = warning;
@@ -1164,7 +1171,7 @@ function ui() {
   while (sim.events.length) notify(sim.events.shift());
   if (performance.now() > messageUntil) $("message").textContent = "";
 }
-function paintMapTerrain(g, p, w, h, operation) {
+function paintMapTerrain(g, p, w, h, operation, raised = false) {
   g.fillStyle = "#29352b";
   g.fillRect(0, 0, w, h);
   p.c = g;
@@ -1186,7 +1193,14 @@ function paintMapTerrain(g, p, w, h, operation) {
   for (const mesa of operation.mesas || []) p.poly(mesa, "#ce9c6f");
   for (const road of operation.roads)
     for (let j = 1; j < road.length; j++)
-      p.line(road[j - 1], road[j], "#9b977a", 0.35);
+      p.line(road[j - 1], road[j], "#9b977a", operation.port?.ring === road ? 1.8 : 0.35);
+  if (operation.port) {
+    const r = operation.port.deck;
+    for (const side of [-1,1]) {
+      const bank = r.x + side*r.w/2;
+      p.line([bank,r.y],[raised ? bank-side*2.4 : r.x,r.y], "#e6ba74", 2.6);
+    }
+  }
 }
 function minimap() {
   const cv = $("mini"),
@@ -1194,7 +1208,7 @@ function minimap() {
     h = cv.clientHeight;
   if (!w || !h) return;
   const d = Math.min(devicePixelRatio || 1, 2),
-    key = [w, h, d, sim.operationId, sim.layout, sim.operation.eastShore].join("/"),
+    key = [w, h, d, sim.operationId, sim.layout, sim.operation.eastShore, sim.hq.bridgeRaised].join("/"),
     c = cv.getContext("2d"),
     p = radarProjection(w, h);
   if (key !== radarKey) {
@@ -1206,7 +1220,7 @@ function minimap() {
     radarBg.height = cv.height;
     const g = radarBg.getContext("2d");
     g.scale(d, d);
-    paintMapTerrain(g, p, w, h, sim.operation);
+    paintMapTerrain(g, p, w, h, sim.operation, sim.hq.bridgeRaised);
     for (const o of field.map.things) {
       const [x, y] = p.screen(o.x, o.y);
       g.fillStyle = o.type === "pine" ? "#334332" : "#737965";
@@ -1329,6 +1343,10 @@ mini.onpointerdown = (e) => {
 };
 mini.onpointermove = (e) => {
   if (mini.hasPointerCapture(e.pointerId) && e.buttons & 1) panMini(e);
+};
+$("bridgeControl").onclick = () => {
+  if (!paused) sim.bridgeOrder();
+  ui();
 };
 let markerIndex = 0;
 $("locateMission").onclick = () => {

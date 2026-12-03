@@ -3401,12 +3401,12 @@ test("new starts offer more factory placements and keep both relocated deposits 
   }
 });
 
-test("the roster has 15 distinct numbered operations and specialist objectives", () => {
+test("the roster has 16 distinct numbered operations and specialist objectives", () => {
   const roster = vm.runInContext("Object.values(OPERATIONS)", runtime);
-  assert.equal(roster.length, 15);
+  assert.equal(roster.length, 16);
   assert.deepEqual(
     Array.from(roster, (op) => Number(op.number)).sort((a, b) => a - b),
-    Array.from({ length: 15 }, (_, i) => i + 1),
+    Array.from({ length: 16 }, (_, i) => i + 1),
   );
   for (const op of roster.filter((op) => op.scenario)) {
     const b = new Battle(op.scenario);
@@ -3957,4 +3957,38 @@ test("attacks on friendly units mark separate encounters and refresh nearby warn
   b.tick(0.05);
   assert.equal(b.alert, null);
   assert.equal(b.attackZones.length, 0);
+});
+
+test("Port Meridian infantry control switches the truck route and opens the inner harbor", () => {
+  const b = game("portMeridian"), port = b.operation.port, nav = b.nav;
+  const foot = b.units.find(u => u.team === "ally" && u.type === "infantry");
+  const ship = b.units.find(u => u.type === "destroyer"), harbor = {x:17,y:3};
+  const truck = {type:"truck",x:3,y:-8}, farBank = {x:31,y:-8};
+  const alley = nav.cell({x:-1.5,y:-14});
+  assert(nav.gridFor(foot)[alley] && !nav.gridFor(truck)[alley]);
+  assert(nav.clearSegment(truck,farBank,nav.cost));
+  assert(!nav.route(ship,harbor).length);
+  assert(!b.bridgeOrder());
+  b.command([foot],{x:4,y:-9},null,"move");
+  advance(b,10);
+  assert.equal(b.bridgeOperator(),"ally");
+  const blocker = b.spawn("tank",port.deck);
+  assert(!b.bridgeOrder());
+  blocker.x = 32;
+  assert(b.bridgeOrder());
+  assert(!nav.clearSegment(truck,farBank,nav.cost));
+  const detour = nav.route(truck,farBank);
+  assert(detour.some(p => p.y >= 18));
+  assert(nav.route(ship,harbor).length && b.beachBerth(port.beach));
+  const saved = unpackCheckpoint(packCheckpoint(b,{camera:{x:0,y:0,zoom:1},selection:[]})).battle;
+  assert(saved.hq.bridgeRaised && saved.nav.route(ship,harbor).length);
+  const challenger = b.spawn("gunner",{x:4,y:-9},"enemy");
+  assert.equal(b.bridgeOperator(),"contested");
+  assert(!b.bridgeOrder("enemy"));
+  foot.x = -8;
+  Object.assign(ship,port.deck);
+  assert(!b.bridgeOrder(challenger.team));
+  ship.y = 2;
+  assert(b.bridgeOrder("enemy"));
+  assert(nav.clearSegment(truck,farBank,nav.cost));
 });

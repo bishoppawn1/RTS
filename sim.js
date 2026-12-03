@@ -1290,6 +1290,12 @@ class Battle {
     if (layout >= 3)
       (this.operation.nearbyFields || nearbyFields[this.operationId]).forEach(([x, y], i) =>
         this.addDeposit(i % 2 ? "oil" : "metal", x, y));
+    if (this.operation.port) {
+      this.hq.bridgeRaised = false;
+      this.spawn("infantry", {x:2,y:-3});
+      this.spawn("destroyer", {x:16,y:-20});
+      this.spawn("landingShip", {x:19,y:-25});
+    }
     this.prepareMission();
     if (layout >= 7) for (const field of offshoreFields(this.operation)) this.addDeposit(...field);
     this.visibleTiles = new Uint8Array(MAP.size ** 2);
@@ -1400,7 +1406,35 @@ class Battle {
     state.waiting = false;
     this.warn("Wave " + wave + " · " + name, this.operation.locations[lanes[0]], 1, 12);
   }
+  bridgeOperator() {
+    const house = this.operation.port.house;
+    let team = null;
+    for (const u of this.units) {
+      if (u.hp <= 0 || u.aboard || !TYPES[u.type].infantry || distance(u,house) > 2.8) continue;
+      if (team && team !== u.team) return "contested";
+      team = u.team;
+    }
+    return team;
+  }
+  bridgeOrder(team = "ally") {
+    if (!this.operation.port || this.end) return false;
+    const operator = this.bridgeOperator();
+    const deck = this.operation.port.deck;
+    const occupied = this.units.some(u => u.hp > 0 && !u.aboard && !TYPES[u.type].altitude &&
+      insidePortRect(u.x,u.y,deck, TYPES[u.type].hullLength ? TYPES[u.type].hullLength / 2 : unitRadius(u.type)));
+    if (operator !== team || occupied) {
+      if (team === "ally") this.events.push(operator === "contested" ? "Bridge house contested" :
+        operator !== team ? "Move infantry into the bridge house ring" : "Clear the crossing first");
+      return false;
+    }
+    this.hq.bridgeRaised = !this.hq.bridgeRaised;
+    this.nav?.rebuild();
+    return true;
+  }
   missionMarkers() {
+    const port = this.operation.port;
+    if (port) return [{...port.house,label:"Bridge house",radius:2.8},
+      {...port.oilDistrict,label:"Oil district",radius:2},{...port.beach,label:"Landing beach",radius:1.4}];
     const id = this.operation.scenario;
     if (!id) return [];
     const p = this.operation.locations,
@@ -1774,6 +1808,7 @@ class Battle {
       col >= MAP.right ||
       row < MAP.top ||
       row >= MAP.bottom ||
+      (this.operation.port && portRightOfWay(x,y,this.operation.port)) ||
       !this.inBuildReach(x, y, team, structures) ||
       (water && !amphibious && !this.operation.coastal)
     )
@@ -2414,7 +2449,7 @@ class Battle {
         if (detour) u.detourAt = this.time + 1 + (u.id % 5) * 0.1;
         u.pathKey = key;
         u.path =
-          stepOrder && !detour && this.nav.clearSegment(u, p, this.nav.cost)
+          stepOrder && !detour && this.nav.clearSegment(u, p, this.nav.gridFor(u))
             ? [{ x: p.x, y: p.y }]
             : this.nav.route(u, p, detour);
         u.pathEnd = u.path.at(-1);
@@ -3381,7 +3416,7 @@ class Battle {
       shipyard: [shore(this.enemy.y) + 3.5, -13],
     };
     const [originalX, originalY] = anchors[type];
-    const x = this.campX(originalX);
+    const x = type === "shipyard" && this.operation.port ? waterBanks(this.enemy.y,this.operation)[1] - 3 : this.campX(originalX);
     const y =
       originalY -
       30 +
@@ -4128,6 +4163,22 @@ class Battle {
     if (islandFerry && !islandFerry.service) this.directLandingShip(islandFerry, troops, unguarded, ferry);
     const reserved = new Set([ferry?.id, islandFerry?.id, ...(ferry?.embarkIds || []),
       ...(islandFerry?.embarkIds || []), ...(ferry?.escortIds || [])]);
+    if (this.operation.port) {
+      const house = this.operation.port.house;
+      const crew = troops.find(u => u.bridgeCrew) || troops.find(u => TYPES[u.type].infantry && !u.raiding);
+      if (crew) {
+        crew.bridgeCrew = true;
+        reserved.add(crew.id);
+        if (!crew.goal && distance(crew,house)>2.8)
+          this.command([crew],{x:house.x,y:house.y+1.5},null,"move");
+        if (this.bridgeOperator() === "enemy") {
+          const deck = this.operation.port.deck;
+          const shipWaiting = troops.some(u => TYPES[u.type].naval && u.goal &&
+            distance(u,deck)<16 && (u.goal.y-deck.y)*(u.y-deck.y)<0);
+          if (shipWaiting !== this.hq.bridgeRaised) this.bridgeOrder("enemy");
+        }
+      }
+    }
     for (const unit of troops)
       if (
         !unit.guardIsland && !reserved.has(unit.id) &&
@@ -4888,6 +4939,12 @@ class Battle {
     if (this.hq.hp <= 0) this.end = "Headquarters lost";
   }
   objective() {
+    if (this.operation.port) {
+      const who = this.bridgeOperator();
+      return (this.hq.bridgeRaised ? "Harbor open" : "Road open") + " · " +
+        (who === "ally" ? "You hold the bridge house" : who === "enemy" ? "Enemy holds bridge house" :
+         who === "contested" ? "Bridge house contested" : "Send infantry to bridge house");
+    }
     if (this.operation.scenario) return this.scenarioObjective();
     if (!this.refineries().length)
       return this.facilities.some(
