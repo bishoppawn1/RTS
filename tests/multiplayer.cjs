@@ -46,6 +46,20 @@ async function checkLobby() {
       await guest.getByRole("button", {name: /Basin bomber/}).click();
       for (const page of pages.slice(0, 4))
         await page.waitForFunction(() => versus.match.entities.some(o => o.seat === 2 && o.queue?.[0]?.type === "bomber"));
+      await guest.click("#vsBuild");
+      await guest.getByRole("button", {name: /Oil well/}).click();
+      const field = await guest.evaluate(() => {
+        const r = document.getElementById("vsMap").getBoundingClientRect();
+        const p = new Painter(null, Math.min((r.width - 16) / 64, (r.height - 32) / 34), r.width / 2, r.height / 2 + 6);
+        const field = versus.match.deposits[2 * 4 + 1];
+        const [x,y] = p.screen(field.x,field.y);
+        return [r.left+x,r.top+y];
+      });
+      await guest.mouse.click(...field);
+      for (const page of pages.slice(0, 4)) {
+        await page.waitForFunction(() => versus.match.stats[2].oilDelivered > 0, null, {timeout: 90000});
+        assert.equal(await page.evaluate(() => versus.match.stats[0].oilDelivered), 0);
+      }
       for (const page of pages.slice(1, 4)) {
         await page.click("#vsLobby");
         await page.click("#leaveRoom");

@@ -4281,3 +4281,83 @@ test("construction earns only newly built HP and preserves damage through save a
   b.removeDestroyedStructures();
   assert(!b.facilities.includes(factory));
 });
+
+test("Versus bases earn supplies by delivery, expand on deposits and own their routes", () => {
+  const VersusMatch = vm.runInContext("VersusMatch", runtime);
+  for (const count of [2, 3, 4]) {
+    const m = new VersusMatch(count);
+    assert(!m.command(0, { kind: "build", type: "metal", x: 0, y: 0 }));
+    assert(
+      !m.command(0, {
+        kind: "build",
+        type: "refinery",
+        x: m.players[1].hq.x,
+        y: m.players[1].hq.y,
+      }),
+    );
+    assert.equal(m.players[0].metal, 420);
+    for (const [seat, player] of m.players.entries()) {
+      const field = m.deposits[seat * 4 + 1];
+      const cmd = { kind: "build", ...field };
+      assert(m.command(seat, cmd), "each base can develop its home oil field");
+      assert(!m.command(seat, cmd));
+      assert.equal(player.metal, 260);
+    }
+    m.tick(0.05);
+    assert(m.players.every((p) => p.oil === 100 && p.metal === 260));
+    for (let i = 0; i < 220; i++) m.tick(0.05);
+    for (const [seat, player] of m.players.entries()) {
+      const truck = m.units.find((o) => o.type === "truck" && o.seat === seat);
+      const oil = m.sites.find((o) => o.type === "oil" && o.seat === seat);
+      const cmd = { kind: "route", truck: truck.id, site: oil.id };
+      assert(oil.built && m.command(seat, cmd));
+      assert(!m.command((seat + 1) % count, cmd));
+      assert(
+        !m.command(seat, {
+          ...cmd,
+          site: m.sites.find((o) => o.seat !== seat).id,
+        }),
+      );
+      assert(m.stats[seat].metalDelivered > 0);
+      assert.equal(player.metal, 260 + m.stats[seat].metalDelivered);
+    }
+    for (let i = 0; i < 650; i++) m.tick(0.05);
+    assert(
+      m.players.every(
+        (p, i) => p.oil === 100 + m.stats[i].oilDelivered && p.oil > 100,
+      ),
+    );
+    const seat = 0,
+      playersTrucks = () =>
+        m.units.filter((o) => o.seat === seat && o.type === "truck");
+    const truckCount = playersTrucks().length;
+    let newDepot;
+    for (let x = -16; x <= 16 && !newDepot; x++)
+      for (let y = -16; y <= 16 && !newDepot; y++)
+        if (m.command(seat, { kind: "build", type: "refinery", x, y }))
+          newDepot = m.entities.at(-1);
+    assert(newDepot && !newDepot.built);
+    for (let i = 0; i < 202; i++) m.tick(0.05);
+    assert(newDepot.built && playersTrucks().length === truckCount + 1);
+    const factory = m.entities.find(
+      (o) => o.seat === seat && o.type === "factory",
+    );
+    assert(
+      m.command(seat, { kind: "train", type: "truck", building: factory.id }),
+    );
+    for (let i = 0; i < 82; i++) m.tick(0.05);
+    assert.equal(playersTrucks().length, truckCount + 2);
+    const extraMine = m.deposits[2];
+    assert(m.command(seat, { kind: "build", ...extraMine }));
+    const mine = m.entities.at(-1);
+    assert.equal(mine.hp, 0);
+    m.tick(0.5);
+    mine.hp = 0;
+    m.tick(0.05);
+    assert(m.vacant(extraMine));
+    for (const t of playersTrucks()) t.hp = 0;
+    const balance = m.players[seat].metal;
+    for (let i = 0; i < 100; i++) m.tick(0.05);
+    assert.equal(m.players[seat].metal, balance);
+  }
+});

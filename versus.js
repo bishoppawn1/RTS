@@ -9,6 +9,8 @@ const versus = (() => {
     selection = [],
     painter,
     buttonKey,
+    buildMode = "",
+    assigning = false,
     notice = "",
     until = 0;
   function message(text) {
@@ -21,6 +23,8 @@ const versus = (() => {
     seat = localSeat;
     selection = [match.players[seat].hq];
     buttonKey = null;
+    buildMode = "";
+    assigning = false;
     until = 0;
     el("console").hidden = true;
     el("versus").hidden = false;
@@ -63,6 +67,20 @@ const versus = (() => {
           0.5,
         );
       }
+    for (const d of match.deposits) {
+      if (!match.vacant(d)) continue;
+      const [x, y] = p.screen(d.x, d.y);
+      ctx.beginPath();
+      ctx.ellipse(x, y, scale * 0.95, scale * 0.55, 0, 0, Math.PI * 2);
+      ctx.fillStyle = d.type === "metal" ? "#254f50" : "#624922";
+      ctx.fill();
+      ctx.strokeStyle = buildMode === d.type ? "#fff" : "#d3cfaf";
+      ctx.stroke();
+      ctx.font = "bold 10px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#fff";
+      ctx.fillText(d.type === "metal" ? "Metal" : "Oil", x, y + 3);
+    }
     selection = selection.filter((o) => match.entities.includes(o));
     const sorted = [...match.entities].sort((a, b) => a.x + a.y - b.x - b.y);
     for (const o of sorted) {
@@ -78,9 +96,13 @@ const versus = (() => {
       p.rot = TYPES[o.type].trainTime ? o.angle : 0;
       p.elevation = unitAltitude(o);
       model(p, o.type, {
+        type: o.type,
         team: o.seat === seat ? "ally" : "enemy",
         time: match.time,
         angle: o.angle,
+        built: o.built,
+        remaining: o.remaining,
+        cargo: o.cargo,
       });
       p.elevation = 0;
       if (o.type === "hq" || o.hp < TYPES[o.type].hp) {
@@ -124,19 +146,45 @@ const versus = (() => {
     el("vsState").textContent = match.finished
       ? player.alive
         ? "Victory! Your HQ is the last standing."
-        : alive.length ? "Commander " + (match.players.indexOf(alive[0]) + 1) + " wins." : "Draw. All headquarters fell."
+        : alive.length
+          ? "Commander " + (match.players.indexOf(alive[0]) + 1) + " wins."
+          : "Draw. All headquarters fell."
       : !player.alive
         ? "HQ lost. Spectating the remaining commanders."
         : performance.now() < until
           ? notice
-          : "Select a facility to train, or a unit and then its destination or target.";
+          : assigning
+            ? "Click one of your operating mines or oil wells."
+            : buildMode === "menu"
+              ? "Choose a structure to build."
+              : buildMode
+                ? TYPES[buildMode].extractionRate
+                  ? "Click an empty matching deposit near your base."
+                  : "Click open ground within 10 tiles of a completed building."
+                : "Build to expand, or select a facility to train units.";
     const o = selection[0],
       queue = o?.queue;
+    if (!player.alive || match.finished) {
+      buildMode = "";
+      assigning = false;
+    }
+    const detail = o?.remaining
+      ? " · " + Math.ceil(o.remaining) + "s to completion"
+      : o?.type === "truck"
+        ? o.cargo
+          ? " · Delivering " + o.cargo + " " + o.cargoType
+          : o.job
+            ? " · Collecting " + o.job.type
+            : " · Automatic dispatch"
+        : TYPES[o?.type]?.extractionRate
+          ? " · " + Math.floor(o.reserve) + "/160 stored"
+          : "";
     el("vsSelection").textContent =
       selection.length > 1
         ? selection.length + " units selected"
         : o
           ? TYPES[o.type].name +
+            detail +
             (queue?.length
               ? " · " +
                 TYPES[queue[0].type].name +
@@ -147,11 +195,21 @@ const versus = (() => {
                 "/5"
               : "")
           : "No selection";
-    const options = VERSUS_ROSTER[o?.type] || [];
+    const options = buildMode
+      ? VERSUS_BUILDINGS
+      : o?.built
+        ? VERSUS_ROSTER[o.type] || []
+        : [];
+    el("vsBuild").disabled = !player.alive || match.finished;
+    el("vsBuild").textContent = buildMode ? "Cancel build" : "Build";
+    el("vsBuild").setAttribute("aria-expanded", String(!!buildMode));
     const key = [
       o?.id,
       match.finished,
       queue?.length,
+      buildMode,
+      assigning,
+      o?.built,
       ...options.map((type) => affordable(type)),
     ].join("/");
     if (buttonKey !== key) {
@@ -166,11 +224,37 @@ const versus = (() => {
           " metal, " +
           stats.cost[1] +
           " oil · " +
-          stats.trainTime +
+          (buildMode ? stats.buildTime : stats.trainTime) +
           " seconds";
-        b.disabled = match.finished || !affordable(type) || queue.length >= 5;
-        b.onclick = () => coop.submit({ kind: "train", building: o.id, type });
+        b.disabled =
+          match.finished ||
+          !affordable(type) ||
+          (!buildMode && queue?.length >= 5);
+        b.onclick = () => {
+          if (buildMode) {
+            buildMode = type;
+            until = 0;
+            draw();
+          } else coop.submit({ kind: "train", building: o.id, type });
+        };
         el("vsProduction").append(b);
+      }
+      if (!buildMode && o?.type === "truck" && selection.length === 1) {
+        for (const label of [
+          assigning ? "Cancel route" : "Assign route",
+          "Automatic",
+        ]) {
+          const btn = document.createElement("button");
+          btn.textContent = label;
+          btn.onclick = () => {
+            assigning = label === "Assign route";
+            if (label === "Automatic")
+              coop.submit({ kind: "route", truck: o.id, site: null });
+            until = 0;
+            draw();
+          };
+          el("vsProduction").append(btn);
+        }
       }
     }
     el("vsArmy").disabled = !player.alive || match.finished;
@@ -186,6 +270,32 @@ const versus = (() => {
     const r = canvas.getBoundingClientRect(),
       x = e.clientX - r.left,
       y = e.clientY - r.top;
+    if (buildMode) {
+      if (e.button === 2) {
+        buildMode = "";
+        draw();
+        return;
+      }
+      if (buildMode === "menu") return;
+      let pos = painter.groundPoint(x, y);
+      if (TYPES[buildMode].extractionRate) {
+        pos = match.deposits.find((d) => {
+          const [sx, sy] = painter.screen(d.x, d.y);
+          return (
+            d.type === buildMode &&
+            match.vacant(d) &&
+            Math.hypot(sx - x, sy - y) < Math.max(9, painter.scale)
+          );
+        });
+        if (!pos) {
+          message("Choose a matching empty deposit.");
+          draw();
+          return;
+        }
+      }
+      coop.submit({ kind: "build", type: buildMode, x: pos.x, y: pos.y });
+      return;
+    }
     let hit,
       nearest = Infinity;
     for (const o of match.entities) {
@@ -200,6 +310,19 @@ const versus = (() => {
         nearest = dist;
         hit = o;
       }
+    }
+    if (assigning) {
+      if (
+        selection[0]?.type === "truck" &&
+        hit?.seat === seat &&
+        hit.built &&
+        TYPES[hit.type].extractionRate
+      ) {
+        coop.submit({ kind: "route", truck: selection[0].id, site: hit.id });
+        assigning = false;
+      } else message("Choose one of your operating mines or wells.");
+      draw();
+      return;
     }
     if (hit?.seat === seat && e.button !== 2) {
       selection = [hit];
@@ -226,9 +349,17 @@ const versus = (() => {
     e.preventDefault();
     click(e);
   };
+  el("vsBuild").onclick = () => {
+    buildMode = buildMode ? "" : "menu";
+    assigning = false;
+    until = 0;
+    draw();
+  };
   el("vsArmy").onclick = () => {
+    buildMode = "";
+    assigning = false;
     selection = match.entities.filter(
-      (o) => o.seat === seat && TYPES[o.type].trainTime,
+      (o) => o.seat === seat && TYPES[o.type].damage && TYPES[o.type].trainTime,
     );
     draw();
   };
@@ -243,7 +374,15 @@ const versus = (() => {
       return match;
     },
     command(sender, cmd, mine) {
-      if (!match.command(sender, cmd) && mine) message("Order unavailable.");
+      const accepted = match.command(sender, cmd);
+      if (mine && cmd.kind === "build") {
+        if (accepted) {
+          buildMode = "";
+          selection = [match.entities[match.entities.length - 1]];
+          message(TYPES[cmd.type].name + " construction started.");
+        } else
+          message("Cannot build here. Check space, build range and resources.");
+      } else if (mine && !accepted) message("Order unavailable.");
       draw();
     },
     step() {

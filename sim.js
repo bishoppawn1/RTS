@@ -2653,6 +2653,9 @@ class Battle {
     truck.goal = null;
     return true;
   }
+  loadingPoint(site) {
+    return TYPES[site.type].offshore ? this.exitPoint(site) : { x: site.x + 1.55, y: site.y + 0.55 };
+  }
   route(u, dt) {
     const stats = TYPES[u.type];
     if (
@@ -2713,7 +2716,7 @@ class Battle {
     }
     const s = u.job;
     if (!s) return;
-    const p = stats.naval ? this.exitPoint(s) : { x: s.x + 1.55, y: s.y + 0.55 };
+    const p = this.loadingPoint(s);
     const waiting = s.loader !== null && s.loader !== u.id;
     this.move(u, p, dt, stats.speed);
     if (distance(u, p) >= 0.45 || waiting || s.reserve < 1) return;
@@ -5134,14 +5137,24 @@ class Battle {
 // Production prices, timers, matchups and unit models come from the regular roster.
 const VERSUS_ROSTER = {
   barracks: ["infantry", "rocketeer"],
-  factory: ["scoutCar", "tank", "flakCarrier"],
+  factory: ["scoutCar", "tank", "flakCarrier", "truck"],
   helipad: ["interceptor", "bomber"],
 };
+const VERSUS_BUILDINGS = [
+  "metal",
+  "oil",
+  "refinery",
+  "barracks",
+  "factory",
+  "helipad",
+];
 class VersusMatch {
   constructor(count) {
     if (!Number.isInteger(count) || count < 2 || count > 4)
       throw new Error("Versus requires two to four commanders");
     this.entities = [];
+    this.deposits = [];
+    this.stats = [];
     this.players = [];
     this.shots = [];
     this.nextId = 1;
@@ -5161,6 +5174,24 @@ class VersusMatch {
       place("helipad", 12, -4);
       place("factory", 12, 4);
       place("barracks", 16, 2.5);
+      const refinery = place("refinery", 16, -2.5);
+      const mine = place("metal", 15, -8);
+      mine.reserve = 65;
+      this.deposits.push({ type: "metal", x: mine.x, y: mine.y });
+      for (const [type, radius, side] of [
+        ["oil", 9, 6.5],
+        ["metal", 4, 1],
+        ["oil", 6, -2],
+      ])
+        this.deposits.push({
+          type,
+          x: Math.cos(a) * radius - Math.sin(a) * side,
+          y: Math.sin(a) * radius + Math.cos(a) * side,
+        });
+      const truck = place("truck", 15, -5);
+      truck.depot = refinery;
+      truck.job = mine;
+      this.stats.push({ metalDelivered: 0, oilDelivered: 0 });
       place("tank", 9, 1);
       place("scoutCar", 9, -1);
     }
@@ -5173,13 +5204,130 @@ class VersusMatch {
       x,
       y,
       hp: TYPES[type].hp,
+      maxHp: TYPES[type].hp,
+      team: seat,
+      built: !TYPES[type].trainTime,
       angle: Math.atan2(-y, -x),
       cool: 0,
     };
+    if (TYPES[type].extractionRate)
+      Object.assign(o, { reserve: 0, loader: null });
+    if (type === "truck") Object.assign(o, { cargo: 0, progress: 0 });
     if (VERSUS_ROSTER[type]) o.queue = [];
     if (TYPES[type].fixedWing) o.fuel = FLIGHT_FUEL;
     this.entities.push(o);
     return o;
+  }
+  get sites() {
+    return this.entities.filter((o) => TYPES[o.type].extractionRate);
+  }
+  get units() {
+    return this.entities.filter((o) => TYPES[o.type].trainTime);
+  }
+  stock(seat) {
+    return this.players[seat];
+  }
+  refineries(seat) {
+    return this.entities.filter(
+      (o) => o.type === "refinery" && o.seat === seat && o.built && o.hp > 0,
+    );
+  }
+  haulReachable(truck, building) {
+    return truck.seat === building.seat;
+  }
+  dockPoint(building, forward, side) {
+    const a = (2 * Math.PI * building.seat) / this.players.length + Math.PI / 4;
+    return {
+      x: bound(
+        building.x + forward * Math.cos(a) - side * Math.sin(a),
+        -18,
+        18,
+      ),
+      y: bound(
+        building.y + forward * Math.sin(a) + side * Math.cos(a),
+        -18,
+        18,
+      ),
+    };
+  }
+  loadingPoint(site) {
+    return this.dockPoint(site, -1.55, 0.55);
+  }
+  exitPoint(building) {
+    return this.dockPoint(building, -1.8, 0.5);
+  }
+  vacant(deposit) {
+    return !this.entities.some(
+      (o) =>
+        o.x === deposit.x && o.y === deposit.y && TYPES[o.type].extractionRate,
+    );
+  }
+  build(seat, cmd) {
+    const type = cmd.type;
+    if (
+      !VERSUS_BUILDINGS.includes(type) ||
+      !Number.isFinite(cmd.x) ||
+      !Number.isFinite(cmd.y)
+    )
+      return false;
+    const stats = TYPES[type],
+      p = this.players[seat];
+    let x = Math.round(cmd.x),
+      y = Math.round(cmd.y);
+    if (stats.extractionRate) {
+      const d = this.deposits.find(
+        (d) => d.type === type && d.x === cmd.x && d.y === cmd.y,
+      );
+      if (!d || !this.vacant(d)) return false;
+      ({ x, y } = d);
+    }
+    const [w, h] = stats.tiles || [2, 2];
+    if (
+      Math.abs(x) + w / 2 > 18 ||
+      Math.abs(y) + h / 2 > 18 ||
+      !this.entities.some(
+        (o) =>
+          o.seat === seat &&
+          o.built &&
+          o.hp > 0 &&
+          distance(o, { x, y }) <= BUILD_RADIUS,
+      )
+    )
+      return false;
+    const overlaps = (o, width, height) =>
+      Math.abs(o.x - x) < (width + w) / 2 &&
+      Math.abs(o.y - y) < (height + h) / 2;
+    if (
+      this.entities.some((o) => {
+        const dims =
+          TYPES[o.type].tiles ||
+          (TYPES[o.type].trainTime ? [0.5, 0.5] : [2, 2]);
+        return !TYPES[o.type].altitude && overlaps(o, ...dims);
+      }) ||
+      (!stats.extractionRate && this.deposits.some((d) => overlaps(d, 2, 2)))
+    )
+      return false;
+    if (p.metal < stats.cost[0] || p.oil < stats.cost[1]) return false;
+    p.metal -= stats.cost[0];
+    p.oil -= stats.cost[1];
+    Object.assign(this.create(type, seat, x, y), {
+      built: false,
+      hp: 0,
+      remaining: stats.buildTime,
+    });
+    return true;
+  }
+  routeTruck(u, dt) {
+    if (u.job && (!u.job.built || u.job.hp <= 0)) {
+      u.job = null;
+      u.manual = false;
+      u.progress = 0;
+    }
+    if (u.goal && !u.cargo) {
+      if (this.move(u, u.goal, dt)) u.goal = null;
+      return;
+    }
+    Battle.prototype.route.call(this, u, dt);
   }
   eliminate(seat) {
     if (!this.players[seat]?.alive) return;
@@ -5190,12 +5338,35 @@ class VersusMatch {
   command(seat, cmd) {
     const player = this.players[seat];
     if (this.finished || !player?.alive || !cmd) return false;
+    if (cmd.kind === "build") return this.build(seat, cmd);
+    if (cmd.kind === "route") {
+      const truck = this.entities.find(
+        (o) =>
+          o.id === cmd.truck &&
+          o.seat === seat &&
+          o.type === "truck" &&
+          o.hp > 0,
+      );
+      const site = this.sites.find(
+        (o) => o.id === cmd.site && o.seat === seat && o.built && o.hp > 0,
+      );
+      if (!truck || (cmd.site !== null && !site)) return false;
+      if (truck.job?.loader === truck.id) truck.job.loader = null;
+      Object.assign(truck, {
+        job: site || null,
+        manual: !!site,
+        progress: 0,
+        goal: null,
+      });
+      return true;
+    }
     if (cmd.kind === "train") {
       const b = this.entities.find(
         (o) => o.id === cmd.building && o.seat === seat && o.hp > 0,
       );
       if (
-        !b?.queue ||
+        !b?.built ||
+        !b.queue ||
         !VERSUS_ROSTER[b.type].includes(cmd.type) ||
         b.queue.length >= 5
       )
@@ -5227,6 +5398,10 @@ class VersusMatch {
     let ordered = false;
     for (const [i, u] of army.entries()) {
       if (target && !canEngage(u, target)) continue;
+      if (u.type === "truck" && u.job?.loader === u.id) {
+        u.job.loader = null;
+        u.progress = 0;
+      }
       u.target = target;
       const offset = army.length > 1 ? 0.55 * Math.sqrt(i) : 0;
       u.goal = {
@@ -5343,13 +5518,33 @@ class VersusMatch {
     if (this.finished) return;
     this.time += dt;
     this.shots = this.shots.filter((s) => s.expires > this.time);
-    for (const p of this.players)
-      if (p.alive) {
-        p.metal += 6 * dt;
-        p.oil += 2 * dt;
-      }
+    for (const site of this.sites) {
+      if (site.built)
+        site.reserve = Math.min(
+          160,
+          site.reserve + TYPES[site.type].extractionRate * dt,
+        );
+      if (
+        site.loader !== null &&
+        !this.entities.some((o) => o.id === site.loader && o.hp > 0)
+      )
+        site.loader = null;
+    }
     for (const o of this.entities.slice()) {
-      if (o.hp <= 0) continue;
+      if (!standing(o)) continue;
+      if (o.remaining > 0) {
+        const damage = constructionCapacity(o) - o.hp;
+        o.remaining = Math.max(0, o.remaining - dt);
+        o.hp = constructionCapacity(o) - damage;
+        if (!o.remaining) {
+          o.built = true;
+          if (o.type === "refinery") {
+            const dock = this.exitPoint(o);
+            this.create("truck", o.seat, dock.x, dock.y).depot = o;
+          }
+        }
+        continue;
+      }
       const job = o.queue?.[0];
       if (job && (job.left -= dt) <= 0) {
         o.queue.shift();
@@ -5361,11 +5556,12 @@ class VersusMatch {
           o.y + 2 * Math.sin(a),
         );
       }
-      if (TYPES[o.type].trainTime) this.updateUnit(o, dt);
+      if (o.type === "truck") this.routeTruck(o, dt);
+      else if (TYPES[o.type].trainTime) this.updateUnit(o, dt);
     }
     for (const [seat, p] of this.players.entries()) {
       if (p.alive && p.hq.hp <= 0) this.eliminate(seat);
     }
-    this.entities = this.entities.filter((o) => o.hp > 0);
+    this.entities = this.entities.filter(standing);
   }
 }
