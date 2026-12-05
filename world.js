@@ -490,7 +490,8 @@ class Field {
     bank(coast ? 0.34 : 0.28, coast ? "#719e9f" : "#739994");
     if (coast) bank(1.65, this.sim.operation.deepWater || "#648d94");
     for (const [x, y, len] of this.map.water) {
-      if (visible(x, y)) p.line([x, y], [x + len, y + 0.03], "#9cb8aa", 0.018);
+      if (visible(x, y) && (!this.sim.operation.islands || inWater(x,y,this.sim.operation,0.4)))
+        p.line([x, y], [x + len, y + 0.03], "#9cb8aa", 0.018);
     }
     for (const [x, y, h] of this.map.reeds) {
       if (!visible(x, y, 12)) continue;
@@ -526,17 +527,19 @@ class Field {
         pathStroke(port.ring, 2.4, "#777e77");
         pathStroke(port.ring, 2.05, "#666e6e");
       }
-      const r = port.deck, half = r.w / 2, edge = r.d / 2;
-      for (const side of [-1,1]) {
-        const bank = r.x + side*half;
-        const tip = this.sim.hq.observedBridgeRaised ? bank - side*2.4 : r.x;
-        const height = this.sim.hq.observedBridgeRaised ? 4.8 : 0.12;
-        p.poly([[bank,r.y-edge,.12],[tip,r.y-edge,height],[tip,r.y+edge,height],[bank,r.y+edge,.12]], "#5e6c71");
-        for (const y of [r.y-edge,r.y+edge]) {
-          p.line([bank,y,.16],[tip,y,height+.04],"#edbb69",.14);
-          p.line([bank,y,.55],[tip,y,height+.42],"#818f92",.09);
+      for (const r of bridgeSpans(port)) {
+        const half = r.w / 2, edge = r.d / 2;
+        for (const side of [-1,1]) {
+          const bank = r.x + side*half;
+          const tip = this.sim.hq.observedBridgeRaised ? bank - side*2.4 : r.x;
+          const height = this.sim.hq.observedBridgeRaised ? 4.8 : 0.12;
+          p.poly([[bank,r.y-edge,.12],[tip,r.y-edge,height],[tip,r.y+edge,height],[bank,r.y+edge,.12]], "#5e6c71");
+          for (const y of [r.y-edge,r.y+edge]) {
+            p.line([bank,y,.16],[tip,y,height+.04],"#edbb69",.14);
+            p.line([bank,y,.55],[tip,y,height+.42],"#818f92",.09);
+          }
+          p.line([bank,r.y,.15],[tip,r.y,height+.03],"#d0cab1",.08);
         }
-        p.line([bank,r.y,.15],[tip,r.y,height+.03],"#d0cab1",.08);
       }
     }
     for (const [x, y, s] of this.map.marks)

@@ -1285,10 +1285,11 @@ function paintMapTerrain(g, p, w, h, operation, raised = false) {
     for (let j = 1; j < road.length; j++)
       p.line(road[j - 1], road[j], "#9b977a", operation.port?.ring === road ? 1.8 : 0.35);
   if (operation.port) {
-    const r = operation.port.deck;
-    for (const side of [-1,1]) {
-      const bank = r.x + side*r.w/2;
-      p.line([bank,r.y],[raised ? bank-side*2.4 : r.x,r.y], "#e6ba74", 2.6);
+    for (const r of bridgeSpans(operation.port)) {
+      for (const side of [-1,1]) {
+        const bank = r.x + side*r.w/2;
+        p.line([bank,r.y],[raised ? bank-side*2.4 : r.x,r.y], "#e6ba74", 2.6);
+      }
     }
   }
 }
@@ -1298,7 +1299,7 @@ function minimap() {
     h = cv.clientHeight;
   if (!w || !h) return;
   const d = Math.min(devicePixelRatio || 1, 2),
-    key = [w, h, d, sim.operationId, sim.layout, sim.operation.canyon, sim.operation.eastShore, sim.hq.observedBridgeRaised].join("/"),
+    key = [w, h, d, sim.operationId, sim.layout, sim.operation.canyon, sim.operation.port?.spans?.length, sim.operation.eastShore, sim.hq.observedBridgeRaised].join("/"),
     c = cv.getContext("2d"),
     p = radarProjection(w, h);
   if (key !== radarKey) {

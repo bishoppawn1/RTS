@@ -85,10 +85,11 @@ class Navigation {
     const port = this.sim.operation.port;
     if (port) {
       if (!this.sim.hq.bridgeRaised) {
-        const r = port.deck;
-        this.blockFootprint(this.cost, r, r.w, r.d, 1);
-        this.blockFootprint(this.waterCost, r, r.w + 2, r.d);
-        this.blockFootprint(this.deepWaterCost, r, r.w + 2, r.d);
+        for (const r of bridgeSpans(port)) {
+          this.blockFootprint(this.cost, r, r.w, r.d, 1);
+          this.blockFootprint(this.waterCost, r, r.w + 2, r.d);
+          this.blockFootprint(this.deepWaterCost, r, r.w + 2, r.d);
+        }
       }
       for (const r of port.warehouses) this.blockFootprint(this.cost, r, r.w, r.d);
       this.blockFootprint(this.cost, port.house, 1.8, 1.3);
@@ -223,6 +224,8 @@ class Navigation {
       const water = TYPES[u.type].naval;
       const blocked = water ? !this.sim.hq.bridgeRaised : this.sim.hq.bridgeRaised;
       const axis = water ? "y" : "x";
+      if (!water && port.spans && blocked &&
+          islandRegion(u, this.sim.operation) !== islandRegion(goal, this.sim.operation)) return [];
       if (blocked && (u[axis]-port.deck[axis]) * (goal[axis]-port.deck[axis]) < 0 &&
           (water || riverSide(u,this.sim.operation) * riverSide(goal,this.sim.operation) === -1)) return [];
     }

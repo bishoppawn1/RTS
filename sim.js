@@ -1235,12 +1235,12 @@ const HORDE_BOSSES = [
 const REPAIR_HP_PER_METAL = 8;
 
 class Battle {
-  constructor(operationId = "foothold", pressure = "standard", layout = 8, legacyMission = false) {
+  constructor(operationId = "foothold", pressure = "standard", layout = 8, legacyMission = false, savedOperation = null) {
     this.operationId = Object.hasOwn(OPERATIONS, operationId)
       ? operationId
       : "foothold";
     this.layout = layout;
-    this.operation =
+    this.operation = savedOperation ||
       (legacyMission && this.operationId === "portMeridian" && layout >= 8 && originalPortMeridian) ||
       (legacyMission && this.operationId === "safePassage" && originalConvoy) ||
       (layout === 1 && PREVIOUS_OPERATIONS[this.operationId]) ||
@@ -1502,16 +1502,16 @@ class Battle {
   bridgeOrder(team = "ally") {
     if (!this.operation.port || this.end) return false;
     const operator = this.bridgeOperator();
-    const deck = this.operation.port.deck;
+    const spans = bridgeSpans(this.operation.port);
     const occupied = this.units.some(u => u.hp > 0 && !u.aboard && !TYPES[u.type].altitude &&
-      insidePortRect(u.x,u.y,deck, TYPES[u.type].hullLength ? TYPES[u.type].hullLength / 2 : unitRadius(u.type)));
+      spans.some(r => insidePortRect(u.x,u.y,r, TYPES[u.type].hullLength ? TYPES[u.type].hullLength / 2 : unitRadius(u.type))));
     if (operator !== team || occupied) {
       if (team === "ally") this.events.push(operator === "contested" ? "Bridge house contested" :
         operator !== team ? "Station infantry beside a bridge control house" : "Clear the crossing first");
       return false;
     }
     this.hq.bridgeRaised = !this.hq.bridgeRaised;
-    if (team === "ally" || this.inSight(deck.x, deck.y)) this.hq.observedBridgeRaised = this.hq.bridgeRaised;
+    if (team === "ally" || spans.some(r => this.inSight(r.x,r.y))) this.hq.observedBridgeRaised = this.hq.bridgeRaised;
     this.nav?.rebuild();
     return true;
   }
@@ -1806,8 +1806,8 @@ class Battle {
         this.explored.fill(1, start, end);
       }
     }
-    const deck = this.operation.port?.deck;
-    if (deck && this.inSight(deck.x, deck.y)) this.hq.observedBridgeRaised = this.hq.bridgeRaised;
+    const port = this.operation.port;
+    if (port && bridgeSpans(port).some(r => this.inSight(r.x,r.y))) this.hq.observedBridgeRaised = this.hq.bridgeRaised;
     this.sightTime = this.time;
     this.sightVersion = (this.sightVersion || 0) + 1;
   }
@@ -2626,6 +2626,12 @@ class Battle {
   }
   haulReachable(unit, building) {
     if (!!TYPES[unit.type].naval !== !!TYPES[building.type].offshore) return false;
+    if (!TYPES[unit.type].naval && this.operation.port?.spans) {
+      if (!this.nav) return !this.hq.bridgeRaised || islandRegion(unit,this.operation) === islandRegion(building,this.operation);
+      const dock = building.type === "refinery" ? this.exitPoint(building) : this.loadingPoint(building);
+      const region = this.nav.groundRegion(this.nav.snap(unit));
+      return region !== null && region === this.nav.groundRegion(dock);
+    }
     if (!TYPES[unit.type].naval)
       return islandRegion(unit, this.operation) === islandRegion(building, this.operation);
     if (!this.nav) return true;
@@ -3674,9 +3680,8 @@ class Battle {
     return this.enemy.outposts;
   }
   haulRouteLength(dock, bay, grid) {
-    if (
-      islandRegion(dock, this.operation) !== islandRegion(bay, this.operation)
-    )
+    if ((!this.operation.port?.spans || this.hq.bridgeRaised) &&
+        islandRegion(dock, this.operation) !== islandRegion(bay, this.operation))
       return Infinity;
     if (!this.nav) return distance(dock, bay);
     const path = this.nav.route({ ...dock, type: "truck" }, bay, false, grid);
@@ -4318,9 +4323,9 @@ class Battle {
         if (!crew.goal && distance(crew,house)>2.8)
           this.command([crew],{x:house.x,y:house.y+1.5},null,"move");
         if (this.bridgeOperator() === "enemy") {
-          const deck = this.operation.port.deck;
+          const spans = bridgeSpans(this.operation.port);
           const shipWaiting = troops.some(u => TYPES[u.type].naval && u.goal &&
-            distance(u,deck)<16 && (u.goal.y-deck.y)*(u.y-deck.y)<0);
+            spans.some(r => distance(u,r)<16 && (u.goal.y-r.y)*(u.y-r.y)<0));
           if (shipWaiting !== this.hq.bridgeRaised) this.bridgeOrder("enemy");
         }
       }

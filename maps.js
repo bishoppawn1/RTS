@@ -841,7 +841,7 @@ for (const [id, [x,y]] of Object.entries(distantCamps)) {
 
 // The closed harbor and its ring road belong to existing checkpoints.
 const originalPortMeridian = OPERATIONS.portMeridian;
-OPERATIONS.portMeridian = {
+const riverbankPortMeridian = {
   ...ORIGINAL_SKIRMISHES.portMeridian, seed: 46214, home: {x:-88,y:-16}, enemy: {x:88,y:-16},
   shift: {x:89.2,y:29.4}, oil: {x:-84,y:-23}, spareFields: [], nearbyFields: [],
   brief: "Start on opposite shores with a working mine and refinery. Contest the central oil district and crew the only drawbridge with infantry.",
@@ -855,3 +855,25 @@ OPERATIONS.portMeridian = {
     warehouses:[{x:-31,y:-26,w:6,d:3},{x:31,y:-26,w:6,d:3}], alleys:[],
   },
 };
+
+// Both drawspans share one control and one road across the oil island.
+OPERATIONS.portMeridian = {
+  ...riverbankPortMeridian,
+  brief: "Eight oil fields share one island. Secure the bridge to move troops and haulers between either bank and the island.",
+  islands: [[0,-16,15,15]],
+  coastline: [[-138,-16,11],[-68,-12,14],[-49,-20,20],[-32,-28,28],
+    [-21,-30,30],[-11,-30,30],[0,-28,28],[17,-19,19],[37,-12,14],[106,-8,15]],
+  deposits: [["metal",-45,-21],["metal",45,-21],
+    ...[-1,1].flatMap(side => [[4,-26],[9,-21],[9,-11],[4,-6]].map(([x,y]) => ["oil",side*x,y]))],
+  roads: [[[-85,-13],[-58,-15],[-38,-16],[-31,-16]], [[-12,-16],[12,-16]],
+    [[31,-16],[38,-16],[58,-15],[85,-13]]],
+  port: {
+    deck:{x:0,y:-16,w:62,d:4},
+    spans:[{x:-21,y:-16,w:20,d:4}, {x:21,y:-16,w:20,d:4}],
+    house:{x:-32,y:-19.5}, eastHouse:{x:32,y:-19.5},
+    warehouses:[{x:-39,y:-26,w:6,d:3},{x:39,y:-26,w:6,d:3}], alleys:[],
+  },
+};
+function bridgeSpans(port) {
+  return port.spans || [port.deck];
+}

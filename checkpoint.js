@@ -35,7 +35,7 @@ function packCheckpoint(battle, view) {
     layout: battle.layout,
     ...(battle.fixedForces ? { fixedForces: true } : {}),
     ...(battle.operation.canyon ? { canyon: true } : {}),
-    ...(battle.operation.port?.eastHouse ? { meridianCrossing: true } : {}),
+    ...(battle.operation.port?.eastHouse ? { meridianCrossing: battle.operation.port.spans ? 2 : true } : {}),
     mapSize: MAP.size,
     explored: battle.explored.join(""),
     eastShore: !!battle.operation.eastShore,
@@ -264,7 +264,8 @@ function unpackCheckpoint(text) {
   const legacyMission = (raw.operation === "portMeridian" && !raw.meridianCrossing) ||
     (raw.operation === "safePassage" && !raw.canyon) ||
     (OPERATIONS[raw.operation].fixedForces && !raw.fixedForces);
-  const b = new Battle(raw.operation, raw.pressure, raw.layout ?? 1, legacyMission);
+  const savedOperation = raw.operation === "portMeridian" && raw.meridianCrossing === true ? riverbankPortMeridian : null;
+  const b = new Battle(raw.operation, raw.pressure, raw.layout ?? 1, legacyMission, savedOperation);
   if (b.operation.coastal && !raw.eastShore)
     b.operation = { ...b.operation, eastShore: false };
   if (raw.attackZones !== undefined) {

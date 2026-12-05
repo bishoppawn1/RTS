@@ -4062,7 +4062,7 @@ test("attacks on friendly units mark separate encounters and refresh nearby warn
   assert.equal(b.attackZones.length, 0);
 });
 
-test("Port Meridian has symmetric economies, central oil and one controllable land crossing", () => {
+test("Port Meridian puts eight island oil fields behind a single controllable bridge route", () => {
   const b = game("portMeridian"), port = b.operation.port, nav = b.nav;
   assert(b.hq.x < -80 && b.enemy.x > 80 && b.hq.y === b.enemy.y);
   for (const home of [b.hq,b.enemy]) {
@@ -4074,38 +4074,79 @@ test("Port Meridian has symmetric economies, central oil and one controllable la
   assert.equal(b.sites.filter(s => s.type === "oil" && Math.hypot(s.x,s.y+16) < 30).length,8);
   assert.equal(b.sites.filter(s => s.type === "oil" || s.type === "offshoreOil").length,10);
   assert.equal(b.missionMarkers().length,0);
-  const west = {type:"tank",x:-11,y:-16}, east = {x:11,y:-16};
-  const ship = {type:"destroyer",x:0,y:-28}, upstream = {x:0,y:-4};
+  const west = {type:"tank",x:-34,y:-16}, east = {type:"tank",x:34,y:-16};
+  const fields = b.sites.filter(s => s.type === "oil" && s.contested);
+  assert.equal(fields.length,8);
+  assert(fields.every(s => islandRegion(s,b.operation) === 1 && islandRegion(b.loadingPoint(s),b.operation) === 1));
+  for (const s of fields) {
+    assert.equal(nav.groundRegion(b.loadingPoint(s)), nav.groundRegion(west));
+    assert(b.haulReachable(b.units[0],s));
+  }
+  const channels = port.spans.map(r => [{type:"destroyer",x:r.x,y:r.y-5},{x:r.x,y:r.y+5}]);
+  const [ship,upstream] = channels[0];
   assert(nav.clearSegment(west,east,nav.cost));
-  assert(!nav.route(ship,upstream).length);
+  for (const [from,to] of channels) assert(!nav.route(from,to).length);
   assert(!b.bridgeOrder());
-  const foot = b.spawn("infantry",{x:-13,y:-19.5});
+  const foot = b.spawn("infantry",{x:port.house.x-3.5,y:port.house.y});
   b.command([foot],{x:port.house.x,y:port.house.y+1.5},null,"move");
   advance(b,3);
   assert.equal(b.bridgeOperator(),"ally");
-  const blocker = b.spawn("tank",port.deck);
-  assert(!b.bridgeOrder());
-  blocker.x = 14;
+  const blocker = b.spawn("tank",port.spans[0]);
+  for (const span of port.spans) {
+    blocker.x = span.x;
+    assert(!b.bridgeOrder());
+  }
+  blocker.x = port.deck.x; // The permanent road on the island can remain occupied.
   assert(b.bridgeOrder());
   assert.notEqual(nav.groundRegion(west),nav.groundRegion(east));
-  assert(!nav.route(west,east).length && nav.route(ship,upstream).length);
+  const island = nav.groundRegion(port.deck);
+  assert(island && island !== nav.groundRegion(west) && island !== nav.groundRegion(east));
+  assert(!nav.route(west,east).length);
+  for (const field of fields) {
+    assert.equal(nav.groundRegion(b.loadingPoint(field)),island);
+    assert(!b.haulReachable(b.units[0],field));
+  }
+  for (const [from,to] of channels) assert(nav.route(from,to).length);
   const saved = unpackCheckpoint(packCheckpoint(b,{camera:{x:0,y:0,zoom:1},selection:[]})).battle;
   assert(saved.operation.port.eastHouse && saved.hq.bridgeRaised && saved.nav.route(ship,upstream).length);
   b.spawn("gunner",{x:port.eastHouse.x,y:port.eastHouse.y+1.5},"enemy");
   assert.equal(b.bridgeOperator(),"contested");
   assert(!b.bridgeOrder("enemy"));
-  foot.x = -30;
-  const vessel = b.spawn("destroyer",port.deck);
+  foot.x = -45;
+  const vessel = b.spawn("destroyer",port.spans[1]);
   assert(!b.bridgeOrder("enemy"));
   vessel.y += 8;
   assert(b.bridgeOrder("enemy"));
   assert(nav.clearSegment(west,east,nav.cost));
+  const bankMap = vm.runInContext("riverbankPortMeridian",runtime);
+  const banks = new Battle("portMeridian","standard",8,false,bankMap);
+  const priorSave = packCheckpoint(banks,{camera:{x:0,y:0,zoom:1},selection:[]});
+  assert.equal(JSON.parse(priorSave).meridianCrossing,true);
+  const restoredBanks = unpackCheckpoint(priorSave).battle;
+  assert.equal(restoredBanks.operation,bankMap);
   for (const layout of [7,8]) {
     const legacy = new Battle("portMeridian","standard",layout,true);
     const restored = unpackCheckpoint(packCheckpoint(legacy,{camera:{x:0,y:0,zoom:1},selection:[]})).battle;
     assert(restored.operation.port.ring);
     assert.equal(restored.enemy.x, layout === 7 ? 40 : 46);
   }
+});
+
+test("a Port Meridian hauler crosses the bridge to collect island oil and returns it to the mainland", () => {
+  const b = game("portMeridian");
+  b.nextDecision = Infinity;
+  const truck = b.units.find(u => u.team === "ally" && u.type === "truck");
+  const field = b.sites.find(s => s.type === "oil" && s.contested);
+  assert(b.build(field,"oil"));
+  advance(b,TYPES.oil.buildTime + 1);
+  assert(b.assign(truck,field));
+  let loadedOnIsland = false;
+  for (let i=0; i<4800 && !b.stats.ally.oilDelivered; i++) {
+    b.tick(.05);
+    loadedOnIsland ||= truck.cargoType === "oil" && truck.cargo > 0 && islandRegion(truck,b.operation) === 1;
+  }
+  assert(loadedOnIsland && b.stats.ally.oilDelivered > 0);
+  assert.equal(islandRegion(truck,b.operation),islandRegion(b.hq,b.operation));
 });
 
 test("Breakwater shore batteries hit ships and defeat a lone coastal monitor", () => {
