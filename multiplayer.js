@@ -24,6 +24,7 @@ const coop = (() => {
     }));
     el("versusMapField").hidden = mode !== "versus";
     el("versusMap").value = map;
+    el("versusMapBrief").textContent = VERSUS_MAPS[map]?.versusBrief || "";
     el("versusMap").disabled = !host || running;
     el("lobbyMode").value = mode;
     el("lobbyMode").disabled = !host || running;

@@ -883,6 +883,7 @@ const VERSUS_MAPS = {
   fourCorners: {
     ...OPERATIONS.switchback,
     name: "Four Corners",
+    versusBrief: "An open plain with long sightlines and room to flank each rival base.",
     number: "VS",
     mesas: [],
     canyon: false,
@@ -894,6 +895,21 @@ const VERSUS_MAPS = {
     frontier: [],
     deposits: [],
     seed: 90210,
+  },
+  faultGates: {
+    name: "Fault Gates", seed: 83714, ground: [184,149,117],
+    versusBrief: "Split your column at the cliffs. The inner pass leads to metal, while an oil field lies beyond each outer flank.",
+    layout: faultGates,
+  },
+  crownSound: {
+    name: "Crown Sound", seed: 64521, ground: [171,179,145],
+    versusBrief: "Launch from your home island. Offshore rigs can fund your fleet, but the central island holds the land expansions.",
+    layout: crownSound,
+  },
+  oilNarrows: {
+    name: "Oil Narrows", seed: 31783, ground: [155,171,141],
+    versusBrief: "Claim metal outside the reservoirs or drive down a narrow land approach to the oil fields in the middle.",
+    layout: oilNarrows,
   },
   ...Object.fromEntries(Object.entries(OPERATIONS).filter(([, op]) => !op.scenario)),
 };
@@ -953,4 +969,59 @@ function versusCamps(op, count) {
     camps.push(best);
   }
   return camps;
+}
+
+// Build one sector per commander around the map center. Campuses keep their
+// usual building orientation so each hauler has the same opening route.
+function versusSectors(count) {
+  return Array.from({length:count}, (_, seat) => {
+    const angle = Math.PI / 4 + seat * 2 * Math.PI / count;
+    return (radius, side = 0) => [
+      Math.round(radius * Math.cos(angle) - side * Math.sin(angle)),
+      -16 + Math.round(radius * Math.sin(angle) + side * Math.cos(angle)),
+    ];
+  });
+}
+function faultGates(sectors) {
+  const mesas = [], roads = [], deposits = [];
+  for (const point of sectors) {
+    mesas.push([[32,-18],[44,-15],[45,14],[39,19],[31,14]].map(([r,s]) => point(r,s)));
+    roads.push([point(80),point(51),point(37,-24),point(17,-9),[0,-16]],
+      [point(51),point(43,24),point(27,25)]);
+    deposits.push(["metal",...point(21,-9)],["oil",...point(43,31)]);
+  }
+  return {mesas,roads,deposits};
+}
+function crownSound(sectors) {
+  const islands = [[0,-16,24,24]], deposits = [];
+  for (const point of sectors) {
+    const [x,y] = point(80);
+    islands.push([x,y-12,27,23]);
+    deposits.push(["offshoreMetal",x+9,y+22],["offshoreOil",x-9,y+22],
+      ["metal",...point(14,-5)],["oil",...point(14,5)]);
+  }
+  return {coastal:true, ocean:true, islands, deposits};
+}
+function oilNarrows(sectors) {
+  const lakes = [], roads = [], deposits = [];
+  const halfAngle = Math.PI / sectors.length;
+  for (const point of sectors) {
+    const cx = 34 * Math.cos(halfAngle), cy = 34 * Math.sin(halfAngle);
+    const radius = Math.round(cy-5);
+    lakes.push([...point(cx,cy),radius,radius]);
+    roads.push([point(80),point(48),point(18),[0,-16]]);
+    deposits.push(["metal",...point(70,20)],["metal",...point(70,-20)],["oil",...point(12)]);
+  }
+  return {lakes,roads,deposits};
+}
+function versusLayout(map, count) {
+  const definition = VERSUS_MAPS[map];
+  if (!definition.layout) return definition;
+  const sectors = versusSectors(count);
+  return {
+    ...definition, number:"VS", roads:[], frontierRoads:[], outerRoads:[],
+    nearbyFields:[], spareFields:[], frontier:[],
+    camps:sectors.map(point => {const [x,y] = point(80); return {x,y};}),
+    ...definition.layout(sectors),
+  };
 }

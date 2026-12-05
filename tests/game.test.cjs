@@ -4395,7 +4395,7 @@ test("Versus uses private research, queues, naval aircraft, rally and shared bat
 
 test("Versus advances identically from different viewers and supports every skirmish map", () => {
   const { VERSUS_MAPS, VersusMatch } = vm.runInContext("({VERSUS_MAPS,VersusMatch})", runtime);
-  assert.equal(Object.keys(VERSUS_MAPS).length, 9);
+  assert.equal(Object.keys(VERSUS_MAPS).length, 12);
   for (const id of Object.keys(VERSUS_MAPS)) {
     const m = new VersusMatch(4, id);
     for (const p of m.players) assert(!inWater(p.hq.x, p.hq.y, m.operation));
@@ -4417,4 +4417,36 @@ test("Versus advances identically from different viewers and supports every skir
     ]);
   assert.equal(state(a), state(b));
   assert(a.players[1].hq.hp < TYPES.hq.hp || a.units.some((u) => u.seat === 1 && u.hp < u.maxHp));
+});
+
+test("dedicated Versus arenas keep every camp supplied and expose their distinct approaches", () => {
+  const onMesa = vm.runInContext("onMesa", runtime);
+  for (const count of [2, 3, 4]) {
+    for (const map of ["faultGates", "crownSound", "oilNarrows"]) {
+      const m = versusGame(count, map), naval = map === "crownSound";
+      assert.equal(m.operation.deposits.length, count * (naval ? 4 : map === "oilNarrows" ? 3 : 2));
+      for (const site of m.sites) {
+        assert.equal(inWater(site.x,site.y,m.operation), !!TYPES[site.type].offshore, map);
+        assert(!onMesa(site.x,site.y,m.operation), map);
+      }
+      for (const [seat,player] of m.players.entries()) {
+        m.switchSeat(seat);
+        const truck = m.units.find(u => u.type === "truck" && u.seat === seat);
+        assert(m.nav.route(truck,{x:truck.job.x+1.55,y:truck.job.y+0.55}).length, map);
+        const other = m.players[(seat+1)%count].hq;
+        assert(Math.hypot(other.x-player.hq.x,other.y-player.hq.y)>108, map);
+        const scout = m.units.find(u => u.type === "scoutCar" && u.seat === seat);
+        assert.equal(m.nav.route(scout,other).length>0,!naval,map);
+        if (naval) {
+          let yard;
+          for (let dx=-13;dx<=15 && !yard;dx++)
+            for (let dy=7;dy<=18 && !yard;dy++)
+              yard=m.build({x:player.hq.x+dx,y:player.hq.y+dy},"shipyard");
+          assert(yard, map + " starting shore " + seat);
+          const boat = {type:"landingShip",...m.exitPoint(yard,"landingShip")};
+          assert(m.nav.route(boat,{x:28,y:-16}).length, map + " central landing");
+        }
+      }
+    }
+  }
 });

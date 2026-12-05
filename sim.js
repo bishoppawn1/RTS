@@ -5175,14 +5175,16 @@ class VersusMatch extends Battle {
       throw new Error("Choose a skirmish map and two to four commanders");
     super(map === "fourCorners" ? "switchback" : map);
     this.operationId = map;
-    this.operation = VERSUS_MAPS[map];
+    this.operation = versusLayout(map, count);
     this.units = [];
     this.facilities = [];
-    const camps = versusCamps(this.operation, count);
+    const camps = this.operation.camps || versusCamps(this.operation, count);
     this.sites =
-      map === "fourCorners"
+      (map === "fourCorners" || this.operation.camps)
         ? []
         : this.sites.filter((s) => camps.every((c) => distance(s, c) > 12));
+    if (this.operation.camps)
+      for (const deposit of this.operation.deposits) this.addDeposit(...deposit);
     for (const site of this.sites)
       Object.assign(site, {
         seat: null,

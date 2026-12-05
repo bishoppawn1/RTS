@@ -1446,3 +1446,5 @@ button.training-next {
 #lobbyMode { display: block; padding: 7px; margin: 4px 0 14px; }
 #versusMapField { display: block; margin-top: 8px; }
 #versusMap { padding: 6px; }
+#versusMapBrief { display: block; margin: 6px 0 12px; line-height: 1.4; font-weight: normal; }
+#versusMapBrief:empty { display: none; }
