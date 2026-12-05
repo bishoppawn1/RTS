@@ -1034,7 +1034,7 @@ function ui() {
     category = "CONTROL GROUP";
   }
   $("name").textContent = label;
-  $("category").textContent = category;
+  $("category").textContent = o?.seat != null ? category + " · P" + (o.seat + 1) : category;
   let hp = selected.reduce((s, x) => s + Math.max(x.hp, 0), 0),
     max = selected.reduce((s, x) => s + x.maxHp, 0);
   $("healthtext").textContent = o?.remaining
@@ -1061,6 +1061,7 @@ function ui() {
       : "Right-click to issue an order";
   } else if (o?.remaining) detail = "Under construction";
   else if (o === sim.hq) detail = "Sets the default rally point";
+  else if (o?.type === "hq") detail = "Rival headquarters";
   else if (o?.type === "pylon") detail = "Build reach " + TYPES.pylon.buildRadius + " tiles · Sight " + sightRadius(o.type) + " tiles";
   else if (o?.type === "refinery") detail = "Receives shipments · Train more haulers at a Vehicle factory";
   else if (o?.type === "seaRefinery") detail = "Receives shipments · Train sea haulers at a Shipyard";
@@ -1111,7 +1112,7 @@ function ui() {
   else if (o)
     detail =
       o.team === "enemy"
-        ? "Northern garrison"
+        ? (o.seat == null ? "Northern garrison" : "Rival commander")
         : o.goal || o.order?.hp > 0
           ? o.order?.hp > 0
             ? "Attacking"
@@ -1334,6 +1335,7 @@ function minimap() {
           : o.built === false
             ? "#d9bd7a"
             : "#c4ddb1";
+    if (o.seat != null) c.fillStyle = COMMANDER_COLORS[o.seat];
     c.fillRect(x - r, y - r, 2 * r, 2 * r);
   }
   const focus =
@@ -1438,6 +1440,7 @@ mini.onpointermove = (e) => {
 };
 $("bridgeControl").onclick = () => {
   if (paused) return;
+  if (coop.running && !replayingCommand) { sendCoopCommand({kind:"bridge"}); return; }
   if (sim.bridgeOperator() === "ally") sim.bridgeOrder();
   else {
     const crew = selected.filter(u => u.team === "ally" && TYPES[u.type].infantry && u.hp > 0 && !u.aboard);
@@ -1732,6 +1735,8 @@ function applyCoopCommand(cmd, mine) {
       built = sim.build(site, cmd.type);
       if (built) field.dirty = true;
       feedback = built ? TYPES[cmd.type].name + " construction started" : "Construction unavailable at this site";
+    } else if (cmd.kind === "bridge" && sim.operation.port) {
+      $("bridgeControl").onclick();
     } else if (cmd.kind === "assign") {
       const truck = ally(cmd.truck), site = ally(cmd.site);
       if (truck && TYPES[truck.type].loadSize && (!cmd.site || sim.sites.includes(site)))
@@ -2098,8 +2103,7 @@ function resultMenu() {
     "<p>" +
       sim.operation.name +
       " · " +
-      PRESSURES[sim.pressure].name +
-      " pressure · " +
+      (versus.match ? sim.players.length + " commanders · " : PRESSURES[sim.pressure].name + " pressure · ") +
       Math.floor(sim.time / 60) +
       "m " +
       Math.floor(sim.time % 60) +
@@ -2216,17 +2220,20 @@ function enterOperation(battle, terrain, camera, selection) {
   resume();
 }
 function updateMission() {
+  $("vsArmy").hidden = !versus.match;
   $("openBuild").hidden = sim.fixedForces;
   const homeLabel = sim.fixedForces ? (sim.operationId === "coldStart" ? "Center on repair outpost" : "Center on fleet") : "Center on HQ";
   $("home").title = homeLabel + " (H)";
   $("home").setAttribute("aria-label",homeLabel);
   markerIndex = 0;
-  $("operationNumber").textContent = "OPERATION " + sim.operation.number;
+  $("operationNumber").textContent = versus.match ? "VERSUS · P" + (sim.seat + 1) : "OPERATION " + sim.operation.number;
   $("operationName").textContent = sim.operation.name;
   $("mapName").textContent = sim.operation.name;
   $("operations").title =
     "Choose operation · " + PRESSURES[sim.pressure].name + " pressure";
 }
+$("vsArmy").onclick = () => choose(sim.units.filter(u =>
+  u.team === "ally" && u.hp > 0 && !u.aboard && !TYPES[u.type].loadSize));
 $("operations").onclick = operationMenu;
 function manual() {
   if (sim.end) return;
@@ -2352,7 +2359,7 @@ $("dialog").oncancel = (e) => {
   closeDialog();
 };
 addEventListener("keydown", (e) => {
-  if (versus.match || $("lobby").open || e.target instanceof HTMLSelectElement) return;
+  if ($("lobby").open || e.target instanceof HTMLSelectElement) return;
   const k = e.key.toLowerCase();
   if ($("dialog").open) {
     if (k === " " && e.target.tagName !== "BUTTON" && !sim.end) {
@@ -2421,7 +2428,7 @@ addEventListener("blur", () => {
   box = null;
 });
 function requestFrame() {
-  if (!versus.match && !frameId && !document.hidden) frameId = requestAnimationFrame(frame);
+  if (!frameId && !document.hidden) frameId = requestAnimationFrame(frame);
 }
 document.addEventListener("visibilitychange", () => {
   battleAudio.setQuiet(document.hidden || paused);
@@ -2436,7 +2443,7 @@ document.addEventListener("visibilitychange", () => {
 });
 function frame(now) {
   frameId = 0;
-  if (versus.match || document.hidden) return;
+  if (document.hidden) return;
   let dt = bound((now - last) / 1000, 0, 0.08);
   last = now;
   if (!paused && !document.hidden) {
@@ -2464,7 +2471,6 @@ if (sim.fixedForces || sim.operation.home) field.center(sim.homeAnchor);
 updateMission();
 cards();
 new ResizeObserver(() => {
-  if (versus.match) return;
   artKey = "";
   cards();
   ui();

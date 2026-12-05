@@ -96,7 +96,7 @@ class Navigation {
       if (port.eastHouse) this.blockFootprint(this.cost, port.eastHouse, 1.8, 1.3);
     }
     for (const s of this.sim.structures) {
-      const base = s === this.sim.hq || s === this.sim.enemy;
+      const base = s.type === "hq" || s.type === "enemyHQ";
       if (!s.built && !s.remaining && !base) continue;
       const [w, d] =
         s.savedTiles ||

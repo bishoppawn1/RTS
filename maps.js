@@ -877,3 +877,80 @@ OPERATIONS.portMeridian = {
 function bridgeSpans(port) {
   return port.spans || [port.deck];
 }
+
+// Versus shares skirmish terrain and keeps the open Four Corners battlefield.
+const VERSUS_MAPS = {
+  fourCorners: {
+    ...OPERATIONS.switchback,
+    name: "Four Corners",
+    number: "VS",
+    mesas: [],
+    canyon: false,
+    roads: [],
+    outerRoads: [],
+    frontierRoads: [],
+    nearbyFields: [],
+    spareFields: [],
+    frontier: [],
+    deposits: [],
+    seed: 90210,
+  },
+  ...Object.fromEntries(Object.entries(OPERATIONS).filter(([, op]) => !op.scenario)),
+};
+
+function versusCamps(op, count) {
+  const camps = [];
+  const anchors =
+    count === 2
+      ? [
+          [-42, 28],
+          [42, -74],
+        ]
+      : count === 3
+        ? [
+            [-56, 32],
+            [58, 28],
+            [0, -88],
+          ]
+        : [
+            [-54, 32],
+            [54, -84],
+            [54, 32],
+            [-54, -84],
+          ];
+  for (const [ax, ay] of anchors) {
+    let best,
+      score = Infinity;
+    for (let y = MAP.top + 12; y <= MAP.bottom - 12; y += 3) {
+      for (let x = MAP.left + 12; x <= MAP.right - 12; x += 3) {
+        const rank = Math.hypot(x - ax, y - ay);
+        if (rank >= score || camps.some((c) => Math.hypot(c.x - x, c.y - y) < 35)) continue;
+        let clear = true;
+        for (let dx = -7; clear && dx <= 7; dx += 2)
+          for (let dy = -7; clear && dy <= 7; dy += 2)
+            clear =
+              !inWater(x + dx, y + dy, op, -0.5) &&
+              !onMesa(x + dx, y + dy, op) &&
+              !(op.port && portRightOfWay(x + dx, y + dy, op.port));
+        if (!clear) continue;
+        // Favor a camp from which a commander can reach launch water quickly.
+        const shoreline =
+          !op.coastal ||
+          [
+            [12, 0],
+            [-12, 0],
+            [0, 12],
+            [0, -12],
+          ].some(([dx, dy]) => inWater(x + dx, y + dy, op, 1));
+        const cost = rank + (shoreline ? 0 : 120);
+        if (cost < score) {
+          best = { x, y };
+          score = cost;
+        }
+      }
+    }
+    if (!best) throw new Error("No dry base site on " + op.name);
+    camps.push(best);
+  }
+  return camps;
+}

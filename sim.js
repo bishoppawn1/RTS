@@ -1182,7 +1182,7 @@ function followingMove(unit) {
   return unit.goal && unit.movement === "move" && !unit.order;
 }
 function activeOpponent(unit, target) {
-  return target && target.hp > 0 && target.team !== unit.team && target.team !== "neutral" &&
+  return target && target.hp > 0 && (unit.seat == null ? target.team !== unit.team : target.seat !== unit.seat) && target.team !== "neutral" &&
     !target.aboard && (target.built !== false || target.remaining > 0);
 }
 function weaponCanTarget(weapon, target) {
@@ -2443,8 +2443,9 @@ class Battle {
     stock.oil += oil;
     return { metal, oil };
   }
-  updateBuildings(dt) {
+  updateBuildings(dt, team) {
     for (const b of [...this.facilities, ...this.sites]) {
+      if (team && b.team !== team) continue;
       if (b.remaining > 0) {
         if (!standing(b)) continue;
         const damage = Math.max(0, constructionCapacity(b) - b.hp);
@@ -2489,11 +2490,11 @@ class Battle {
       }
     }
   }
-  prepareMarch() {
+  prepareMarch(team) {
     this.marchSteps = new Map();
     const groups = new Map();
     for (const u of this.units) {
-      if (!u.march || !u.goal || u.hp <= 0) continue;
+      if ((team && u.team !== team) || !u.march || !u.goal || u.hp <= 0) continue;
       if (!groups.has(u.march.id)) groups.set(u.march.id, []);
       groups.get(u.march.id).push(u);
     }
@@ -2947,11 +2948,12 @@ class Battle {
     plane.fuelSlot = slot;
     return true;
   }
-  updateFuel(dt) {
+  updateFuel(dt, team) {
     const pads = this.facilities.filter(
       (b) => b.type === "helipad" && b.built && b.hp > 0,
     );
     for (const u of this.units) {
+      if (team && u.team !== team) continue;
       if (TYPES[u.type].flightDeck) {
         for (const p of u.passengers)
           p.fuel = Math.min(
@@ -3023,10 +3025,10 @@ class Battle {
         this.notice("Low fuel · no landing site");
     }
   }
-  updateDeckReturns(dt) {
+  updateDeckReturns(dt, team) {
     let docked = false;
     for (const plane of this.units) {
-      if (!plane.returningToDeck || plane.hp <= 0) continue;
+      if ((team && plane.team !== team) || !plane.returningToDeck || plane.hp <= 0) continue;
       const carrier = this.units.find(
         (u) => u.id === plane.homeDeck && u.hp > 0,
       );
@@ -4601,10 +4603,10 @@ class Battle {
         this.enemyConstruction(required);
     }
   }
-  removeDestroyedStructures() {
-    const lost = [...this.facilities, ...this.sites].filter((b) => !standing(b));
+  removeDestroyedStructures(team) {
+    const lost = [...this.facilities, ...this.sites].filter((b) => (!team || b.team === team) && !standing(b));
     if (!lost.length) return;
-    this.facilities = this.facilities.filter(standing);
+    this.facilities = this.facilities.filter(b => (team && b.team !== team) || standing(b));
     for (const b of lost) {
       for (const u of this.units) {
         if (u.order === b) u.order = null;
@@ -4635,7 +4637,10 @@ class Battle {
       b.queue = [];
       if (this.sites.includes(b)) {
         b.hp = b.maxHp;
-        if (b.contested) b.team = "neutral";
+        if (b.contested) {
+          b.team = "neutral";
+          if (b.seat != null) b.seat = null;
+        }
         b.reserve = 0;
         b.loader = null;
         b.rally = null;
@@ -4643,8 +4648,9 @@ class Battle {
     }
     this.nav?.rebuild();
   }
+  headquartersOf(unit) { return unit.team === "ally" ? this.hq : this.enemy; }
   researchBonus(unit, stat) {
-    const designs = (unit.team === "ally" ? this.hq : this.enemy).designs;
+    const designs = this.headquartersOf(unit)?.designs;
     if (!designs) return 0;
     const facility = unitResearchFacility(TYPES[unit.type]);
     return designs.reduce(
@@ -4681,13 +4687,7 @@ class Battle {
       if (!busy && !engaged && (!t.holdingPosition || distance(t, u) <= TYPES[t.type].range))
         t.retaliation = u;
     }
-    if (t.team === "ally" && u.team === "enemy") {
-      const label = t.angle === undefined ? TYPES[t.type].name + " under attack" : "Your units are under attack";
-      this.warn(label, t, t === this.hq ? 3 : t.angle === undefined ? 2 : 1.5, 7);
-      const zone = this.attackZones.find(z => z.until > this.time && distance(z, t) < 6);
-      if (zone) Object.assign(zone, { x: t.x, y: t.y, until: this.time + 7 });
-      else this.attackZones.push({ x: t.x, y: t.y, until: this.time + 7 });
-    }
+    this.reportHit(u,t);
 
     const duration =
       stats.armor || u.type === "rocketeer" || stats.naval ? 0.32 : 0.18;
@@ -4703,6 +4703,15 @@ class Battle {
       life: duration,
       duration,
     });
+  }
+  reportHit(u,t) {
+    if (t.team === "ally" && u.team === "enemy") {
+      const label = t.angle === undefined ? TYPES[t.type].name + " under attack" : "Your units are under attack";
+      this.warn(label, t, t === this.hq ? 3 : t.angle === undefined ? 2 : 1.5, 7);
+      const zone = this.attackZones.find(z => z.until > this.time && distance(z, t) < 6);
+      if (zone) Object.assign(zone, { x: t.x, y: t.y, until: this.time + 7 });
+      else this.attackZones.push({ x: t.x, y: t.y, until: this.time + 7 });
+    }
   }
   fireShipAirDefense(ship, aircraft) {
     if (this.time < (ship.aaReadyAt || 0)) return;
@@ -4917,6 +4926,16 @@ class Battle {
   tick(dt) {
     if (this.end) return;
     this.time += dt;
+    this.tickForces(dt);
+    this.removeDeadUnits();
+    this.separateUnits();
+    this.removeDestroyedStructures();
+    this.shots = this.shots.filter((b) => (b.life -= dt) > 0);
+    if (this.operation.scenario) this.updateMissionRules(dt);
+    else if (this.enemy.hp <= 0) this.end = "Sector secured";
+    if (this.hq.hp <= 0) this.end = "Headquarters lost";
+  }
+  tickForces(dt, team) {
     if (this.time - this.sightTime >= 0.25) {
       this.updateSight();
       for (const u of this.units) {
@@ -4928,26 +4947,26 @@ class Battle {
     if (this.attackZones.length) this.attackZones = this.attackZones.filter(z => z.until > this.time);
     if (this.alert && this.alert.until <= this.time) this.alert = null;
     for (const s of this.sites)
-      if (s.built)
+      if (s.built && (!team || s.team === team))
         s.reserve = Math.min(
           s.capacity,
           s.reserve + dt * TYPES[s.type].extractionRate,
         );
-    this.updateBuildings(dt);
-    if ((!this.operation.scenario || this.operation.enemyEconomy) && this.time >= this.nextDecision && this.enemy.hp > 0) {
+    this.updateBuildings(dt, team);
+    if (!team && (!this.operation.scenario || this.operation.enemyEconomy) && this.time >= this.nextDecision && this.enemy.hp > 0) {
       this.nextDecision = this.time + 3;
       this.enemyTurn();
     }
-    this.updateFuel(dt);
+    this.updateFuel(dt, team);
     for (const ship of this.units)
-      if (ship.hp > 0 && TYPES[ship.type].flightDeck) {
+      if ((!team || ship.team === team) && ship.hp > 0 && TYPES[ship.type].flightDeck) {
         this.rebuildWing(ship, dt);
         this.updateCarrierDefense(ship);
       }
-    this.updateDeckReturns(dt);
-    this.prepareMarch();
+    this.updateDeckReturns(dt, team);
+    this.prepareMarch(team);
     for (const carrier of this.units)
-      if (carrier.mission && !carrier.goal && !carrier.waitForEscort && carrier.hp > 0)
+      if ((!team || carrier.team === team) && carrier.mission && !carrier.goal && !carrier.waitForEscort && carrier.hp > 0)
         this.finishAirlift(carrier);
     const targets = { ally: [], enemy: [] };
     const aircraft = { ally: [], enemy: [] };
@@ -4960,12 +4979,12 @@ class Battle {
       if (b.built || b.remaining || b === this.hq || b === this.enemy)
         targets[b.team].push(b);
     for (const b of this.facilities) {
-      if (!TYPES[b.type].defense || !b.built || b.hp <= 0) continue;
+      if ((team && b.team !== team) || !TYPES[b.type].defense || !b.built || b.hp <= 0) continue;
       b.cool = Math.max(0, (b.cool || 0) - dt);
       this.fight(b, targets, dt);
     }
     for (const u of this.units) {
-      if (u.hp <= 0) continue;
+      if ((team && u.team !== team) || u.hp <= 0) continue;
       u.cool = Math.max(0, u.cool - dt);
       if (u.deckAltitude !== undefined && !u.returningToDeck && !u.fuelPad) {
         u.deckAltitude += dt * 1.5;
@@ -5056,8 +5075,10 @@ class Battle {
         this.flyStrafe(u, targets[u.team === "ally" ? "enemy" : "ally"], dt);
       else this.fight(u, targets, dt);
     }
+  }
+  removeDeadUnits(team) {
     this.units = this.units.filter((u) => {
-      if (u.hp > 0) return true;
+      if (u.hp > 0 || (team && u.team !== team)) return true;
       this.leaveService(u);
       this.stats[u.team].lost++;
       if (u.homeDeck && TYPES[u.type].fixedWing) {
@@ -5084,12 +5105,6 @@ class Battle {
       if (u.job?.loader === u.id) u.job.loader = null;
       return false;
     });
-    this.separateUnits();
-    this.removeDestroyedStructures();
-    this.shots = this.shots.filter((b) => (b.life -= dt) > 0);
-    if (this.operation.scenario) this.updateMissionRules(dt);
-    else if (this.enemy.hp <= 0) this.end = "Sector secured";
-    if (this.hq.hp <= 0) this.end = "Headquarters lost";
   }
   objective() {
     if (this.operation.port) {
@@ -5138,435 +5153,216 @@ class Battle {
   }
 }
 
-// Versus uses stable commander slots for both ownership and network orders.
-// Production prices, timers, matchups and unit models come from the regular roster.
-const VERSUS_ROSTER = {
-  barracks: ["infantry", "rocketeer"],
-  factory: ["scoutCar", "tank", "flakCarrier", "truck"],
-  helipad: ["interceptor", "bomber"],
-};
-const VERSUS_BUILDINGS = [
+
+// The simulation takes one turn per commander, in roster order. Existing skirmish
+// rules see the acting commander's assets as allied and every rival as hostile.
+const COMMANDER_FIELDS = [
   "metal",
   "oil",
-  "refinery",
-  "barracks",
-  "factory",
-  "helipad",
+  "oilDelivered",
+  "visibleTiles",
+  "explored",
+  "sightTime",
+  "sightVersion",
+  "alert",
+  "attackZones",
+  "events",
+  "groups",
 ];
-class VersusMatch {
-  constructor(count) {
-    if (!Number.isInteger(count) || count < 2 || count > 4)
-      throw new Error("Versus requires two to four commanders");
-    this.entities = [];
-    this.deposits = [];
-    this.stats = [];
+class VersusMatch extends Battle {
+  constructor(count, map = "fourCorners") {
+    if (!Number.isInteger(count) || count < 2 || count > 4 || !Object.hasOwn(VERSUS_MAPS, map))
+      throw new Error("Choose a skirmish map and two to four commanders");
+    super(map === "fourCorners" ? "switchback" : map);
+    this.operationId = map;
+    this.operation = VERSUS_MAPS[map];
+    this.units = [];
+    this.facilities = [];
+    const camps = versusCamps(this.operation, count);
+    this.sites =
+      map === "fourCorners"
+        ? []
+        : this.sites.filter((s) => camps.every((c) => distance(s, c) > 12));
+    for (const site of this.sites)
+      Object.assign(site, {
+        seat: null,
+        team: "neutral",
+        contested: true,
+        built: false,
+        reserve: 0,
+      });
     this.players = [];
-    this.shots = [];
-    this.nextId = 1;
-    this.time = 0;
+    this.seat = null;
     this.finished = false;
-    for (let seat = 0; seat < count; seat++) {
-      const a = (Math.PI * 2 * seat) / count + Math.PI / 4;
-      const place = (type, radius, side) =>
-        this.create(
-          type,
-          seat,
-          Math.cos(a) * radius - Math.sin(a) * side,
-          Math.sin(a) * radius + Math.cos(a) * side,
-        );
-      const hq = place("hq", 13, 0);
-      this.players.push({ hq, metal: 420, oil: 100, alive: true });
-      place("helipad", 12, -4);
-      place("factory", 12, 4);
-      place("barracks", 16, 2.5);
-      const refinery = place("refinery", 16, -2.5);
-      const mine = place("metal", 15, -8);
-      mine.reserve = 65;
-      this.deposits.push({ type: "metal", x: mine.x, y: mine.y });
-      for (const [type, radius, side] of [
-        ["oil", 9, 6.5],
-        ["metal", 4, 1],
-        ["oil", 6, -2],
+    for (const [seat, c] of camps.entries()) {
+      const place = (x, y) => ({ x: c.x + x, y: c.y + y });
+      const make = (type, x, y) =>
+        Object.assign(this.make(type, place(x, y)), { seat, built: true });
+      const hq = make("hq", 0, 0);
+      const counters = { ...this.stats.ally };
+      this.players.push({
+        hq,
+        alive: true,
+        metal: 420,
+        oil: 100,
+        oilDelivered: false,
+        counters,
+        visibleTiles: new Uint8Array(MAP.size ** 2),
+        explored: new Uint8Array(MAP.size ** 2),
+        sightTime: -Infinity,
+        sightVersion: 0,
+        alert: null,
+        attackZones: [],
+        events: [],
+        groups: [[], [], [], []],
+      });
+      for (const [type, x, y] of [
+        ["factory", -5, -4],
+        ["barracks", 5, -4],
+        ["helipad", -5, 1],
+        ["refinery", 4, 1],
       ])
-        this.deposits.push({
-          type,
-          x: Math.cos(a) * radius - Math.sin(a) * side,
-          y: Math.sin(a) * radius + Math.cos(a) * side,
-        });
-      const truck = place("truck", 15, -5);
-      truck.depot = refinery;
-      truck.job = mine;
-      this.stats.push({ metalDelivered: 0, oilDelivered: 0 });
-      place("tank", 9, 1);
-      place("scoutCar", 9, -1);
+        this.facilities.push({ ...make(type, x, y), queue: [] });
+      for (const [type, x, y, built] of [
+        ["metal", 5, 6, true],
+        ["oil", -4, 6, false],
+        ["metal", -9, 5, false],
+        ["oil", 8, -7, false],
+      ]) {
+        const site = {
+          ...make(type, x, y),
+          built,
+          reserve: built ? 65 : 0,
+          capacity: 160,
+          loader: null,
+          contested: true,
+        };
+        if (!built) {
+          site.team = "neutral";
+          site.seat = null;
+        }
+        this.sites.push(site);
+      }
+      for (const [type, x, y] of [
+        ["tank", 0, -4],
+        ["scoutCar", 1, -6],
+        ["truck", 6, 2],
+      ]) {
+        const u = this.spawn(type, place(x, y));
+        u.seat = seat;
+        if (type === "truck") {
+          u.depot = this.facilities.find((b) => b.seat === seat && b.type === "refinery");
+          u.job = this.sites.find((s) => s.seat === seat && s.type === "metal");
+        }
+      }
     }
+    this.switchSeat(0);
+    for (let seat = 0; seat < count; seat++) this.forSeat(seat, () => this.updateSight());
   }
-  create(type, seat, x, y) {
-    const o = {
-      id: this.nextId++,
-      type,
-      seat,
-      x,
-      y,
-      hp: TYPES[type].hp,
-      maxHp: TYPES[type].hp,
-      team: seat,
-      built: !TYPES[type].trainTime,
-      angle: Math.atan2(-y, -x),
-      cool: 0,
-    };
-    if (TYPES[type].extractionRate)
-      Object.assign(o, { reserve: 0, loader: null });
-    if (type === "truck") Object.assign(o, { cargo: 0, progress: 0 });
-    if (VERSUS_ROSTER[type]) o.queue = [];
-    if (TYPES[type].fixedWing) o.fuel = FLIGHT_FUEL;
-    this.entities.push(o);
+  get structures() {
+    if (!this.players) return super.structures;
+    return [
+      ...this.players.filter((p) => p.alive).map((p) => p.hq),
+      ...this.facilities,
+      ...this.sites,
+    ];
+  }
+  make(type, point, team) {
+    const o = super.make(type, point, team);
+    if (Number.isInteger(this.seat)) o.seat = this.seat;
     return o;
   }
-  get sites() {
-    return this.entities.filter((o) => TYPES[o.type].extractionRate);
+  build(site, type, team = "ally") {
+    const b = super.build(site, type, team);
+    if (b) b.seat = this.seat;
+    return b;
   }
-  get units() {
-    return this.entities.filter((o) => TYPES[o.type].trainTime);
+  headquartersOf(o) {
+    return this.players?.[o.seat]?.hq || super.headquartersOf(o);
   }
-  stock(seat) {
-    return this.players[seat];
+  saveSeat() {
+    if (this.seat === null) return;
+    for (const key of COMMANDER_FIELDS) this.players[this.seat][key] = this[key];
   }
-  refineries(seat) {
-    return this.entities.filter(
-      (o) => o.type === "refinery" && o.seat === seat && o.built && o.hp > 0,
-    );
-  }
-  haulReachable(truck, building) {
-    return truck.seat === building.seat;
-  }
-  dockPoint(building, forward, side) {
-    const a = (2 * Math.PI * building.seat) / this.players.length + Math.PI / 4;
-    return {
-      x: bound(
-        building.x + forward * Math.cos(a) - side * Math.sin(a),
-        -18,
-        18,
-      ),
-      y: bound(
-        building.y + forward * Math.sin(a) + side * Math.cos(a),
-        -18,
-        18,
-      ),
+  switchSeat(seat) {
+    if (seat === this.seat) return;
+    this.saveSeat();
+    this.seat = seat;
+    const player = this.players[seat];
+    this.hq = player.hq;
+    this.enemy = (
+      this.players.find((p) => p !== player && p.alive) || this.players.find((p) => p !== player)
+    ).hq;
+    this.hq.bridgeRaised = this.bridgeRaised || false;
+    for (const key of COMMANDER_FIELDS) this[key] = player[key];
+    this.stats.ally = player.counters;
+    const project = (o) => {
+      o.team = o.seat == null ? "neutral" : o.seat === seat ? "ally" : "enemy";
+      if (o.passengers) o.passengers.forEach(project);
     };
+    this.structures.forEach(project);
+    this.units.forEach(project);
   }
-  loadingPoint(site) {
-    return this.dockPoint(site, -1.55, 0.55);
-  }
-  exitPoint(building) {
-    return this.dockPoint(building, -1.8, 0.5);
-  }
-  vacant(deposit) {
-    return !this.entities.some(
-      (o) =>
-        o.x === deposit.x && o.y === deposit.y && TYPES[o.type].extractionRate,
-    );
-  }
-  build(seat, cmd) {
-    const type = cmd.type;
-    if (
-      !VERSUS_BUILDINGS.includes(type) ||
-      !Number.isFinite(cmd.x) ||
-      !Number.isFinite(cmd.y)
-    )
-      return false;
-    const stats = TYPES[type],
-      p = this.players[seat];
-    let x = Math.round(cmd.x),
-      y = Math.round(cmd.y);
-    if (stats.extractionRate) {
-      const d = this.deposits.find(
-        (d) => d.type === type && d.x === cmd.x && d.y === cmd.y,
-      );
-      if (!d || !this.vacant(d)) return false;
-      ({ x, y } = d);
+  forSeat(seat, fn) {
+    const previous = this.seat;
+    this.switchSeat(seat);
+    try {
+      return fn();
+    } finally {
+      this.saveSeat();
+      this.switchSeat(previous);
     }
-    const [w, h] = stats.tiles || [2, 2];
-    if (
-      Math.abs(x) + w / 2 > 18 ||
-      Math.abs(y) + h / 2 > 18 ||
-      !this.entities.some(
-        (o) =>
-          o.seat === seat &&
-          o.built &&
-          o.hp > 0 &&
-          distance(o, { x, y }) <= BUILD_RADIUS,
-      )
-    )
-      return false;
-    const overlaps = (o, width, height) =>
-      Math.abs(o.x - x) < (width + w) / 2 &&
-      Math.abs(o.y - y) < (height + h) / 2;
-    if (
-      this.entities.some((o) => {
-        const dims =
-          TYPES[o.type].tiles ||
-          (TYPES[o.type].trainTime ? [0.5, 0.5] : [2, 2]);
-        return !TYPES[o.type].altitude && overlaps(o, ...dims);
-      }) ||
-      (!stats.extractionRate && this.deposits.some((d) => overlaps(d, 2, 2)))
-    )
-      return false;
-    if (p.metal < stats.cost[0] || p.oil < stats.cost[1]) return false;
-    p.metal -= stats.cost[0];
-    p.oil -= stats.cost[1];
-    Object.assign(this.create(type, seat, x, y), {
-      built: false,
-      hp: 0,
-      remaining: stats.buildTime,
-    });
-    return true;
   }
-  routeTruck(u, dt) {
-    if (u.job && (!u.job.built || u.job.hp <= 0)) {
-      u.job = null;
-      u.manual = false;
-      u.progress = 0;
-    }
-    if (u.goal && !u.cargo) {
-      if (this.move(u, u.goal, dt)) u.goal = null;
-      return;
-    }
-    Battle.prototype.route.call(this, u, dt);
+  reportHit(u, t) {
+    if (u.seat !== t.seat && this.players[t.seat])
+      this.forSeat(t.seat, () => super.reportHit(u, t));
+  }
+  bridgeOrder(team = "ally") {
+    const changed = super.bridgeOrder(team);
+    if (changed) this.bridgeRaised = this.hq.bridgeRaised;
+    return changed;
   }
   eliminate(seat) {
-    if (!this.players[seat]?.alive) return;
-    this.players[seat].alive = false;
-    this.entities = this.entities.filter((o) => o.seat !== seat);
-    this.finished = this.players.filter((p) => p.alive).length <= 1;
-  }
-  command(seat, cmd) {
-    const player = this.players[seat];
-    if (this.finished || !player?.alive || !cmd) return false;
-    if (cmd.kind === "build") return this.build(seat, cmd);
-    if (cmd.kind === "route") {
-      const truck = this.entities.find(
-        (o) =>
-          o.id === cmd.truck &&
-          o.seat === seat &&
-          o.type === "truck" &&
-          o.hp > 0,
-      );
-      const site = this.sites.find(
-        (o) => o.id === cmd.site && o.seat === seat && o.built && o.hp > 0,
-      );
-      if (!truck || (cmd.site !== null && !site)) return false;
-      if (truck.job?.loader === truck.id) truck.job.loader = null;
-      Object.assign(truck, {
-        job: site || null,
-        manual: !!site,
-        progress: 0,
-        goal: null,
-      });
-      return true;
-    }
-    if (cmd.kind === "train") {
-      const b = this.entities.find(
-        (o) => o.id === cmd.building && o.seat === seat && o.hp > 0,
-      );
-      if (
-        !b?.built ||
-        !b.queue ||
-        !VERSUS_ROSTER[b.type].includes(cmd.type) ||
-        b.queue.length >= 5
-      )
-        return false;
-      const stats = TYPES[cmd.type],
-        [metal, oil] = stats.cost;
-      if (player.metal < metal || player.oil < oil) return false;
-      player.metal -= metal;
-      player.oil -= oil;
-      b.queue.push({ type: cmd.type, left: stats.trainTime });
-      return true;
-    }
-    if (
-      cmd.kind !== "order" ||
-      !Array.isArray(cmd.units) ||
-      !Number.isFinite(cmd.x) ||
-      !Number.isFinite(cmd.y) ||
-      Math.abs(cmd.x) > 18 ||
-      Math.abs(cmd.y) > 18
-    )
-      return false;
-    const target = this.entities.find(
-      (o) => o.id === cmd.target && o.seat !== seat && o.hp > 0,
-    );
-    const army = this.entities.filter(
-      (o) =>
-        o.seat === seat && TYPES[o.type].trainTime && cmd.units.includes(o.id),
-    );
-    let ordered = false;
-    for (const [i, u] of army.entries()) {
-      if (target && !canEngage(u, target)) continue;
-      if (u.type === "truck" && u.job?.loader === u.id) {
-        u.job.loader = null;
-        u.progress = 0;
-      }
-      u.target = target;
-      const offset = army.length > 1 ? 0.55 * Math.sqrt(i) : 0;
-      u.goal = {
-        x: bound(cmd.x + offset * Math.cos(i * 2.4), -18, 18),
-        y: bound(cmd.y + offset * Math.sin(i * 2.4), -18, 18),
-      };
-      ordered = true;
-    }
-    return ordered;
-  }
-  move(u, dest, dt) {
-    const d = distance(u, dest),
-      step = TYPES[u.type].speed * dt;
-    if (d > 0.001) {
-      u.angle = Math.atan2(dest.y - u.y, dest.x - u.x);
-      u.x += (dest.x - u.x) * Math.min(1, step / d);
-      u.y += (dest.y - u.y) * Math.min(1, step / d);
-    }
-    return d <= step;
-  }
-  updateUnit(u, dt) {
-    const stats = TYPES[u.type];
-    u.cool = Math.max(0, u.cool - dt);
-    if (stats.fixedWing) {
-      const pad = this.entities.find(
-        (o) => o.seat === u.seat && o.type === "helipad" && o.hp > 0,
-      );
-      if (u.onPad && pad) {
-        u.fuel = Math.min(FLIGHT_FUEL, u.fuel + REFUEL_RATE * dt);
-        u.onPad = u.fuel < FLIGHT_FUEL;
-        return;
-      }
-      u.onPad = false;
-      u.fuel -= dt;
-      if (u.fuel <= 0) {
-        u.hp = 0;
-        return;
-      }
-      if (pad && u.fuel < distance(u, pad) / stats.speed + 3) {
-        u.returning = true;
-      }
-      if (pad && u.returning) {
-        if (this.move(u, pad, dt)) {
-          u.onPad = true;
-          u.returning = false;
-        }
-        return;
-      }
-    }
-    let target = u.target;
-    if (!target || target.hp <= 0 || !this.players[target.seat].alive)
-      target = u.target = null;
-    if (!target && u.goal) {
-      if (stats.fixedWing)
-        Battle.prototype.flyFighter.call(this, u, null, null, dt);
-      else if (this.move(u, u.goal, dt)) u.goal = null;
-      return;
-    }
-    if (!target) {
-      let nearest = stats.range;
-      for (const foe of this.entities) {
-        if (foe.seat === u.seat || foe.hp <= 0 || !canEngage(u, foe)) continue;
-        const d = distance(u, foe);
-        if (d <= nearest) {
-          nearest = d;
-          target = foe;
-        }
-      }
-    }
-    if (stats.fixedWing) {
-      Battle.prototype.flyFighter.call(this, u, target, null, dt);
-      return;
-    }
-    if (!target) return;
-    if (distance(u, target) > stats.range) {
-      this.move(u, target, dt);
-      return;
-    }
-    u.angle = Math.atan2(target.y - u.y, target.x - u.x);
-    this.fireVolley(u, target);
-  }
-  fireVolley(u, target) {
-    if (u.cool > 0) return;
-    const stats = TYPES[u.type];
-    u.cool = stats.reload;
-    this.shots.push({
-      x: u.x,
-      y: u.y,
-      z: unitAltitude(u),
-      target,
-      expires: this.time + 0.2,
+    const p = this.players[seat];
+    if (!p?.alive) return;
+    p.alive = false;
+    p.hq.hp = 0;
+    for (const o of [...this.units, ...this.facilities, ...this.sites])
+      if (o.seat === seat) o.hp = -1;
+    this.forSeat(seat, () => {
+      this.removeDeadUnits("ally");
+      this.removeDestroyedStructures("ally");
+      this.updateSight();
     });
-    const hit = (foe, factor) => {
-      foe.hp -= Math.max(
-        1,
-        Math.round(matchupDamage(stats, TYPES[foe.type]) * factor) -
-          (TYPES[foe.type].baseProtection || 0),
-      );
-    };
-    hit(target, 1);
-    if (stats.splash)
-      for (const foe of this.entities) {
-        if (
-          foe !== target &&
-          foe.hp > 0 &&
-          foe.seat !== u.seat &&
-          canEngage(u, foe) &&
-          distance(foe, target) <= stats.splash
-        )
-          hit(foe, 0.5);
-      }
+    this.nav?.rebuild();
+    this.finished = this.players.filter((p) => p.alive).length <= 1;
   }
   tick(dt) {
     if (this.finished) return;
     this.time += dt;
-    this.shots = this.shots.filter((s) => s.expires > this.time);
-    for (const site of this.sites) {
-      if (site.built)
-        site.reserve = Math.min(
-          160,
-          site.reserve + TYPES[site.type].extractionRate * dt,
-        );
-      if (
-        site.loader !== null &&
-        !this.entities.some((o) => o.id === site.loader && o.hp > 0)
-      )
-        site.loader = null;
-    }
-    for (const o of this.entities.slice()) {
-      if (!standing(o)) continue;
-      if (o.remaining > 0) {
-        const damage = constructionCapacity(o) - o.hp;
-        o.remaining = Math.max(0, o.remaining - dt);
-        o.hp = constructionCapacity(o) - damage;
-        if (!o.remaining) {
-          o.built = true;
-          if (o.type === "refinery") {
-            const dock = this.exitPoint(o);
-            this.create("truck", o.seat, dock.x, dock.y).depot = o;
-          }
-        }
-        continue;
-      }
-      const job = o.queue?.[0];
-      if (job && (job.left -= dt) <= 0) {
-        o.queue.shift();
-        const a = Math.atan2(-o.y, -o.x) + ((this.nextId % 5) - 2) * 0.25;
-        this.create(
-          job.type,
-          o.seat,
-          o.x + 2 * Math.cos(a),
-          o.y + 2 * Math.sin(a),
-        );
-      }
-      if (o.type === "truck") this.routeTruck(o, dt);
-      else if (TYPES[o.type].trainTime) this.updateUnit(o, dt);
-    }
-    for (const [seat, p] of this.players.entries()) {
+    for (const [seat, p] of this.players.entries())
+      if (p.alive) this.forSeat(seat, () => this.tickForces(dt, "ally"));
+    for (const [seat, p] of this.players.entries())
+      if (p.alive)
+        this.forSeat(seat, () => {
+          this.removeDeadUnits("ally");
+          this.removeDestroyedStructures("ally");
+        });
+    this.separateUnits();
+
+    for (const [seat, p] of this.players.entries())
       if (p.alive && p.hq.hp <= 0) this.eliminate(seat);
-    }
-    this.entities = this.entities.filter(standing);
+    this.shots = this.shots.filter((s) => (s.life -= dt) > 0);
+  }
+  objective() {
+    const alive = this.players.filter((p) => p.alive).length;
+    return (
+      (this.players[this.seat].alive ? "Destroy rival headquarters" : "HQ lost") +
+      " · Commander " +
+      (this.seat + 1) +
+      " · " +
+      alive +
+      " HQs standing"
+    );
   }
 }

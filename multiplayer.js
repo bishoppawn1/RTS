@@ -7,7 +7,8 @@ const coop = (() => {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const connections = new Map();
   let peer, uplink, code, host, roster = [], running = false;
-  let mode = "versus", seats = [];
+  let mode = "versus", map = "fourCorners", seats = [];
+  for (const [id,op] of Object.entries(VERSUS_MAPS)) el("versusMap").add(new Option(op.name,id));
   let version = 0, deadline, clock, library;
   const status = text => { el("roomStatus").textContent = text; };
   function render() {
@@ -21,6 +22,9 @@ const coop = (() => {
       li.textContent = "Commander " + (slot + 1) + (slot === 0 ? " · Host" : "") + (id === peer?.id ? " (you)" : "");
       return li;
     }));
+    el("versusMapField").hidden = mode !== "versus";
+    el("versusMap").value = map;
+    el("versusMap").disabled = !host || running;
     el("lobbyMode").value = mode;
     el("lobbyMode").disabled = !host || running;
     el("deployRoom").textContent = mode === "versus" ? "Start Versus" : "Start Foothold";
@@ -34,7 +38,7 @@ const coop = (() => {
   }
   function rosterChanged() {
     roster = [peer.id, ...connections.keys()];
-    broadcast({type: "roster", roster, mode});
+    broadcast({type: "roster", roster, mode, map});
     render();
   }
   function reset(message = "") {
@@ -50,6 +54,7 @@ const coop = (() => {
     if (versus.match) versus.close();
     seats = [];
     mode = "versus";
+    map = "fourCorners";
     if (wasRunning) startOperation("foothold", "standard");
     el("createLobby").disabled = el("joinForm").querySelector("button").disabled = false;
     status(message);
@@ -63,7 +68,7 @@ const coop = (() => {
   function start() {
     running = true;
     seats = [...roster];
-    if (mode === "versus") versus.start(seats.length, seats.indexOf(peer.id));
+    if (mode === "versus") versus.start(seats.length, seats.indexOf(peer.id), map);
     else startOperation("foothold", "standard");
     el("lobby").close();
     status("Match in progress.");
@@ -110,7 +115,7 @@ const coop = (() => {
     });
   }
   function join(generation) {
-    const c = uplink = peer.connect("iron-basin-v3-" + code, {reliable: true, serialization: "json"});
+    const c = uplink = peer.connect("iron-basin-v4-" + code, {reliable: true, serialization: "json"});
     c.on("data", m => {
       if (version !== generation || !m) return;
       if (m.type === "reject") return fail(m.reason);
@@ -118,6 +123,7 @@ const coop = (() => {
         clearTimeout(deadline);
         roster = m.roster;
         mode = m.mode;
+        map = m.map;
         status(running ? "Match in progress." : "Waiting for the host to start.");
         render();
       }
@@ -151,7 +157,7 @@ const coop = (() => {
       });
       await library;
       if (generation !== version) return;
-      peer = new Peer(create ? "iron-basin-v3-" + code : undefined);
+      peer = new Peer(create ? "iron-basin-v4-" + code : undefined);
       peer.on("connection", c => incoming(c, generation));
       peer.on("error", e => {
         if (version !== generation) return;
@@ -175,6 +181,11 @@ const coop = (() => {
   el("lobbyMode").onchange = () => {
     if (!host || running) return;
     mode = el("lobbyMode").value;
+    rosterChanged();
+  };
+  el("versusMap").onchange = () => {
+    if (!host || running) return;
+    map = el("versusMap").value;
     rosterChanged();
   };
   el("deployRoom").onclick = () => {

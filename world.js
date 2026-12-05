@@ -18,6 +18,8 @@ function clearLand(x, y, b, clearings) {
     path.slice(1).some((end, i) => segmentDistance(x, y, path[i], end) < 0.75),
   );
 }
+const COMMANDER_COLORS = ["#94e8be", "#ffac80", "#83c9ff", "#eab0ef"];
+
 function generateTerrain(b) {
   const additions = b.layout >= 3 ? [...(b.operation.nearbyFields || nearbyFields[b.operationId])] : [];
   if (b.layout >= 6) additions.push(...(b.operation.spareFields || expansionFields[b.operationId]));
@@ -1166,7 +1168,7 @@ class Field {
         }
         c.fillStyle = "#36473d";
         c.fillRect(x - width / 2, y - 2, width, 3);
-        c.fillStyle = o.hordeBoss ? "#ffd384" : o.team === "enemy" ? "#df9273" : "#bde7ad";
+        c.fillStyle = COMMANDER_COLORS[o.seat] || (o.hordeBoss ? "#ffd384" : o.team === "enemy" ? "#df9273" : "#bde7ad");
         c.fillRect(x - width / 2, y - 2, width * Math.max(o.hp / o.maxHp, 0), 3);
       }
       if (o.angle === undefined) this.labels.push(o);
@@ -1264,6 +1266,7 @@ class Field {
         Math.floor(100 * (1 - o.remaining / TYPES[o.type].buildTime)) +
         "%";
     else if (o.built === false) name = TYPES[o.type].siteName.toUpperCase();
+    if (o.seat != null) name = "P" + (o.seat+1) + " · " + name;
     c.font = "600 10px ui-monospace, Menlo, monospace";
     let w = c.measureText(name).width + 27,
       h = 21;
@@ -1277,7 +1280,7 @@ class Field {
         : o.built === false
           ? "#e8bf7a"
           : "#b1d8b8";
-    c.fillStyle = color;
+    c.fillStyle = COMMANDER_COLORS[o.seat] || color;
     c.beginPath();
     c.arc(x - w / 2 + 10, y, 2.7, 0, 7);
     c.fill();

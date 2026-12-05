@@ -4259,41 +4259,6 @@ test("bomber passes damage clustered ground enemies and spare aircraft and ships
   assert.deepEqual(foes.map((o, i) => before[i] - o.hp), [64, 32, 0, 0]);
 });
 
-test("versus ownership, income, HQ elimination and victory use fixed commander slots", () => {
-  const VersusMatch = vm.runInContext("VersusMatch", runtime);
-  for (const count of [2, 3, 4]) {
-    const m = new VersusMatch(count);
-    assert.equal(new Set(m.players.map((p) => p.hq.id)).size, count);
-    const pad = m.entities.find((o) => o.seat === 1 && o.type === "helipad");
-    const build = { kind: "train", building: pad.id, type: "bomber" };
-    assert.equal(m.command(0, build), false);
-    assert(m.command(1, build));
-    assert.equal(m.players[0].metal, 420);
-    assert.equal(m.players[1].metal, 160);
-    for (let i = 0; i < 361; i++) m.tick(0.05);
-    const bomber = m.entities.find((o) => o.type === "bomber");
-    assert.equal(bomber.seat, 1);
-    const attack = {
-      kind: "order",
-      units: [bomber.id],
-      target: m.players[0].hq.id,
-      x: m.players[0].hq.x,
-      y: m.players[0].hq.y,
-    };
-    assert(!m.command(0, attack));
-    assert(m.command(1, attack));
-    for (let i = 0; i < 400; i++) m.tick(0.05);
-    assert(m.players[0].hq.hp < TYPES.hq.hp);
-    m.players[0].hq.hp = 0;
-    m.tick(0.05);
-    assert(!m.players[0].alive);
-    assert(!m.entities.some((o) => o.seat === 0));
-    for (let i = 2; i < count; i++) m.eliminate(i);
-    assert(m.finished && m.players[1].alive);
-    assert(!m.command(1, build));
-  }
-});
-
 test("construction earns only newly built HP and preserves damage through save and completion", () => {
   const b = game();
   const factory = b.build(plot(b, "factory"), "factory");
@@ -4323,82 +4288,133 @@ test("construction earns only newly built HP and preserves damage through save a
   assert(!b.facilities.includes(factory));
 });
 
-test("Versus bases earn supplies by delivery, expand on deposits and own their routes", () => {
-  const VersusMatch = vm.runInContext("VersusMatch", runtime);
+function versusGame(count, map) {
+  const Match = vm.runInContext("VersusMatch", runtime);
+  const m = new Match(count, map);
+  m.nav = new Navigation(m, generateTerrain(m).things);
+  return m;
+}
+test("Versus commanders expand, deliver resources, and lose only their own bases", () => {
   for (const count of [2, 3, 4]) {
-    const m = new VersusMatch(count);
-    assert(!m.command(0, { kind: "build", type: "metal", x: 0, y: 0 }));
-    assert(
-      !m.command(0, {
-        kind: "build",
-        type: "refinery",
-        x: m.players[1].hq.x,
-        y: m.players[1].hq.y,
-      }),
-    );
-    assert.equal(m.players[0].metal, 420);
-    for (const [seat, player] of m.players.entries()) {
-      const field = m.deposits[seat * 4 + 1];
-      const cmd = { kind: "build", ...field };
-      assert(m.command(seat, cmd), "each base can develop its home oil field");
-      assert(!m.command(seat, cmd));
-      assert.equal(player.metal, 260);
-    }
+    const m = versusGame(count, "fourCorners");
+    for (let seat = 0; seat < count; seat++)
+      m.forSeat(seat, () => {
+        const well = m.sites.find((s) => s.type === "oil" && m.spotted(s) && m.canPlace(s, "oil"));
+        assert(well && m.build(well, "oil"));
+        assert.equal(well.hp, 0);
+        assert.equal(well.seat, seat);
+        assert.equal(m.metal, 260);
+        assert(!m.spotted(m.enemy));
+        assert(
+          !m.train(
+            m.facilities.filter((b) => b.type === "factory" && b.team === "enemy"),
+            "truck",
+          ),
+        );
+      });
+    advance(m, 15);
+    for (let seat = 0; seat < count; seat++)
+      m.forSeat(seat, () => {
+        const truck = m.units.find((o) => o.type === "truck" && o.seat === seat);
+        assert(
+          !m.assign(
+            truck,
+            m.sites.find((o) => o.built && o.seat !== seat),
+          ),
+        );
+        assert(
+          m.assign(
+            truck,
+            m.sites.find((o) => o.type === "oil" && o.seat === seat),
+          ),
+        );
+        assert(m.stats.ally.metalDelivered > 0);
+      });
+    advance(m, 25);
+    for (const p of m.players)
+      assert(p.counters.oilDelivered > 0 && p.oil === 100 + p.counters.oilDelivered);
+    m.players[0].hq.hp = 0;
     m.tick(0.05);
-    assert(m.players.every((p) => p.oil === 100 && p.metal === 260));
-    for (let i = 0; i < 220; i++) m.tick(0.05);
-    for (const [seat, player] of m.players.entries()) {
-      const truck = m.units.find((o) => o.type === "truck" && o.seat === seat);
-      const oil = m.sites.find((o) => o.type === "oil" && o.seat === seat);
-      const cmd = { kind: "route", truck: truck.id, site: oil.id };
-      assert(oil.built && m.command(seat, cmd));
-      assert(!m.command((seat + 1) % count, cmd));
-      assert(
-        !m.command(seat, {
-          ...cmd,
-          site: m.sites.find((o) => o.seat !== seat).id,
-        }),
-      );
-      assert(m.stats[seat].metalDelivered > 0);
-      assert.equal(player.metal, 260 + m.stats[seat].metalDelivered);
-    }
-    for (let i = 0; i < 650; i++) m.tick(0.05);
-    assert(
-      m.players.every(
-        (p, i) => p.oil === 100 + m.stats[i].oilDelivered && p.oil > 100,
-      ),
-    );
-    const seat = 0,
-      playersTrucks = () =>
-        m.units.filter((o) => o.seat === seat && o.type === "truck");
-    const truckCount = playersTrucks().length;
-    let newDepot;
-    for (let x = -16; x <= 16 && !newDepot; x++)
-      for (let y = -16; y <= 16 && !newDepot; y++)
-        if (m.command(seat, { kind: "build", type: "refinery", x, y }))
-          newDepot = m.entities.at(-1);
-    assert(newDepot && !newDepot.built);
-    for (let i = 0; i < 202; i++) m.tick(0.05);
-    assert(newDepot.built && playersTrucks().length === truckCount + 1);
-    const factory = m.entities.find(
-      (o) => o.seat === seat && o.type === "factory",
-    );
-    assert(
-      m.command(seat, { kind: "train", type: "truck", building: factory.id }),
-    );
-    for (let i = 0; i < 82; i++) m.tick(0.05);
-    assert.equal(playersTrucks().length, truckCount + 2);
-    const extraMine = m.deposits[2];
-    assert(m.command(seat, { kind: "build", ...extraMine }));
-    const mine = m.entities.at(-1);
-    assert.equal(mine.hp, 0);
-    m.tick(0.5);
-    mine.hp = 0;
-    m.tick(0.05);
-    assert(m.vacant(extraMine));
-    for (const t of playersTrucks()) t.hp = 0;
-    const balance = m.players[seat].metal;
-    for (let i = 0; i < 100; i++) m.tick(0.05);
-    assert.equal(m.players[seat].metal, balance);
+    assert(!m.players[0].alive && !m.units.some((u) => u.seat === 0));
+    assert(m.sites.every((s) => s.seat !== 0));
+    for (let seat = 2; seat < count; seat++) m.eliminate(seat);
+    assert(m.finished && m.players[1].alive);
   }
+});
+
+test("Versus uses private research, queues, naval aircraft, rally and shared battle orders", () => {
+  const m = versusGame(4, "tidewater");
+  const owner = 2;
+  m.forSeat(owner, () => {
+    m.metal = m.oil = 20000;
+    const build = (type) => {
+      for (let x = m.hq.x - 15; x <= m.hq.x + 15; x++)
+        for (let y = m.hq.y - 15; y <= m.hq.y + 15; y++) {
+          const b = m.build({ x, y }, type);
+          if (b) return b;
+        }
+      assert.fail("Could not build " + type);
+    };
+    const lab = build("avionicsLab"),
+      dock = build("shipyard"),
+      bureau = build("navalBureau");
+    m.updateBuildings(30, "ally");
+    assert(m.startResearch(lab, "assaultAviation"));
+    assert(m.startResearch(bureau, "carrierAviation"));
+    assert(!m.train(dock, "carrier"));
+    m.updateBuildings(100, "ally");
+    const pad = m.facilities.find((o) => o.type === "helipad" && o.seat === owner);
+    assert(m.train(pad, "aegis"));
+    assert(m.train(dock, "carrier"));
+    assert(m.setRally(pad, { x: pad.x + 3, y: pad.y + 3 }));
+    m.updateBuildings(100, "ally");
+    const carrier = m.units.find((u) => u.type === "carrier");
+    assert.equal(carrier.seat, owner);
+    assert(carrier.passengers.every((u) => u.seat === owner));
+    assert(m.units.some((u) => u.type === "aegis" && u.seat === owner));
+    const tank = m.units.find((u) => u.seat === owner && u.type === "tank");
+    m.command([tank], { x: tank.x + 3, y: tank.y }, null, "patrol", false, {
+      x: tank.x,
+      y: tank.y + 4,
+    });
+    assert(tank.patrol?.from && tank.patrol?.to);
+    m.command([tank], { x: tank.x + 6, y: tank.y }, null, "attackMove");
+    assert.equal(tank.movement, "attackMove");
+  });
+  assert(!m.hasResearch("ally", "assaultAviation"));
+  assert(
+    !m.train(
+      m.facilities.find((b) => b.type === "helipad" && b.seat === 0),
+      "aegis",
+    ),
+  );
+  const carrier = m.units.find((u) => u.type === "carrier");
+  assert(carrier.passengers.every((u) => u.team === "enemy"));
+  assert(!m.spotted(carrier));
+});
+
+test("Versus advances identically from different viewers and supports every skirmish map", () => {
+  const { VERSUS_MAPS, VersusMatch } = vm.runInContext("({VERSUS_MAPS,VersusMatch})", runtime);
+  assert.equal(Object.keys(VERSUS_MAPS).length, 9);
+  for (const id of Object.keys(VERSUS_MAPS)) {
+    const m = new VersusMatch(4, id);
+    for (const p of m.players) assert(!inWater(p.hq.x, p.hq.y, m.operation));
+  }
+  const a = versusGame(3, "fourCorners"),
+    b = versusGame(3, "fourCorners");
+  b.switchSeat(2);
+  for (const m of [a, b]) {
+    const point = m.players[1].hq;
+    m.forSeat(2, () => m.spawn("heavyTank", { x: point.x + 2, y: point.y + 2 }));
+    advance(m, 8);
+    m.switchSeat(0);
+  }
+  const state = (m) =>
+    JSON.stringify([
+      m.players.map((p) => [p.metal, p.oil, p.hq.hp, p.counters]),
+      m.units.map((u) => [u.id, u.seat, u.type, u.x, u.y, u.hp]),
+      m.players.map((p) => p.explored.join("")),
+    ]);
+  assert.equal(state(a), state(b));
+  assert(a.players[1].hq.hp < TYPES.hq.hp || a.units.some((u) => u.seat === 1 && u.hp < u.maxHp));
 });
