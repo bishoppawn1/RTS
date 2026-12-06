@@ -4288,9 +4288,9 @@ test("construction earns only newly built HP and preserves damage through save a
   assert(!b.facilities.includes(factory));
 });
 
-function versusGame(count, map) {
+function versusGame(count, map, aiCount = 0) {
   const Match = vm.runInContext("VersusMatch", runtime);
-  const m = new Match(count, map);
+  const m = new Match(count, map, aiCount);
   m.nav = new Navigation(m, generateTerrain(m).things);
   return m;
 }
@@ -4449,4 +4449,39 @@ test("dedicated Versus arenas keep every camp supplied and expose their distinct
       }
     }
   }
+});
+
+test("AI commanders spend, harvest and attack in sync independently of the human viewer", () => {
+  const a = versusGame(4, "faultGates", 2), b = versusGame(4, "faultGates", 2);
+  b.switchSeat(1);
+  for (const match of [a,b]) {
+    advance(match,60);
+    match.switchSeat(0);
+    for (const [seat,player] of match.players.entries()) {
+      assert.equal(!!player.ai,seat >= 2);
+      if (!player.ai) {
+        assert.equal(player.counters.produced,0);
+        assert.equal(player.oil,100);
+        continue;
+      }
+      assert(player.counters.metalDelivered > 0 && player.counters.oilDelivered > 0);
+      assert(player.counters.produced >= 3);
+      assert(match.units.some(u => u.seat === seat && u.type === "tank" && u.movement === "attackMove"));
+    }
+  }
+  assert.equal(JSON.stringify(a.players),JSON.stringify(b.players));
+  assert.deepEqual(a.units.map(u=>[u.id,u.x,u.y,u.seat]),b.units.map(u=>[u.id,u.x,u.y,u.seat]));
+  a.eliminate(3);
+  const decisions = a.players[3].ai.nextDecision;
+  advance(a,5);
+  assert.equal(a.players[3].ai.nextDecision,decisions);
+});
+
+test("Crown Sound AI builds from its own shore and sends aircraft across the sound", () => {
+  const m = versusGame(2,"crownSound",1);
+  advance(m,100);
+  assert(m.facilities.some(f=>f.seat===1 && f.type==="shipyard" && f.built));
+  assert(m.units.some(u=>u.seat===1 && u.type==="patrolBoat"));
+  assert(m.units.some(u=>u.seat===1 && u.type==="helicopter" && distanceFromHome(u)>20));
+  function distanceFromHome(u) { return Math.hypot(u.x-m.players[1].hq.x,u.y-m.players[1].hq.y); }
 });

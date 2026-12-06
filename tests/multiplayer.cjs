@@ -27,7 +27,14 @@ async function checkLobby() {
     await host.locator("#room").waitFor();
     const code = await host.locator("#roomCode").innerText();
     assert.match(code, /^[A-Z2-9]{6}$/);
-    const capacity = process.argv[3] === "duel" ? 2 : 4;
+    const withAI = process.argv[3] === "ai";
+    const capacity = withAI || process.argv[3] === "duel" ? 2 : 4;
+    if (withAI) {
+      assert(await host.locator("#deployRoom").isDisabled());
+      await host.click("#addAI");
+      assert(await host.locator("#deployRoom").isEnabled());
+      await host.click("#removeAI");
+    }
     for (let n = 1; n <= (capacity === 2 ? 1 : 4); n++) {
       const guest = await commander();
       await guest.fill("#joinCode", code.toLowerCase());
@@ -38,6 +45,33 @@ async function checkLobby() {
           .locator("#roomCount")
           .getByText(n + 1 + "/4")
           .waitFor();
+    }
+    if (withAI) {
+      const guest = pages[1];
+      await host.selectOption("#versusMap","crownSound");
+      await host.click("#addAI");
+      await host.click("#addAI");
+      await guest.getByText("Commander 4 · AI", {exact:true}).waitFor();
+      assert(await host.locator("#addAI").isDisabled());
+      assert(await guest.locator("#addAI").isHidden());
+      await host.selectOption("#lobbyMode","coop");
+      await guest.waitForFunction(()=>document.getElementById("roomCount").textContent==="2/4");
+      await host.selectOption("#lobbyMode","versus");
+      await host.click("#addAI");
+      await host.click("#addAI");
+      await host.click("#deployRoom");
+      for (const [seat,page] of pages.entries()) {
+        await page.waitForFunction(()=>versus.match?.operationId==="crownSound" && sim.time>8);
+        const state = await page.evaluate(()=>[sim.seat,sim.players.map(p=>!!p.ai),
+          sim.facilities.filter(f=>f.type==="factory" && f.seat>=2).length,
+          sim.sites.filter(s=>s.type==="oil" && s.seat>=2).length]);
+        assert.deepEqual(state,[seat,[false,false,true,true],2,2]);
+      }
+      await guest.click("#multiplayer");
+      await guest.click("#leaveRoom");
+      await host.waitForFunction(()=>!sim.players[1].alive && sim.players[3].alive && !sim.finished);
+      assert.deepEqual(errors,[]);
+      return;
     }
     if (["versus", "duel"].includes(process.argv[3])) {
       await host.selectOption("#versusMap", "tidewater");

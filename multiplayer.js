@@ -7,7 +7,7 @@ const coop = (() => {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const connections = new Map();
   let peer, uplink, code, host, roster = [], running = false;
-  let mode = "versus", map = "fourCorners", seats = [];
+  let mode = "versus", map = "fourCorners", seats = [], aiCount = 0;
   for (const [id,op] of Object.entries(VERSUS_MAPS)) el("versusMap").add(new Option(op.name,id));
   let version = 0, deadline, clock, library;
   const status = text => { el("roomStatus").textContent = text; };
@@ -15,13 +15,22 @@ const coop = (() => {
     el("entry").hidden = !!peer && roster.length > 0;
     el("room").hidden = !el("entry").hidden;
     el("roomCode").textContent = code || "";
-    el("roomCount").textContent = roster.length + "/4";
+    const total = roster.length + aiCount;
+    el("roomCount").textContent = total + "/4";
     el("roomRoster").replaceChildren(...roster.map((id, i) => {
       const li = document.createElement("li");
       const slot = running ? seats.indexOf(id) : i;
       li.textContent = "Commander " + (slot + 1) + (slot === 0 ? " · Host" : "") + (id === peer?.id ? " (you)" : "");
       return li;
     }));
+    for (let i = 0; i < aiCount; i++) {
+      const li = document.createElement("li");
+      li.textContent = "Commander " + ((running ? seats.length : roster.length) + i + 1) + " · AI";
+      el("roomRoster").append(li);
+    }
+    el("aiControls").hidden = !host || running || mode !== "versus";
+    el("addAI").disabled = total >= 4;
+    el("removeAI").disabled = aiCount === 0;
     el("versusMapField").hidden = mode !== "versus";
     el("versusMap").value = map;
     el("versusMapBrief").textContent = VERSUS_MAPS[map]?.versusBrief || "";
@@ -29,17 +38,17 @@ const coop = (() => {
     el("lobbyMode").value = mode;
     el("lobbyMode").disabled = !host || running;
     el("deployRoom").textContent = mode === "versus" ? "Start Versus" : "Start Foothold";
-    el("deployRoom").disabled = mode === "versus" && roster.length < 2;
+    el("deployRoom").disabled = mode === "versus" && roster.length + aiCount < 2;
     el("deployRoom").hidden = !host || running;
     el("leaveRoom").textContent = running ? "Leave match" : "Leave lobby";
-    el("multiplayer").textContent = roster.length ? "Lobby · " + roster.length + "/4" : "Multiplayer";
+    el("multiplayer").textContent = roster.length ? "Lobby · " + total + "/4" : "Multiplayer";
   }
   function broadcast(message) {
     for (const c of connections.values()) if (c.open) c.send(message);
   }
   function rosterChanged() {
     roster = [peer.id, ...connections.keys()];
-    broadcast({type: "roster", roster, mode, map});
+    broadcast({type: "roster", roster, mode, map, aiCount});
     render();
   }
   function reset(message = "") {
@@ -54,6 +63,7 @@ const coop = (() => {
     old?.destroy();
     if (versus.match) versus.close();
     seats = [];
+    aiCount = 0;
     mode = "versus";
     map = "fourCorners";
     if (wasRunning) startOperation("foothold", "standard");
@@ -69,7 +79,7 @@ const coop = (() => {
   function start() {
     running = true;
     seats = [...roster];
-    if (mode === "versus") versus.start(seats.length, seats.indexOf(peer.id), map);
+    if (mode === "versus") versus.start(seats.length + aiCount, seats.indexOf(peer.id), map, aiCount);
     else startOperation("foothold", "standard");
     el("lobby").close();
     status("Match in progress.");
@@ -92,7 +102,7 @@ const coop = (() => {
   function incoming(c, generation) {
     c.on("open", () => {
       if (generation !== version) return;
-      if (!host || running || connections.size >= 3 || connections.has(c.peer)) {
+      if (!host || running || connections.size + aiCount >= 3 || connections.has(c.peer)) {
         c.send({type: "reject", reason: running ? "The match has already started." : "This lobby is full."});
         setTimeout(() => c.close(), 350);
         return;
@@ -116,13 +126,14 @@ const coop = (() => {
     });
   }
   function join(generation) {
-    const c = uplink = peer.connect("iron-basin-v4-" + code, {reliable: true, serialization: "json"});
+    const c = uplink = peer.connect("iron-basin-v5-" + code, {reliable: true, serialization: "json"});
     c.on("data", m => {
       if (version !== generation || !m) return;
       if (m.type === "reject") return fail(m.reason);
       if (m.type === "roster") {
         clearTimeout(deadline);
         roster = m.roster;
+        aiCount = m.aiCount;
         mode = m.mode;
         map = m.map;
         status(running ? "Match in progress." : "Waiting for the host to start.");
@@ -158,7 +169,7 @@ const coop = (() => {
       });
       await library;
       if (generation !== version) return;
-      peer = new Peer(create ? "iron-basin-v4-" + code : undefined);
+      peer = new Peer(create ? "iron-basin-v5-" + code : undefined);
       peer.on("connection", c => incoming(c, generation));
       peer.on("error", e => {
         if (version !== generation) return;
@@ -182,15 +193,23 @@ const coop = (() => {
   el("lobbyMode").onchange = () => {
     if (!host || running) return;
     mode = el("lobbyMode").value;
+    if (mode !== "versus") aiCount = 0;
     rosterChanged();
   };
+  function changeAI(delta) {
+    if (!host || running || mode !== "versus") return;
+    aiCount = Math.max(0, Math.min(4 - roster.length, aiCount + delta));
+    rosterChanged();
+  }
+  el("addAI").onclick = () => changeAI(1);
+  el("removeAI").onclick = () => changeAI(-1);
   el("versusMap").onchange = () => {
     if (!host || running) return;
     map = el("versusMap").value;
     rosterChanged();
   };
   el("deployRoom").onclick = () => {
-    if (!host || running || (mode === "versus" && roster.length < 2)) return;
+    if (!host || running || (mode === "versus" && roster.length + aiCount < 2)) return;
     broadcast({type: "start"});
     start();
     clock = setInterval(() => { if (versus.match ? !versus.match.finished : !sim.end) { broadcast({type: "tick"}); step(); } }, 50);

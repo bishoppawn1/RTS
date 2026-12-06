@@ -24,8 +24,8 @@ const versus = (() => {
     get match() {
       return match;
     },
-    start(count, seat, map) {
-      match = new VersusMatch(count, map);
+    start(count, seat, map, aiCount = 0) {
+      match = new VersusMatch(count, map, aiCount);
       const terrain = generateTerrain(match);
       match.nav = new Navigation(match, terrain.things);
       for (const u of match.units) Object.assign(u, match.nav.snap(u));

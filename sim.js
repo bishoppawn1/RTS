@@ -5170,9 +5170,11 @@ const COMMANDER_FIELDS = [
   "groups",
 ];
 class VersusMatch extends Battle {
-  constructor(count, map = "fourCorners") {
+  constructor(count, map = "fourCorners", aiCount = 0) {
     if (!Number.isInteger(count) || count < 2 || count > 4 || !Object.hasOwn(VERSUS_MAPS, map))
       throw new Error("Choose a skirmish map and two to four commanders");
+    if (!Number.isInteger(aiCount) || aiCount < 0 || aiCount >= count)
+      throw new Error("At least one commander must be human");
     super(map === "fourCorners" ? "switchback" : map);
     this.operationId = map;
     this.operation = versusLayout(map, count);
@@ -5209,6 +5211,7 @@ class VersusMatch extends Battle {
         oil: 100,
         oilDelivered: false,
         counters,
+        ai: seat >= count - aiCount ? { nextDecision: 2 + seat, recruits: 0, nextAttack: 20 } : null,
         visibleTiles: new Uint8Array(MAP.size ** 2),
         explored: new Uint8Array(MAP.size ** 2),
         sightTime: -Infinity,
@@ -5339,11 +5342,75 @@ class VersusMatch extends Battle {
     this.nav?.rebuild();
     this.finished = this.players.filter((p) => p.alive).length <= 1;
   }
+  // Each client runs these decisions on the same clock, in fixed seat order.
+  // Orders use the active seat's sight, funds, production queues and pathfinder.
+  botTurn(ai) {
+    ai.nextDecision = this.time + 4;
+    const own = this.units.filter(u => u.seat === this.seat && u.hp > 0 && !u.aboard);
+    const base = this.facilities.filter(b => b.seat === this.seat && standing(b));
+    const producer = type => base.find(b => b.type === type && b.built && !b.queue.length);
+    const trucks = own.filter(u => u.type === "truck");
+    const local = this.sites.filter(s => !TYPES[s.type].offshore && distance(s,this.hq) < 16 &&
+      (!trucks.length || this.haulReachable(trucks[0],s)));
+    const fields = local.filter(s => s.seat === this.seat);
+    const well = local.find(s => s.type === "oil" && s.seat == null && this.spotted(s));
+    if (well && !fields.some(s => s.type === "oil")) this.build(well,"oil");
+    const mine = local.find(s => s.type === "metal" && s.seat == null && this.spotted(s));
+    if (mine && trucks.length >= 2 && this.metal >= 220) this.build(mine,"metal");
+    const working = fields.filter(s => s.built && s.hp > 0);
+    for (const site of working) {
+      if (trucks.some(u => u.job === site)) continue;
+      const spare = trucks.find(u => !u.job || trucks.some(v => v !== u && v.job === u.job));
+      if (spare) this.assign(spare,site);
+    }
+    const factory = producer("factory");
+    if (factory && trucks.length < Math.max(1,fields.length)) this.train(factory,"truck");
+
+    const rivals = this.players.filter(p => p.alive && p.hq !== this.hq)
+      .sort((a,b) => distance(a.hq,this.hq) - distance(b.hq,this.hq));
+    const rival = rivals[0];
+    if (!rival) return;
+    const acrossWater = this.nav && this.nav.groundRegion(this.nav.snap(this.hq)) !==
+      this.nav.groundRegion(this.nav.snap(rival.hq));
+    let yard = base.find(b => b.type === "shipyard");
+    if (acrossWater && !yard && this.operation.coastal && this.canBuy("shipyard") &&
+        ai.yardSearchVersion !== this.nav.version) {
+      for (let dy=-16; dy<=16 && !yard; dy++)
+        for (let dx=-16; dx<=16 && !yard; dx++)
+          yard = this.build({x:this.hq.x+dx,y:this.hq.y+dy},"shipyard");
+      ai.yardSearchVersion = this.nav.version;
+    }
+    const plan = acrossWater
+      ? ["helicopter", yard ? "patrolBoat" : "strikeJet", "helicopter", "rocketeer"]
+      : ["gunner", "lightTank", "rocketeer", "helicopter"];
+    const available = plan.filter(type => base.some(b => TYPES[b.type].produces?.includes(type)));
+    const type = available.length && available[ai.recruits % available.length];
+    const building = type && base.find(b => b.built && !b.queue.length && TYPES[b.type].produces?.includes(type));
+    if (own.length < 36 && building && this.train(building,type)) ai.recruits++;
+
+    const threat = this.units.find(u => u.team === "enemy" && u.hp > 0 && this.spotted(u) && distance(u,this.hq) < 20);
+    const ready = own.filter(u => TYPES[u.type].damage && !u.service && !u.onPad && !u.fuelPad && !u.returningToDeck && !u.engagement);
+    if (threat) {
+      const guards = ready.filter(u => distance(u,this.hq) < 28 && canEngage(u,threat) && u.order !== threat);
+      if (guards.length) this.command(guards,threat,threat);
+    }
+    if (this.time < ai.nextAttack) return;
+    ai.nextAttack = this.time + 15;
+    // The starting camps are scouting destinations. Only visible enemies can be direct targets.
+    const contact = this.structures.find(b => b.seat === rival.hq.seat && b.hp > 0 && this.spotted(b));
+    const destination = contact || rival.hq;
+    const squad = ready.filter(u => !u.goal && !u.order && (!threat || distance(u,this.hq) > 28) &&
+      (!acrossWater || TYPES[u.type].naval || TYPES[u.type].altitude));
+    if (squad.length) this.command(squad,destination,null,"attackMove");
+  }
   tick(dt) {
     if (this.finished) return;
     this.time += dt;
     for (const [seat, p] of this.players.entries())
-      if (p.alive) this.forSeat(seat, () => this.tickForces(dt, "ally"));
+      if (p.alive) this.forSeat(seat, () => {
+        this.tickForces(dt, "ally");
+        if (p.ai && p.hq.hp > 0 && this.time >= p.ai.nextDecision) this.botTurn(p.ai);
+      });
     for (const [seat, p] of this.players.entries())
       if (p.alive)
         this.forSeat(seat, () => {
