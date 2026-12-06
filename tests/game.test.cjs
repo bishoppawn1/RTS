@@ -2547,7 +2547,7 @@ test("trucks drive through parked troops in either direction and still take dama
   assert(a.hp < a.maxHp);
 });
 
-test("a carrier cycles its included wing through combat, moving-deck recovery, refueling and relaunch", () => {
+test("a carrier cycles its included wing through combat, moving-deck recovery and immediate relaunch", () => {
   const b = game("tidewater");
   b.nextDecision = 1e8;
   b.oil = 200;
@@ -2559,12 +2559,12 @@ test("a carrier cycles its included wing through combat, moving-deck recovery, r
   b.tick(0.05);
   assert(fighter.carrierDefense && strike.order === contact && !strike.aboard);
   b.command([deck], { x: 24, y: -13 }, null, "move");
-  strike.fuel = 12;
+  deck.autoLaunch = false;
+  assert.equal(b.recoverPlanes(deck, [strike]), 1);
   b.tick(0.05);
   assert(strike.returningToDeck && !strike.carrierDefense);
   for (let i = 0; i < 300 && !strike.aboard; i++) b.tick(0.05);
-  assert(strike.aboard && strike.fuel < 13);
-  assert.equal(b.launchWing(deck, contact, contact), 0);
+  assert(strike.aboard);
   const restored = unpackCheckpoint(
     packCheckpoint(b, {
       camera: { x: 20, y: -18, zoom: 1 },
@@ -2573,57 +2573,28 @@ test("a carrier cycles its included wing through combat, moving-deck recovery, r
   );
   const saved = restored.selection[0],
     plane = saved.passengers.find((u) => u.id === strike.id);
-  assert.equal(plane.fuel, strike.fuel);
-  advance(restored.battle, 6);
   assert(plane.aboard);
-  advance(restored.battle, 4);
-  assert(!plane.aboard && plane.carrierDefense && plane.fuel > 75);
+  assert(restored.battle.launchWing(saved, {x: 27, y: -18}) > 0);
+  assert(!plane.aboard);
 });
 
-test("fixed-wing aircraft divert to surviving helipads, refuel, or run dry without a base", () => {
+test("aircraft keep flying without a base and resume from old refueling checkpoints", () => {
   const b = new Battle();
   b.nextDecision = 1e8;
   b.units = [];
-  const makePad = (x, team) => {
-    const pad = Object.assign(b.make("helipad", { x, y: -20 }, team), {
-      built: true,
-      remaining: 0,
-      queue: [],
-    });
-    b.facilities.push(pad);
-    return pad;
-  };
-  const near = makePad(-12, "ally"),
-    backup = makePad(-18, "ally");
-  makePad(-11, "enemy");
-  const plane = b.spawn("maritimePlane", { x: -10, y: -20 });
-  plane.fuel = 13.5;
-  b.tick(0.05);
-  assert.equal(plane.fuelPad, near.id);
-  near.hp = 0;
-  b.removeDestroyedStructures();
-  b.tick(0.05);
-  assert.equal(plane.fuelPad, backup.id);
-  advance(b, 5);
-  assert(plane.onPad && plane.fuel < 40);
-  const old = JSON.parse(
-    packCheckpoint(b, { camera: { x: 0, y: 0, zoom: 1 }, selection: [plane] }),
-  );
-  const loaded = unpackCheckpoint(JSON.stringify(old));
-  advance(loaded.battle, 10);
-  assert(!loaded.selection[0].onPad && loaded.selection[0].fuel > 70);
-  const record = old.records.find((o) => o.id === plane.id);
-  delete record.fuel;
-  delete record.onPad;
-  delete record.fuelPad;
-  delete record.fuelSlot;
-  assert.equal(unpackCheckpoint(JSON.stringify(old)).selection[0].fuel, 80);
-  backup.hp = 0;
-  b.removeDestroyedStructures();
-  plane.fuel = 0.1;
-  advance(b, 0.3);
-  assert(!b.units.includes(plane));
-  assert.equal(b.stats.ally.lost, 1);
+  const plane = b.spawn("bomber", { x: -18, y: 20 });
+  const old = JSON.parse(packCheckpoint(b, {
+    camera: { x: 0, y: 0, zoom: 1 }, selection: [plane],
+  }));
+  Object.assign(old.records.find(o => o.id === plane.id), {
+    fuel: 0, fuelPad: 999, fuelSlot: 0, onPad: true,
+  });
+  const { battle, selection: [aircraft] } = unpackCheckpoint(JSON.stringify(old));
+  for (const key of ["fuel", "fuelPad", "fuelSlot", "onPad"]) assert(!(key in aircraft));
+  battle.command([aircraft], {x: -12, y: 20}, null, "move");
+  advance(battle, 170);
+  assert(battle.units.includes(aircraft) && aircraft.hp > 0);
+  assert.equal(battle.stats.ally.lost, 0);
 });
 
 test("ground routes reach mainland objectives on the same shore", () => {
@@ -2793,7 +2764,6 @@ test("carriers replace actual wing losses for free, in order, across a checkpoin
   assert.deepEqual(Array.from(deck.replacements, j => j.left), [60, 78]);
   const spare = b.spawn("interceptor", deck);
   assert.equal(b.recoverPlanes(deck, [spare]), 0);
-  assert.equal(b.fuelBase(spare), undefined);
   advance(b, 24);
   const view = {camera: {x: 0, y: 0, zoom: 1}, selection: [deck]};
   const {battle, selection: [saved]} = unpackCheckpoint(packCheckpoint(b, view));
@@ -2801,7 +2771,7 @@ test("carriers replace actual wing losses for free, in order, across a checkpoin
   assert.equal(saved.passengers.length, 2);
   advance(battle, 0.2);
   const replacement = saved.passengers.find(p => p.type === "interceptor");
-  assert(replacement.aboard && replacement.hp === replacement.maxHp && replacement.fuel === 80);
+  assert(replacement.aboard && replacement.hp === replacement.maxHp);
   assert.notEqual(replacement.id, fighter.id);
   assert.equal(replacement.homeDeck, saved.id);
   assert(saved.replacements[0].left > 77);

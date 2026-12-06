@@ -114,12 +114,6 @@ const orders = {
     icon: "radar",
     hint: "Fighter defense",
   },
-  refuel: {
-    name: "Return for fuel",
-    key: "L",
-    icon: "patrol",
-    hint: "Land and refuel",
-  },
   recoverWing: {
     name: "Recover planes",
     key: "J",
@@ -203,7 +197,6 @@ function contextTypes() {
   if (!units.length) return [];
   return [
     "move",
-    ...(units.some((u) => TYPES[u.type].fixedWing) ? ["refuel"] : []),
     ...(units.some((u) => TYPES[u.type].strafeDamage) ? ["strafe"] : []),
     ...(units.some((u) => u.type === "transport") ? ["pickup", "unload"] : []),
     ...(units.some((u) => TYPES[u.type].landingCraft)
@@ -229,20 +222,6 @@ function locked(type) {
     !selected.some((u) => TYPES[u.type].flightDeck && u.passengers.length)
   )
     return "No planes on deck";
-  if (
-    type === "launchWing" &&
-    !selected.some(
-      (u) => TYPES[u.type].flightDeck && u.passengers.some(flightReady),
-    )
-  )
-    return "Deck crew refueling";
-  if (
-    type === "refuel" &&
-    !selected.some(
-      (u) => TYPES[u.type].fixedWing && !u.onPad && sim.fuelBase(u),
-    )
-  )
-    return "No available landing site";
   if (
     type === "recoverWing" &&
     !selected.some(
@@ -334,14 +313,12 @@ function drawCards(host, types) {
           : type === "holdPosition" ? "Hold Position (Q) · Stay here and engage targets in range"
           : type === "repair"
             ? "Repair (V) · 1 metal per 8 HP at a compatible producer"
-            : type === "refuel"
-              ? "Return to a friendly carrier or helipad (L)"
-              : type === "recoverWing"
-                ? "Recall assigned aircraft (J)"
-                : order.name +
-                  " (" +
-                  order.key +
-                  "), then click the battlefield";
+            : type === "recoverWing"
+              ? "Recall assigned aircraft (J)"
+              : order.name +
+                " (" +
+                order.key +
+                "), then click the battlefield";
     } else {
       const item = TYPES[type] || PROJECTS[type];
       const [m, o] = item.cost;
@@ -736,15 +713,6 @@ function action(type) {
         ? "Automatic fighter defense enabled"
         : "Automatic fighter defense on hold",
     );
-    ui();
-    return;
-  }
-  if (type === "refuel") {
-    const count = selected.filter(
-      (u) => TYPES[u.type].fixedWing && sim.returnForFuel(u),
-    ).length;
-    cancelMode();
-    notify(count + " aircraft returning for fuel");
     ui();
     return;
   }
@@ -1166,18 +1134,10 @@ function ui() {
             " units aboard"
           : o.passengers.length + " / " + stats.seats + " aboard");
   }
-  if (selected.length === 1 && TYPES[o?.type]?.fixedWing) {
-    if (o.fuelPad)
-      detail = o.onPad ? "Refueling on helipad" : "Returning to helipad";
-    detail = "Fuel " + Math.ceil(o.fuel ?? FLIGHT_FUEL) + "s · " + detail;
-  }
-  if (selected.length === 1 && TYPES[o?.type]?.flightDeck) {
-    detail += " · " + o.passengers.filter(flightReady).length + " ready";
-    if (o.replacements?.length) {
-      const [job, ...waiting] = o.replacements;
-      detail = "Rebuilding " + TYPES[job.type].name + " · " + Math.ceil(job.left) + "s" +
-        (waiting.length ? " · " + waiting.length + " queued" : "") + " · " + detail;
-    }
+  if (selected.length === 1 && TYPES[o?.type]?.flightDeck && o.replacements?.length) {
+    const [job, ...waiting] = o.replacements;
+    detail = "Rebuilding " + TYPES[job.type].name + " · " + Math.ceil(job.left) + "s" +
+      (waiting.length ? " · " + waiting.length + " queued" : "") + " · " + detail;
   }
   if (o?.march && o.goal && !o.retaliation && selected.length === 1)
     detail = o.march.crossing ? "Forming bridge column" : "Moving in formation";
@@ -1674,7 +1634,7 @@ function order(ground, obj, kind = "context", append = false) {
     (TYPES[obj.type].altitude || units.some((u) => TYPES[u.type].airOnly))
   ) {
     units = units.filter((u) => canEngage(u, obj) ||
-      (TYPES[u.type].airDefense && TYPES[obj.type].altitude && !obj.onPad && !obj.aboard));
+      (TYPES[u.type].airDefense && TYPES[obj.type].altitude && !obj.aboard));
     if (!units.length) {
       notify("Selected units cannot engage this target");
       return;
@@ -1702,7 +1662,7 @@ function order(ground, obj, kind = "context", append = false) {
 }
 function instantCoopAction(type) {
   return !!(PROJECTS[type] || TYPES[type]?.trainTime ||
-    ["autoLaunch", "refuel", "recoverWing", "holdPosition", "halt", "repair"].includes(type));
+    ["autoLaunch", "recoverWing", "holdPosition", "halt", "repair"].includes(type));
 }
 function sendCoopCommand(command) {
   coop.submit({...command, units: selected.map(o => o.id)});
@@ -2332,9 +2292,6 @@ function manual() {
       if (u.heal)
         description +=
           " Restores " + u.heal + " infantry HP every " + u.reload + "s.";
-      if (u.fixedWing)
-        description +=
-          " Carries 80 seconds of fuel. L returns to the nearest available friendly carrier or helipad.";
       if (u.altitude) description += " Flies over water and buildings.";
       if (u.airDefense)
         description += " Independent anti-air gun deals " + u.airDefense.damage +

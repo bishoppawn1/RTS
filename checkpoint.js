@@ -172,16 +172,12 @@ function unpackCheckpoint(text) {
       // Preserve a surviving legacy site even if its old damage exceeds its new capacity.
       obj.hp = Math.min(capacity, Math.max(1, capacity - damage));
     }
-    if (TYPES[obj.type].fixedWing && obj.fuel === undefined)
-      obj.fuel = FLIGHT_FUEL;
-    if (
-      obj.fuel !== undefined &&
-      (!TYPES[obj.type].fixedWing ||
-        !Number.isFinite(obj.fuel) ||
-        obj.fuel < 0 ||
-        obj.fuel > FLIGHT_FUEL)
-    )
-      invalid();
+    // Resume aircraft from older checkpoints, including those parked on a helipad.
+    delete obj.fuel;
+    delete obj.onPad;
+    delete obj.fuelPad;
+    delete obj.fuelSlot;
+    delete obj.divert;
     if (
       obj.replacements !== undefined &&
       (!TYPES[obj.type].flightDeck ||
@@ -192,12 +188,6 @@ function unpackCheckpoint(text) {
           job.left > 0 && job.left <= TYPES[job.type].trainTime * CARRIER_BUILD_MULTIPLIER
         ))
     ) invalid();
-    if (obj.onPad && !obj.fuelPad) invalid();
-    if (
-      obj.fuelPad &&
-      (!Number.isSafeInteger(obj.fuelSlot) || obj.fuelSlot < 0)
-    )
-      invalid();
     if (
       obj.march &&
       (!Number.isSafeInteger(obj.march.id) ||
@@ -322,17 +312,6 @@ function unpackCheckpoint(text) {
   const embarked = new Set();
   for (const carrier of b.units) {
     if (carrier.aboard) invalid();
-    if (carrier.fuelPad) {
-      const pad = byId.get(carrier.fuelPad);
-      if (
-        !TYPES[carrier.type].fixedWing ||
-        !pad?.built ||
-        pad.type !== "helipad" ||
-        pad.team !== carrier.team ||
-        !b.facilities.includes(pad)
-      )
-        invalid();
-    }
     if (carrier.homeDeck !== undefined || carrier.returningToDeck) {
       const deck = byId.get(carrier.homeDeck);
       if (

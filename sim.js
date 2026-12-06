@@ -1042,18 +1042,11 @@ function distance(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 function unitAltitude(unit) {
-  if (unit.onPad) return 0.15;
   return unit.deckAltitude ?? TYPES[unit.type]?.altitude ?? 0;
 }
 const FIGHTER_FIRE_HALF_ANGLE = Math.PI / 10;
 const CARRIER_ALERT_RANGE = 11;
-const FLIGHT_FUEL = 80;
-const REFUEL_RATE = 8;
 const CARRIER_BUILD_MULTIPLIER = 6;
-function flightReady(plane) {
-  return (plane.fuel ?? FLIGHT_FUEL) >= FLIGHT_FUEL;
-}
-
 function flyFighterHeading(u, heading, dt) {
   const stats = TYPES[u.type];
   // Allow a full turning radius before the boundary, including during a fly-through.
@@ -1851,7 +1844,6 @@ class Battle {
       progress: 0,
     };
     if (TYPES[type].seats) u.passengers = [];
-    if (TYPES[type].fixedWing) u.fuel = FLIGHT_FUEL;
     return u;
   }
   spawn(type, p, team = "ally") {
@@ -2795,7 +2787,6 @@ class Battle {
       return 0;
     const wing = carrier.passengers.filter(
       (plane) =>
-        flightReady(plane) &&
         (!defense ||
           (defense === "strike"
             ? plane.type === "strikeJet"
@@ -2838,7 +2829,6 @@ class Battle {
         !TYPES[plane.type].fixedWing ||
         plane.hp <= 0 ||
         plane.aboard ||
-        plane.onPad ||
         plane.team !== carrier.team ||
         !this.units.includes(plane)
       )
@@ -2887,7 +2877,7 @@ class Battle {
       this.notice("Carrier strike aircraft launched");
     if (
       alert &&
-      carrier.passengers.some((p) => TYPES[p.type].airOnly && flightReady(p))
+      carrier.passengers.some((p) => TYPES[p.type].airOnly)
     ) {
       this.launchWing(carrier, airContact || carrier, airContact, true);
       if (carrier.team === "ally")
@@ -2915,116 +2905,6 @@ class Battle {
         plane.order = plane.goal = null;
         plane.orbit = { x: carrier.x, y: carrier.y };
       } else this.recoverPlanes(carrier, [plane]);
-    }
-  }
-  fuelBase(plane) {
-    const pads = this.facilities.filter(
-      (b) =>
-        b.type === "helipad" && b.team === plane.team && b.built && b.hp > 0,
-    );
-    const decks = this.units.filter(
-      (u) =>
-        TYPES[u.type].flightDeck &&
-        u.hp > 0 &&
-        u.team === plane.team &&
-        (u.id === plane.homeDeck || this.freeDeckSlots(u) > 0),
-    );
-    return [...pads, ...decks].sort(
-      (a, b) => distance(plane, a) - distance(plane, b) || a.id - b.id,
-    )[0];
-  }
-  returnForFuel(plane, base = this.fuelBase(plane)) {
-    if (!TYPES[plane.type].fixedWing || plane.aboard || plane.onPad || !base)
-      return false;
-    if (TYPES[base.type].flightDeck) return !!this.recoverPlanes(base, [plane]);
-    this.stopUnits([plane]);
-    plane.stopped = false;
-    plane.fuelPad = base.id;
-    const taken = new Set(
-      this.units
-        .filter((u) => u !== plane && u.fuelPad === base.id)
-        .map((u) => u.fuelSlot),
-    );
-    let slot = 0;
-    while (taken.has(slot)) slot++;
-    plane.fuelSlot = slot;
-    return true;
-  }
-  updateFuel(dt, team) {
-    const pads = this.facilities.filter(
-      (b) => b.type === "helipad" && b.built && b.hp > 0,
-    );
-    for (const u of this.units) {
-      if (team && u.team !== team) continue;
-      if (TYPES[u.type].flightDeck) {
-        for (const p of u.passengers)
-          p.fuel = Math.min(
-            FLIGHT_FUEL,
-            (p.fuel ?? FLIGHT_FUEL) + dt * REFUEL_RATE,
-          );
-        continue;
-      }
-      if (!TYPES[u.type].fixedWing || u.hp <= 0) continue;
-      const pad =
-        u.fuelPad && pads.find((b) => b.id === u.fuelPad && b.team === u.team);
-      if (u.fuelPad && !pad) {
-        delete u.onPad;
-        delete u.fuelPad;
-        delete u.fuelSlot;
-      }
-      if (u.onPad) {
-        u.fuel = Math.min(FLIGHT_FUEL, u.fuel + dt * REFUEL_RATE);
-        if (flightReady(u)) {
-          delete u.onPad;
-          delete u.fuelPad;
-          delete u.fuelSlot;
-          u.deckAltitude = 0.2;
-        }
-        continue;
-      }
-      u.fuel = Math.max(0, (u.fuel ?? FLIGHT_FUEL) - dt);
-      if (pad) {
-        const ring = Math.ceil((u.fuelSlot || 0) / 6);
-        const angle = ((u.fuelSlot || 0) * Math.PI) / 3;
-        const berth = {
-          x: pad.x + ring * Math.cos(angle),
-          y: pad.y + ring * Math.sin(angle),
-        };
-        u.deckAltitude = Math.min(
-          TYPES[u.type].altitude,
-          0.2 + distance(u, berth) * 0.35,
-        );
-        if (this.move(u, berth, dt, TYPES[u.type].speed)) {
-          u.onPad = true;
-          continue;
-        }
-      }
-      if (!u.fuel) {
-        u.hp = 0;
-        if (u.team === "ally")
-          this.notice(TYPES[u.type].name + " lost · fuel exhausted");
-        continue;
-      }
-      if (pad || u.returningToDeck) continue;
-      // Even from opposite map corners a fresh tank can reach a landing site.
-      const speed = TYPES[u.type].speed;
-      if (
-        !u.divert &&
-        u.fuel >
-          Math.hypot(MAP.size, MAP.size) / (speed - TYPES.carrier.speed) + 6
-      )
-        continue;
-      const base = this.fuelBase(u);
-      if (base) {
-        const closingSpeed =
-          speed - (TYPES[base.type].flightDeck ? TYPES.carrier.speed : 0);
-        if (
-          u.divert ||
-          u.fuel <= Math.max(14, distance(u, base) / closingSpeed + 6)
-        )
-          this.returnForFuel(u, base);
-      } else if (u.team === "ally" && u.fuel <= 14 && u.fuel + dt > 14)
-        this.notice("Low fuel · no landing site");
     }
   }
   updateDeckReturns(dt, team) {
@@ -3226,7 +3106,6 @@ class Battle {
       !Number.isFinite(point.y) ||
       unit.hp <= 0 ||
       unit.aboard ||
-      unit.onPad ||
       !this.units.includes(unit)
     )
       return false;
@@ -3316,14 +3195,9 @@ class Battle {
     delete unit.retaliation;
     delete unit.engagement;
     delete unit.march;
-    delete unit.divert;
     delete unit.lookAheadAt;
     if (unit.mission) unit.mission = null;
     delete unit.beachPoint;
-    if (!unit.onPad) {
-      delete unit.fuelPad;
-      delete unit.fuelSlot;
-    }
     delete unit.returningToDeck;
     if (TYPES[unit.type].turnRate) {
       delete unit.airTarget;
@@ -3382,7 +3256,7 @@ class Battle {
     unit.movement = leg.movement;
   }
   command(units, p, target, kind = "context", append = false, patrolEnd = null) {
-    if (kind === "context" && target && TYPES[target.type]?.altitude && !target.onPad && !target.aboard) {
+    if (kind === "context" && target && TYPES[target.type]?.altitude && !target.aboard) {
       units = units.filter(u => {
         if (!TYPES[u.type].airDefense || !activeOpponent(u, target)) return true;
         u.aaFocusId = target.id;
@@ -3467,7 +3341,6 @@ class Battle {
       (u) => !ordered.has(u) && u.hp > 0 && u.type !== "truck",
     );
     units.forEach((u, i) => {
-      if (u.onPad && kind !== "patrol") return;
       if (
         kind === "context" &&
         TYPES[u.type].loadSize &&
@@ -3591,7 +3464,6 @@ class Battle {
           u.team === "ally" &&
           u.hp > 0 &&
           !u.aboard &&
-          !u.onPad &&
           (sea ? TYPES[u.type].naval : TYPES[u.type].altitude) &&
           anchors.some((b) => distance(b, u) <= (sea ? 16 : 13)),
       );
@@ -3661,7 +3533,7 @@ class Battle {
     ];
     const observed = (p) =>
       observers.some(
-        (u) => !u.aboard && !u.onPad && distance(u, p) <= sightRadius(u.type),
+        (u) => !u.aboard && distance(u, p) <= sightRadius(u.type),
       );
     const known = this.enemy.outposts || [];
     const visible = [...this.facilities, ...this.sites].filter(
@@ -4352,7 +4224,7 @@ class Battle {
       (u) =>
         !u.guardIsland && !reserved.has(u.id) &&
         !TYPES[u.type].loadSize && u.type !== "scoutCar" &&
-        !u.aboard && !u.onPad && !u.retaliation && !u.raiding &&
+        !u.aboard && !u.retaliation && !u.raiding &&
         !u.service &&
         !u.carrierDefense &&
         !u.returningToDeck,
@@ -4612,12 +4484,6 @@ class Battle {
     for (const b of lost) {
       for (const u of this.units) {
         if (u.order === b) u.order = null;
-        if (u.fuelPad === b.id) {
-          u.divert = true;
-          delete u.fuelPad;
-          delete u.onPad;
-          delete u.fuelSlot;
-        }
         if (u.airTarget === b) {
           delete u.airTarget;
           delete u.passLeft;
@@ -4680,7 +4546,7 @@ class Battle {
     // Only the unit that took the hit gets the firing contact. Sight and radar
     // stay unchanged, and unrelated units cannot acquire it through the fog.
     if (t.hp > 0 && t.angle !== undefined && !followingMove(t) && activeOpponent(t, u) && canEngage(t, u) &&
-        !t.aboard && !t.onPad && !t.service && !t.fuelPad && !t.returningToDeck &&
+        !t.aboard && !t.service && !t.returningToDeck &&
         !t.carrierDefense && !t.strafe && !(TYPES[t.type].turnRate && t.stopped)) {
       const busy = [t.order, t.retaliation, t.airTarget].some(other =>
         other !== u && activeOpponent(t, other));
@@ -4905,7 +4771,7 @@ class Battle {
       const cells = new Map();
       let contacts = 0;
       for (const u of bodies) {
-        const layer = u.onPad ? 3 : movementLayer(u.type);
+        const layer = movementLayer(u.type);
         const col = Math.floor((u.x - MAP.left) / cellSize) + 1;
         const row = Math.floor((u.y - MAP.top) / cellSize) + 1;
         const key = layer * layerSize + row * stride + col;
@@ -4959,7 +4825,6 @@ class Battle {
       this.nextDecision = this.time + 3;
       this.enemyTurn();
     }
-    this.updateFuel(dt, team);
     for (const ship of this.units)
       if ((!team || ship.team === team) && ship.hp > 0 && TYPES[ship.type].flightDeck) {
         this.rebuildWing(ship, dt);
@@ -4974,7 +4839,7 @@ class Battle {
     const aircraft = { ally: [], enemy: [] };
     for (const unit of this.units) {
       targets[unit.team].push(unit);
-      if (TYPES[unit.type].altitude && !unit.onPad && !unit.aboard)
+      if (TYPES[unit.type].altitude && !unit.aboard)
         aircraft[unit.team].push(unit);
     }
     for (const b of this.structures)
@@ -4988,11 +4853,10 @@ class Battle {
     for (const u of this.units) {
       if ((team && u.team !== team) || u.hp <= 0) continue;
       u.cool = Math.max(0, u.cool - dt);
-      if (u.deckAltitude !== undefined && !u.returningToDeck && !u.fuelPad) {
+      if (u.deckAltitude !== undefined && !u.returningToDeck) {
         u.deckAltitude += dt * 1.5;
         if (u.deckAltitude >= TYPES[u.type].altitude) delete u.deckAltitude;
       }
-      if (u.fuelPad) continue;
       if (u.service) {
         if (u.service.hp > 0) this.updateService(u, dt);
         continue;
@@ -5095,7 +4959,6 @@ class Battle {
       }
       if (TYPES[u.type].flightDeck)
         for (const plane of this.wingAtSea(u)) {
-          if (plane.returningToDeck) plane.divert = true;
           delete plane.homeDeck;
           delete plane.carrierDefense;
           delete plane.returningToDeck;
@@ -5401,7 +5264,7 @@ class VersusMatch extends Battle {
     if (own.length < 36 && building && this.train(building,type)) ai.recruits++;
 
     const threat = this.units.find(u => u.team === "enemy" && u.hp > 0 && this.spotted(u) && distance(u,this.hq) < 20);
-    const ready = own.filter(u => TYPES[u.type].damage && !u.service && !u.onPad && !u.fuelPad && !u.returningToDeck && !u.engagement);
+    const ready = own.filter(u => TYPES[u.type].damage && !u.service && !u.returningToDeck && !u.engagement);
     if (threat) {
       const guards = ready.filter(u => distance(u,this.hq) < 28 && canEngage(u,threat) && u.order !== threat);
       if (guards.length) this.command(guards,threat,threat);
