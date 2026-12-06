@@ -1235,7 +1235,7 @@ const HORDE_BOSSES = [
 const REPAIR_HP_PER_METAL = 8;
 
 class Battle {
-  constructor(operationId = "foothold", pressure = "standard", layout = 8, legacyMission = false, savedOperation = null) {
+  constructor(operationId = "foothold", pressure = "standard", layout = 9, legacyMission = false, savedOperation = null) {
     this.operationId = Object.hasOwn(OPERATIONS, operationId)
       ? operationId
       : "foothold";
@@ -1281,6 +1281,8 @@ class Battle {
     if (!this.fixedForces) this.prepareStartingBases(layout);
     this.prepareMission();
     if (!this.fixedForces && layout >= 7) for (const field of offshoreFields(this.operation)) this.addDeposit(...field);
+    if (!this.fixedForces && layout >= 9)
+      for (const deposit of this.operation.expansionSurvey || []) this.addDeposit(...deposit);
     this.visibleTiles = new Uint8Array(MAP.size ** 2);
     this.explored = new Uint8Array(MAP.size ** 2);
     this.updateSight();
@@ -5188,6 +5190,15 @@ class VersusMatch extends Battle {
         : this.sites.filter((s) => camps.every((c) => distance(s, c) > 12));
     if (this.operation.camps)
       for (const deposit of this.operation.deposits) this.addDeposit(...deposit);
+    if (map === "fourCorners") {
+      for (const camp of camps) {
+        for (const fraction of [0.35,0.65]) {
+          const x = Math.round(camp.x * fraction), y = Math.round(-16 + (camp.y + 16) * fraction);
+          this.addDeposit("metal",x-3,y+3);
+          this.addDeposit("oil",x+3,y-3);
+        }
+      }
+    }
     for (const site of this.sites)
       Object.assign(site, {
         seat: null,

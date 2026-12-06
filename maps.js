@@ -878,11 +878,33 @@ function bridgeSpans(port) {
   return port.spans || [port.deck];
 }
 
+// Expansion fields for fresh economy maps, away from the starting construction plots.
+const expansionDistricts = {
+  foothold: [[-31,24],[-68,-72],[-63,8],[-18,-104],[-43,-28],[-32,-78]],
+  switchback: [[-46,27],[-97,-72],[-72,12],[-20,-111],[-50,-18],[-52,-86]],
+  longreach: [[22,27],[72,-70],[-60,8],[33,-107],[53,25],[82,-56]],
+  tidewater: [[-36,23],[90,-78],[-65,-4],[89,-45],[-42,-27],[88,-64]],
+  narrows: [[-34,32],[95,-78],[-61,-6],[90,-49],[-43,-22],[84,-64]],
+  saltmarsh: [[-35,26],[91,-77],[-62,-6],[94,-50],[-43,-25],[86,-68]],
+  brokenIsles: [[-63,45],[75,-32],[23,-18],[31,-101],[-22,-42],[-8,-107]],
+  fieldSchool: [[-38,1],[-44,-18],[-41,-47],[-57,-65]],
+  relayWatch: [[-38,8],[-55,-19],[-41,-46],[-59,-64]],
+  oilRun: [[-46,25],[-69,18],[-55,-19],[-79,-76]],
+  safePassage: [[-58,24],[-55,13],[-73,12],[-95,27]],
+  airBridge: [[-59,47],[75,43],[23,-18],[-25,-42]],
+  lastLight: [[-38,8],[29,27],[-44,-34],[40,-42]],
+};
+for (const [id, districts] of Object.entries(expansionDistricts))
+  OPERATIONS[id].expansionSurvey = districts.flatMap(([x,y]) => [["metal",x,y], ["oil",x+5,y-3]]);
+OPERATIONS.portMeridian.expansionSurvey = [-1,1].flatMap(side =>
+  [[65,-5],[60,-41],[54,8],[43,-46],[36,2],[32,-35],[4,-21]].map(([x,y]) => ["metal",side*x,y]));
+
 // Versus shares skirmish terrain and keeps the open Four Corners battlefield.
 const VERSUS_MAPS = {
   fourCorners: {
     ...OPERATIONS.switchback,
     maxPlayers: 4,
+    expansionSurvey: [],
     name: "Four Corners",
     versusBrief: "An open plain with long sightlines and room to flank each rival base.",
     number: "VS",
@@ -920,6 +942,7 @@ const VERSUS_MAPS = {
 };
 
 function versusCamps(op, count) {
+  if (op.port?.spans) return [op.home, op.enemy];
   const camps = [];
   const anchors =
     count === 2
@@ -993,7 +1016,8 @@ function faultGates(sectors) {
     mesas.push([[32,-18],[44,-15],[45,14],[39,19],[31,14]].map(([r,s]) => point(r,s)));
     roads.push([point(80),point(51),point(37,-24),point(17,-9),[0,-16]],
       [point(51),point(43,24),point(27,25)]);
-    deposits.push(["metal",...point(21,-9)],["oil",...point(43,31)]);
+    deposits.push(["metal",...point(21,-9)],["oil",...point(43,31)],
+      ["metal",...point(54,-19)],["oil",...point(59,-27)],["metal",...point(22,16)],["oil",...point(14,21)]);
   }
   return {mesas,roads,deposits};
 }
@@ -1003,7 +1027,9 @@ function crownSound(sectors) {
     const [x,y] = point(80);
     islands.push([x,y-12,27,23]);
     deposits.push(["offshoreMetal",x+9,y+22],["offshoreOil",x-9,y+22],
-      ["metal",...point(14,-5)],["oil",...point(14,5)]);
+      ["metal",...point(14,-5)],["oil",...point(14,5)],
+      ["metal",x-18,y-18],["oil",x-12,y-22],
+      ["offshoreMetal",...point(43,-11)],["offshoreOil",...point(43,11)]);
   }
   return {coastal:true, ocean:true, islands, deposits};
 }
@@ -1015,7 +1041,8 @@ function oilNarrows(sectors) {
     const radius = Math.round(cy-5);
     lakes.push([...point(cx,cy),radius,radius]);
     roads.push([point(80),point(48),point(18),[0,-16]]);
-    deposits.push(["metal",...point(70,20)],["metal",...point(70,-20)],["oil",...point(12)]);
+    deposits.push(["metal",...point(70,20)],["metal",...point(70,-20)],["oil",...point(12)],
+      ["metal",...point(51,-8)],["oil",...point(45)],["metal",...point(23)],["oil",...point(7)]);
   }
   return {lakes,roads,deposits};
 }

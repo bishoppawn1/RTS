@@ -2633,7 +2633,7 @@ test("ground routes reach mainland objectives on the same shore", () => {
     assert.equal(b.operationId, id);
     const scout = b.units.find(u => u.type === "scoutCar" && u.team === "ally");
     const deposits = b.sites.filter(s => s.contested && !TYPES[s.type].offshore);
-    assert.equal(deposits.length, id === "saltmarsh" ? 24 : 22);
+    assert.equal(deposits.length, id === "saltmarsh" ? 36 : 34);
     layouts.add(JSON.stringify(deposits.map(s => [s.x, s.y])));
     for (const objective of [...deposits, b.enemy]) {
       const acrossWater = b.operation.oppositeShore && islandRegion(objective, b.operation) !== islandRegion(scout, b.operation);
@@ -3107,7 +3107,7 @@ test("skirmishes give both camps equal local resources and distant starting posi
       const truck = b.units.find(u => u.type === "truck" && u.team === team);
       for (const type of ["metal","oil"]) {
         const near = b.sites.filter(s => s.type === type && Math.hypot(s.x-base.x,s.y-base.y) <= 30);
-        assert.equal(near.length,id === "portMeridian" ? 1 : 4,id + " " + team + " " + type);
+        assert.equal(near.length,id === "portMeridian" ? (type === "metal" ? 2 : 1) : 4,id + " " + team + " " + type);
         assert.equal(near.filter(s => s.team === team).length,id === "portMeridian" ? 1 : 2);
         for (const site of near)
           assert(b.nav.route(truck,{x:site.x+1.55,y:site.y+0.55}).length,id + " local haul");
@@ -4077,6 +4077,8 @@ test("Port Meridian puts eight island oil fields behind a single controllable br
   const west = {type:"tank",x:-34,y:-16}, east = {type:"tank",x:34,y:-16};
   const fields = b.sites.filter(s => s.type === "oil" && s.contested);
   assert.equal(fields.length,8);
+  const islandMetal = b.sites.filter(s => s.type === "metal" && islandRegion(s,b.operation) === 1);
+  assert.equal(islandMetal.length,2);
   assert(fields.every(s => islandRegion(s,b.operation) === 1 && islandRegion(b.loadingPoint(s),b.operation) === 1));
   for (const s of fields) {
     assert.equal(nav.groundRegion(b.loadingPoint(s)), nav.groundRegion(west));
@@ -4102,7 +4104,7 @@ test("Port Meridian puts eight island oil fields behind a single controllable br
   const island = nav.groundRegion(port.deck);
   assert(island && island !== nav.groundRegion(west) && island !== nav.groundRegion(east));
   assert(!nav.route(west,east).length);
-  for (const field of fields) {
+  for (const field of [...fields, ...islandMetal]) {
     assert.equal(nav.groundRegion(b.loadingPoint(field)),island);
     assert(!b.haulReachable(b.units[0],field));
   }
@@ -4427,7 +4429,7 @@ test("dedicated Versus arenas keep every camp supplied and expose their distinct
   for (const count of [2, 3, 4]) {
     for (const map of ["faultGates", "crownSound", "oilNarrows"]) {
       const m = versusGame(count, map), naval = map === "crownSound";
-      assert.equal(m.operation.deposits.length, count * (naval ? 4 : map === "oilNarrows" ? 3 : 2));
+      assert.equal(m.operation.deposits.length, count * (naval ? 8 : map === "oilNarrows" ? 7 : 6));
       for (const site of m.sites) {
         assert.equal(inWater(site.x,site.y,m.operation), !!TYPES[site.type].offshore, map);
         assert(!onMesa(site.x,site.y,m.operation), map);
@@ -4487,4 +4489,44 @@ test("Crown Sound AI builds from its own shore and sends aircraft across the sou
   assert(m.units.some(u=>u.seat===1 && u.type==="patrolBoat"));
   assert(m.units.some(u=>u.seat===1 && u.type==="helicopter" && distanceFromHome(u)>20));
   function distanceFromHome(u) { return Math.hypot(u.x-m.players[1].hq.x,u.y-m.players[1].hq.y); }
+});
+
+test("fresh resource surveys provide usable loading bays and preserve previous checkpoints", () => {
+  const ids = vm.runInContext("Object.keys(OPERATIONS).filter(id => !OPERATIONS[id].fixedForces)", runtime);
+  for (const id of ids) {
+    const b = game(id), old = new Battle(id,"standard",8);
+    const added = b.sites.slice(old.sites.length);
+    assert.equal(added.length, id === "portMeridian" ? 14 : b.operation.scenario ? 8 : 12, id);
+    for (const site of added) {
+      const bay = b.loadingPoint(site);
+      assert(site.contested && site.team === "neutral");
+      assert(b.nav.cost[b.nav.cell(site)] && b.nav.cost[b.nav.cell(bay)], id + " loading bay");
+      if (id === "portMeridian") {
+        const truck = b.units.find(u=>u.type==="truck" && (u.x<0)===(site.x<0));
+        assert(b.nav.route(truck,bay).length);
+      }
+    }
+    const save = packCheckpoint(old,{camera:{x:0,y:0,zoom:1},selection:[]});
+    assert.deepEqual(unpackCheckpoint(save).battle.sites.map(s=>[s.type,s.x,s.y]),old.sites.map(s=>[s.type,s.x,s.y]));
+  }
+});
+
+test("Port Meridian haulers can deliver from the new metal expansion on either bank", () => {
+  const b = game("portMeridian");
+  b.nextDecision = Infinity;
+  for (const team of ["ally","enemy"]) {
+    const x = team === "ally" ? -65 : 65;
+    const field = b.sites.find(s => s.type === "metal" && s.x === x && s.y === -5);
+    assert(b.build(field,"metal",team));
+    b.updateBuildings(10,team);
+    const truck = b.units.find(u => u.team === team && u.type === "truck");
+    assert(b.assign(truck,field));
+    let loaded = false;
+    for (let i=0; i<2400; i++) {
+      b.tick(0.05);
+      loaded ||= truck.job === field && truck.cargo > 0;
+      if (loaded && !truck.cargo) break;
+    }
+    assert(loaded && !truck.cargo && b.stats[team].metalDelivered > 0,team);
+  }
 });

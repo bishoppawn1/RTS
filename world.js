@@ -23,6 +23,7 @@ const COMMANDER_COLORS = ["#94e8be", "#ffac80", "#83c9ff", "#eab0ef"];
 function generateTerrain(b) {
   const additions = b.layout >= 3 ? [...(b.operation.nearbyFields || nearbyFields[b.operationId])] : [];
   if (b.layout >= 6) additions.push(...(b.operation.spareFields || expansionFields[b.operationId]));
+  if (b.layout >= 9) for (const [,x,y] of b.operation.expansionSurvey || []) additions.push([x,y]);
   // Carve new loading bays after generating the established seeded terrain.
   const original = b.structures.filter(o => !additions.some(([x, y]) => o.x === x && o.y === y));
   const clearings = [...original, { x: 2, y: 2 }];

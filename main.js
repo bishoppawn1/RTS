@@ -2164,7 +2164,7 @@ function operationMenu() {
       projection = radarProjection(preview.width, preview.height);
     paintMapTerrain(context, projection, preview.width, preview.height, op);
     context.fillStyle = "#e5ca76";
-    const deposits = [...op.frontier, ...(op.deposits || [])].map(([, x, y]) => [x, y]);
+    const deposits = [...op.frontier, ...(op.deposits || []), ...(op.expansionSurvey || [])].map(([, x, y]) => [x, y]);
     for (const [wx, wy] of op.fixedForces ? [] : [...deposits, ...(op.nearbyFields || nearbyFields[id])]) {
       const [x, y] = projection.screen(wx, wy);
       context.fillRect(x - 1, y - 1, 2, 2);
