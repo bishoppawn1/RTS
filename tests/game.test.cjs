@@ -2111,12 +2111,13 @@ test("fighters keep airspeed, bank, cross and make repeated nose-aligned firing 
     hit(u, t, ...args);
   };
   let crossed = false;
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < 260 && a.hp > 0 && e.hp > 0; i++) {
     const old = [a, e].map((u) => [u.x, u.y, u.angle]);
     b.tick(0.05);
     for (const [j, u] of [a, e].entries()) {
-      assert(Math.hypot(u.x - old[j][0], u.y - old[j][1]) > 0.13);
-      assert(Math.abs(u.angle - old[j][2]) <= 0.113);
+      if (u.hp <= 0) continue;
+      assert(Math.hypot(u.x - old[j][0], u.y - old[j][1]) > 0.13, "flight step " + i + " hp " + u.hp + " position " + [u.x,u.y]);
+      assert(Math.abs(u.angle - old[j][2]) <= TYPES[u.type].turnRate * 0.05 + 1e-9);
       if (Math.abs(u.bank) > 0.35) turns.add(u);
     }
     if (i === 0) assert.equal(a.hp + e.hp, a.maxHp + e.maxHp);
@@ -2124,6 +2125,45 @@ test("fighters keep airspeed, bank, cross and make repeated nose-aligned firing 
   }
   assert(crossed && turns.size === 2);
   assert(volleys.get(a) >= 2 && volleys.get(e) >= 2);
+});
+
+test("fixed-wing aircraft survive isolated counters and fire repeatedly on approach", () => {
+  for (const [type, opponent] of [
+    ["interceptor", "helicopter"], ["twinTail", "helicopter"],
+    ["strikeJet", "rocketeer"], ["bomber", "rocketeer"],
+  ]) {
+    const b = new Battle();
+    b.units = [];
+    b.nextDecision = Infinity;
+    const plane = b.spawn(type, { x: -18, y: -20 });
+    const enemy = b.spawn(opponent, { x: -10, y: -20 }, "enemy");
+    b.command([plane], enemy, enemy);
+    b.command([enemy], plane, plane);
+    let approachHits = 0, crossed = false;
+    for (let i = 0; i < 400 && plane.hp > 0 && enemy.hp > 0; i++) {
+      const hp = enemy.hp;
+      b.tick(0.05);
+      if (plane.x >= enemy.x) crossed = true;
+      if (!crossed && enemy.hp < hp) approachHits++;
+    }
+    assert(approachHits >= 2, type + " fires again before passing the target");
+    assert(enemy.hp <= 0 && plane.hp > plane.maxHp / 2, type + " survives the engagement");
+  }
+});
+
+test("older saved aircraft receive the new airframe health once, preserving damage percentage", () => {
+  const b = new Battle();
+  const plane = b.spawn("interceptor", b.hq);
+  const view = {camera: {x: 0, y: 0, zoom: 1}, selection: [plane]};
+  const old = JSON.parse(packCheckpoint(b, view));
+  delete old.revisedAirframes;
+  Object.assign(old.records.find(o => o.id === plane.id), {hp: 90, maxHp: 135});
+  const restored = unpackCheckpoint(JSON.stringify(old));
+  assert.equal(restored.selection[0].maxHp, TYPES.interceptor.hp);
+  assert.equal(restored.selection[0].hp, 150);
+  const again = unpackCheckpoint(packCheckpoint(restored.battle, {...view, selection: restored.selection}));
+  assert.equal(again.selection[0].hp, 150);
+  assert.equal(again.selection[0].maxHp, TYPES.interceptor.hp);
 });
 
 test("fighter orders interrupt pursuit, hold in an orbit, and keep both twin-tail shots in front", () => {

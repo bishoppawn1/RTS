@@ -31,6 +31,7 @@ function packCheckpoint(battle, view) {
   const payload = {
     version: CHECKPOINT_VERSION,
     progressiveConstruction: true,
+    revisedAirframes: true,
     operation: battle.operationId,
     layout: battle.layout,
     ...(battle.fixedForces ? { fixedForces: true } : {}),
@@ -166,6 +167,12 @@ function unpackCheckpoint(text) {
       obj.maxHp <= 0
     )
       invalid();
+    if (!raw.revisedAirframes && TYPES[obj.type].fixedWing) {
+      const oldHp = { interceptor: 135, twinTail: 165, strikeJet: 160, bomber: 195, maritimePlane: 145 };
+      const upgradedMax = Math.round(obj.maxHp * TYPES[obj.type].hp / oldHp[obj.type]);
+      obj.hp = obj.hp / obj.maxHp * upgradedMax;
+      obj.maxHp = upgradedMax;
+    }
     if (!raw.progressiveConstruction && obj.remaining > 0 && TYPES[obj.type].buildTime && obj.hp > 0) {
       const capacity = constructionCapacity(obj);
       const damage = obj.maxHp - obj.hp;
