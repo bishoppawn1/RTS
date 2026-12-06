@@ -5173,6 +5173,7 @@ class VersusMatch extends Battle {
   constructor(count, map = "fourCorners", aiCount = 0) {
     if (!Number.isInteger(count) || count < 2 || count > 4 || !Object.hasOwn(VERSUS_MAPS, map))
       throw new Error("Choose a skirmish map and two to four commanders");
+    if (count > VERSUS_MAPS[map].maxPlayers) throw new Error("Too many commanders for this battlefield");
     if (!Number.isInteger(aiCount) || aiCount < 0 || aiCount >= count)
       throw new Error("At least one commander must be human");
     super(map === "fourCorners" ? "switchback" : map);

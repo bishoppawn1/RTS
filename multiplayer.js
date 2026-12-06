@@ -8,7 +8,11 @@ const coop = (() => {
   const connections = new Map();
   let peer, uplink, code, host, roster = [], running = false;
   let mode = "versus", map = "fourCorners", seats = [], aiCount = 0;
-  for (const [id,op] of Object.entries(VERSUS_MAPS)) el("versusMap").add(new Option(op.name,id));
+  for (const [id,op] of Object.entries(VERSUS_MAPS)) {
+    const size = op.maxPlayers === 2 ? "2 players" : "2–4 players";
+    el("versusMap").add(new Option(op.name + " · " + size, id));
+  }
+  const capacity = () => mode === "versus" ? VERSUS_MAPS[map].maxPlayers : 4;
   let version = 0, deadline, clock, library;
   const status = text => { el("roomStatus").textContent = text; };
   function render() {
@@ -16,7 +20,7 @@ const coop = (() => {
     el("room").hidden = !el("entry").hidden;
     el("roomCode").textContent = code || "";
     const total = roster.length + aiCount;
-    el("roomCount").textContent = total + "/4";
+    el("roomCount").textContent = total + "/" + capacity();
     el("roomRoster").replaceChildren(...roster.map((id, i) => {
       const li = document.createElement("li");
       const slot = running ? seats.indexOf(id) : i;
@@ -29,9 +33,11 @@ const coop = (() => {
       el("roomRoster").append(li);
     }
     el("aiControls").hidden = !host || running || mode !== "versus";
-    el("addAI").disabled = total >= 4;
+    el("addAI").disabled = total >= capacity();
     el("removeAI").disabled = aiCount === 0;
     el("versusMapField").hidden = mode !== "versus";
+    for (const option of el("versusMap").options)
+      option.disabled = roster.length > VERSUS_MAPS[option.value].maxPlayers;
     el("versusMap").value = map;
     el("versusMapBrief").textContent = VERSUS_MAPS[map]?.versusBrief || "";
     el("versusMap").disabled = !host || running;
@@ -41,7 +47,7 @@ const coop = (() => {
     el("deployRoom").disabled = mode === "versus" && roster.length + aiCount < 2;
     el("deployRoom").hidden = !host || running;
     el("leaveRoom").textContent = running ? "Leave match" : "Leave lobby";
-    el("multiplayer").textContent = roster.length ? "Lobby · " + total + "/4" : "Multiplayer";
+    el("multiplayer").textContent = roster.length ? "Lobby · " + total + "/" + capacity() : "Multiplayer";
   }
   function broadcast(message) {
     for (const c of connections.values()) if (c.open) c.send(message);
@@ -102,7 +108,7 @@ const coop = (() => {
   function incoming(c, generation) {
     c.on("open", () => {
       if (generation !== version) return;
-      if (!host || running || connections.size + aiCount >= 3 || connections.has(c.peer)) {
+      if (!host || running || 1 + connections.size + aiCount >= capacity() || connections.has(c.peer)) {
         c.send({type: "reject", reason: running ? "The match has already started." : "This lobby is full."});
         setTimeout(() => c.close(), 350);
         return;
@@ -126,7 +132,7 @@ const coop = (() => {
     });
   }
   function join(generation) {
-    const c = uplink = peer.connect("iron-basin-v5-" + code, {reliable: true, serialization: "json"});
+    const c = uplink = peer.connect("iron-basin-v6-" + code, {reliable: true, serialization: "json"});
     c.on("data", m => {
       if (version !== generation || !m) return;
       if (m.type === "reject") return fail(m.reason);
@@ -169,7 +175,7 @@ const coop = (() => {
       });
       await library;
       if (generation !== version) return;
-      peer = new Peer(create ? "iron-basin-v5-" + code : undefined);
+      peer = new Peer(create ? "iron-basin-v6-" + code : undefined);
       peer.on("connection", c => incoming(c, generation));
       peer.on("error", e => {
         if (version !== generation) return;
@@ -194,18 +200,22 @@ const coop = (() => {
     if (!host || running) return;
     mode = el("lobbyMode").value;
     if (mode !== "versus") aiCount = 0;
+    else if (roster.length > capacity()) map = "fourCorners";
     rosterChanged();
   };
   function changeAI(delta) {
     if (!host || running || mode !== "versus") return;
-    aiCount = Math.max(0, Math.min(4 - roster.length, aiCount + delta));
+    aiCount = Math.max(0, Math.min(capacity() - roster.length, aiCount + delta));
     rosterChanged();
   }
   el("addAI").onclick = () => changeAI(1);
   el("removeAI").onclick = () => changeAI(-1);
   el("versusMap").onchange = () => {
     if (!host || running) return;
-    map = el("versusMap").value;
+    const chosen = el("versusMap").value;
+    if (roster.length > VERSUS_MAPS[chosen].maxPlayers) return render();
+    map = chosen;
+    aiCount = Math.min(aiCount, capacity() - roster.length);
     rosterChanged();
   };
   el("deployRoom").onclick = () => {

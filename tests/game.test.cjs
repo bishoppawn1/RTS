@@ -4343,7 +4343,7 @@ test("Versus commanders expand, deliver resources, and lose only their own bases
 });
 
 test("Versus uses private research, queues, naval aircraft, rally and shared battle orders", () => {
-  const m = versusGame(4, "tidewater");
+  const m = versusGame(4, "crownSound");
   const owner = 2;
   m.forSeat(owner, () => {
     m.metal = m.oil = 20000;
@@ -4397,7 +4397,10 @@ test("Versus advances identically from different viewers and supports every skir
   const { VERSUS_MAPS, VersusMatch } = vm.runInContext("({VERSUS_MAPS,VersusMatch})", runtime);
   assert.equal(Object.keys(VERSUS_MAPS).length, 12);
   for (const id of Object.keys(VERSUS_MAPS)) {
-    const m = new VersusMatch(4, id);
+    const limit = VERSUS_MAPS[id].maxPlayers;
+    if (limit === 2) assert.throws(() => new VersusMatch(3, id), /Too many commanders/);
+    const m = new VersusMatch(limit, id);
+    assert.equal(m.players.length, limit);
     for (const p of m.players) assert(!inWater(p.hq.x, p.hq.y, m.operation));
   }
   const a = versusGame(3, "fourCorners"),

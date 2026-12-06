@@ -882,6 +882,7 @@ function bridgeSpans(port) {
 const VERSUS_MAPS = {
   fourCorners: {
     ...OPERATIONS.switchback,
+    maxPlayers: 4,
     name: "Four Corners",
     versusBrief: "An open plain with long sightlines and room to flank each rival base.",
     number: "VS",
@@ -897,21 +898,25 @@ const VERSUS_MAPS = {
     seed: 90210,
   },
   faultGates: {
+    maxPlayers: 4,
     name: "Fault Gates", seed: 83714, ground: [184,149,117],
     versusBrief: "Split your column at the cliffs. The inner pass leads to metal, while an oil field lies beyond each outer flank.",
     layout: faultGates,
   },
   crownSound: {
+    maxPlayers: 4,
     name: "Crown Sound", seed: 64521, ground: [171,179,145],
     versusBrief: "Launch from your home island. Offshore rigs can fund your fleet, but the central island holds the land expansions.",
     layout: crownSound,
   },
   oilNarrows: {
+    maxPlayers: 4,
     name: "Oil Narrows", seed: 31783, ground: [155,171,141],
     versusBrief: "Claim metal outside the reservoirs or drive down a narrow land approach to the oil fields in the middle.",
     layout: oilNarrows,
   },
-  ...Object.fromEntries(Object.entries(OPERATIONS).filter(([, op]) => !op.scenario)),
+  ...Object.fromEntries(Object.entries(OPERATIONS).filter(([, op]) => !op.scenario)
+    .map(([id, op]) => [id, {...op, maxPlayers: 2}])),
 };
 
 function versusCamps(op, count) {

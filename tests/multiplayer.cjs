@@ -28,7 +28,7 @@ async function checkLobby() {
     const code = await host.locator("#roomCode").innerText();
     assert.match(code, /^[A-Z2-9]{6}$/);
     const withAI = process.argv[3] === "ai";
-    const capacity = withAI || process.argv[3] === "duel" ? 2 : 4;
+    const capacity = withAI || ["duel","openSeats"].includes(process.argv[3]) ? 2 : 4;
     if (withAI) {
       assert(await host.locator("#deployRoom").isDisabled());
       await host.click("#addAI");
@@ -46,8 +46,24 @@ async function checkLobby() {
           .getByText(n + 1 + "/4")
           .waitFor();
     }
+    if (process.argv[3] === "openSeats") {
+      await host.selectOption("#versusMap","faultGates");
+      assert(await host.locator("#deployRoom").isEnabled());
+      await host.click("#deployRoom");
+      for (const page of pages) {
+        await page.waitForFunction(()=>versus.match?.operationId==="faultGates" && sim.time>0);
+        assert.deepEqual(await page.evaluate(()=>sim.players.map(p=>!!p.ai)),[false,false]);
+      }
+      assert.deepEqual(errors,[]);
+      return;
+    }
     if (withAI) {
       const guest = pages[1];
+      assert(await host.locator("#deployRoom").isEnabled());
+      await host.selectOption("#versusMap","foothold");
+      await guest.getByText("2/2",{exact:true}).first().waitFor();
+      assert(await host.locator("#addAI").isDisabled());
+      assert(await host.locator("#deployRoom").isEnabled());
       await host.selectOption("#versusMap","crownSound");
       await host.click("#addAI");
       await host.click("#addAI");
@@ -74,13 +90,14 @@ async function checkLobby() {
       return;
     }
     if (["versus", "duel"].includes(process.argv[3])) {
-      await host.selectOption("#versusMap", "tidewater");
+      const map = capacity === 4 ? "crownSound" : "tidewater";
+      await host.selectOption("#versusMap", map);
       const guest = pages[1],
         clients = pages.slice(0, capacity);
-      await guest.waitForFunction(() => document.querySelector("#versusMap").value === "tidewater");
+      await guest.waitForFunction(map => document.querySelector("#versusMap").value === map,map);
       await host.click("#deployRoom");
       for (const page of clients) {
-        await page.waitForFunction(() => versus.match?.operationId === "tidewater" && sim.time > 0);
+        await page.waitForFunction(map => versus.match?.operationId === map && sim.time > 0,map);
         assert(await page.evaluate(() => selected[0] === sim.hq && !sim.spotted(sim.enemy)));
       }
       // Center the camera on an owned pad, then select it and train through the HUD.
