@@ -5123,13 +5123,7 @@ class VersusMatch extends Battle {
         events: [],
         groups: [[], [], [], []],
       });
-      for (const [type, x, y] of [
-        ["factory", -5, -4],
-        ["barracks", 5, -4],
-        ["helipad", -5, 1],
-        ["refinery", 4, 1],
-      ])
-        this.facilities.push({ ...make(type, x, y), queue: [] });
+      this.facilities.push({ ...make("refinery", 4, 1), queue: [] });
       for (const [type, x, y, built] of [
         ["metal", 5, 6, true],
         ["oil", -4, 6, false],
@@ -5274,6 +5268,17 @@ class VersusMatch extends Battle {
     if (!rival) return;
     const acrossWater = this.nav && this.nav.groundRegion(this.nav.snap(this.hq)) !==
       this.nav.groundRegion(this.nav.snap(rival.hq));
+    const priorities = acrossWater ? ["factory", "helipad", "barracks"] : ["factory", "barracks", "helipad"];
+    const missing = priorities.find(type => !base.some(b => b.type === type));
+    if (missing && this.canBuy(missing)) {
+      // Try the former production plots first, then spread out around the HQ.
+      const offsets = { factory: [-5, -4], barracks: [5, -4], helipad: [-5, 1] };
+      const [x, y] = offsets[missing];
+      let facility = this.build({x: this.hq.x + x, y: this.hq.y + y}, missing);
+      for (let dy = -10; dy <= 10 && !facility; dy++)
+        for (let dx = -10; dx <= 10 && !facility; dx++)
+          facility = this.build({x: this.hq.x + dx, y: this.hq.y + dy}, missing);
+    }
     let yard = base.find(b => b.type === "shipyard");
     if (acrossWater && !yard && this.operation.coastal && this.canBuy("shipyard") &&
         ai.yardSearchVersion !== this.nav.version) {
@@ -5288,7 +5293,8 @@ class VersusMatch extends Battle {
     const available = plan.filter(type => base.some(b => TYPES[b.type].produces?.includes(type)));
     const type = available.length && available[ai.recruits % available.length];
     const building = type && base.find(b => b.built && !b.queue.length && TYPES[b.type].produces?.includes(type));
-    if (own.length < 36 && building && this.train(building,type)) ai.recruits++;
+    const savingForProduction = missing && !this.canBuy(missing);
+    if (!savingForProduction && own.length < 36 && building && this.train(building,type)) ai.recruits++;
 
     const threat = this.units.find(u => u.team === "enemy" && u.hp > 0 && this.spotted(u) && distance(u,this.hq) < 20);
     const ready = own.filter(u => TYPES[u.type].damage && !u.service && !u.returningToDeck && !u.engagement);

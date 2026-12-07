@@ -132,7 +132,7 @@ const coop = (() => {
     });
   }
   function join(generation) {
-    const c = uplink = peer.connect("iron-basin-v9-" + code, {reliable: true, serialization: "json"});
+    const c = uplink = peer.connect("iron-basin-v10-" + code, {reliable: true, serialization: "json"});
     c.on("data", m => {
       if (version !== generation || !m) return;
       if (m.type === "reject") return fail(m.reason);
@@ -175,7 +175,7 @@ const coop = (() => {
       });
       await library;
       if (generation !== version) return;
-      peer = new Peer(create ? "iron-basin-v9-" + code : undefined);
+      peer = new Peer(create ? "iron-basin-v10-" + code : undefined);
       peer.on("connection", c => incoming(c, generation));
       peer.on("error", e => {
         if (version !== generation) return;

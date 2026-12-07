@@ -4404,7 +4404,8 @@ test("Versus uses private research, queues, naval aircraft, rally and shared bat
         }
       assert.fail("Could not build " + type);
     };
-    const lab = build("avionicsLab"),
+    const pad = build("helipad"),
+      lab = build("avionicsLab"),
       dock = build("shipyard"),
       bureau = build("navalBureau");
     m.updateBuildings(30, "ally");
@@ -4412,7 +4413,6 @@ test("Versus uses private research, queues, naval aircraft, rally and shared bat
     assert(m.startResearch(bureau, "carrierAviation"));
     assert(!m.train(dock, "carrier"));
     m.updateBuildings(100, "ally");
-    const pad = m.facilities.find((o) => o.type === "helipad" && o.seat === owner);
     assert(m.train(pad, "aegis"));
     assert(m.train(dock, "carrier"));
     assert(m.setRally(pad, { x: pad.x + 3, y: pad.y + 3 }));
@@ -4448,7 +4448,10 @@ test("Versus advances identically from different viewers and supports every skir
   for (const id of Object.keys(VERSUS_MAPS)) {
     const limit = VERSUS_MAPS[id].maxPlayers;
     if (limit === 2) assert.throws(() => new VersusMatch(3, id), /Too many commanders/);
-    const m = new VersusMatch(limit, id);
+    const m = new VersusMatch(limit, id, limit - 1);
+    for (const [seat] of m.players.entries())
+      assert.deepEqual(Array.from(m.structures.filter(b => b.seat === seat && b.built), b => b.type).sort(),
+        ["hq", "metal", "refinery"], id + " seat " + seat);
     assert.equal(m.players.length, limit);
     for (const p of m.players) assert(!inWater(p.hq.x, p.hq.y, m.operation));
   }
@@ -4507,7 +4510,7 @@ test("AI commanders spend, harvest and attack in sync independently of the human
   const a = versusGame(4, "faultGates", 2), b = versusGame(4, "faultGates", 2);
   b.switchSeat(1);
   for (const match of [a,b]) {
-    advance(match,60);
+    advance(match,100);
     match.switchSeat(0);
     for (const [seat,player] of match.players.entries()) {
       assert.equal(!!player.ai,seat >= 2);
@@ -4517,6 +4520,8 @@ test("AI commanders spend, harvest and attack in sync independently of the human
         continue;
       }
       assert(player.counters.metalDelivered > 0 && player.counters.oilDelivered > 0);
+      for (const type of ["barracks", "factory", "helipad"])
+        assert.equal(match.facilities.filter(b => b.seat === seat && b.type === type && b.built).length, 1);
       assert(player.counters.produced >= 3);
       assert(match.units.some(u => u.seat === seat && u.type === "tank" && u.movement === "attackMove"));
     }

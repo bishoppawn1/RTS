@@ -100,20 +100,38 @@ async function checkLobby() {
         await page.waitForFunction(map => versus.match?.operationId === map && sim.time > 0,map);
         assert(await page.evaluate(() => selected[0] === sim.hq && !sim.spotted(sim.enemy)));
       }
-      // Center the camera on an owned pad, then select it and train through the HUD.
-      const pad = await guest.evaluate(() => {
-        const obj = sim.facilities.find((o) => o.type === "helipad" && o.team === "ally");
+      // Build the first production facility through the HUD before training.
+      assert.deepEqual(await guest.evaluate(() => sim.structures.filter(b => b.team === "ally" && b.built)
+        .map(b => b.type).sort()), ["hq","metal","refinery"]);
+      await guest.click("#openBuild");
+      await guest.click('#buildCards [data-type="barracks"]');
+      const plot = await guest.evaluate(() => {
+        const rect = canvas.getBoundingClientRect();
+        for (let dx = -8; dx <= 8; dx++)
+          for (let dy = -8; dy <= 8; dy++) {
+            const p = sim.footprint("barracks", {x: sim.hq.x + dx, y: sim.hq.y + dy});
+            if (!p.valid) continue;
+            const [x,y] = field.p.screen(p.x,p.y);
+            if (document.elementFromPoint(rect.left+x, rect.top+y) === canvas)
+              return [rect.left+x, rect.top+y];
+          }
+      });
+      assert(plot);
+      await guest.mouse.click(...plot);
+      await guest.waitForFunction(() => sim.facilities.some(b => b.seat === 1 && b.type === "barracks" && b.built));
+      const barracks = await guest.evaluate(() => {
+        const obj = sim.facilities.find((o) => o.type === "barracks" && o.team === "ally");
         field.center(obj);
         field.render(selected, null, null, null, null);
         const [x, y, w, h] = obj.labelRect,
           r = canvas.getBoundingClientRect();
         return [r.left + x + w / 2, r.top + y + h / 2];
       });
-      await guest.mouse.click(...pad);
-      await guest.click('#cards [data-type="bomber"]');
+      await guest.mouse.click(...barracks);
+      await guest.click('#cards [data-type="gunner"]');
       for (const page of clients)
         await page.waitForFunction(() =>
-          sim.facilities.some((b) => b.seat === 1 && b.queue?.some((j) => j.type === "bomber")),
+          sim.facilities.some((b) => b.seat === 1 && b.queue?.some((j) => j.type === "gunner")),
         );
       await guest.click("#openBuild");
       for (const type of [
