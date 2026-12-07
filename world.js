@@ -286,6 +286,31 @@ function paintAttackZones(ctx, projection, sim, size) {
   ctx.restore();
 }
 function paintShot(p, shot) {
+  if (shot.bombRadius) {
+    const c = p.c, elapsed = 1 - shot.life / shot.duration;
+    c.save();
+    c.beginPath();
+    if (elapsed < 0.35) {
+      const [x, y] = p.screen(shot.x, shot.y, shot.z * (1 - elapsed / 0.35));
+      c.fillStyle = "#503d34";
+      c.ellipse(x, y, 2.5, 4, 0, 0, Math.PI * 2);
+    } else {
+      const progress = (elapsed - 0.35) / 0.65;
+      const radius = shot.bombRadius * Math.sqrt(progress) / Math.SQRT2;
+      const [x, y] = p.screen(shot.tx, shot.ty);
+      const [right] = p.screen(shot.tx + radius, shot.ty - radius);
+      const [, bottom] = p.screen(shot.tx + radius, shot.ty + radius);
+      c.globalAlpha = 1 - progress;
+      c.fillStyle = "#ffac543d";
+      c.strokeStyle = "#ffbf76";
+      c.lineWidth = 2;
+      c.ellipse(x, y, right - x, bottom - y, 0, 0, Math.PI * 2);
+      c.stroke();
+    }
+    c.fill();
+    c.restore();
+    return;
+  }
   if (shot.antiAir || shot.heal || !shot.source) {
     p.line(
       [shot.x, shot.y, shot.z ?? 0.48],
@@ -850,7 +875,7 @@ class Field {
   rangeRing(p, unit) {
     const stats = TYPES[unit.type];
     const range =
-      stats.buildRadius || stats.range ||
+      stats.buildRadius || stats.bombRadius || stats.range ||
       stats.pickupRange ||
       (stats.flightDeck && unit.autoLaunch !== false && CARRIER_ALERT_RANGE);
     if (!range) return;
@@ -875,7 +900,7 @@ class Field {
     c.lineWidth = 1.25;
     c.setLineDash([7, 5]);
     c.stroke();
-    if (stats.turnRate) {
+    if (stats.turnRate && !stats.bombRadius) {
       const z = unitAltitude(unit) + 0.3;
       const points = [p.screen(unit.x, unit.y, z)];
       for (let i = 0; i <= 8; i++) {

@@ -366,7 +366,7 @@ function drawCards(host, types) {
         " HP · " +
         u.speed +
         " tiles/s" +
-        (u.range ? " · " + u.range + " tiles reach" : "");
+        (u.bombRadius ? " · " + u.bombRadius + " tile blast radius" : u.range ? " · " + u.range + " tiles reach" : "");
     }
     if (type === "autoLaunch") b.title = "Toggle automatic fighter defense (C)";
     if (type === "dispatch")
@@ -1143,7 +1143,9 @@ function ui() {
     detail = o.march.crossing ? "Forming bridge column" : "Moving in formation";
   if (selected.length === 1 && o?.waypoints?.length)
     detail += " · " + o.waypoints.length + " queued";
-  if (selected.length === 1 && TYPES[o?.type]?.range)
+  if (selected.length === 1 && TYPES[o?.type]?.bombRadius)
+    detail += " · Overhead drop · Blast radius " + TYPES[o.type].bombRadius + " tiles";
+  else if (selected.length === 1 && TYPES[o?.type]?.range)
     detail +=
       " · " +
       (TYPES[o.type].fieldRepair
@@ -2231,7 +2233,7 @@ function manual() {
         u.cost.join(" / "),
         u.trainTime + "s",
         u.hp,
-        u.range ?? "—",
+        u.bombRadius ? "Overhead" : u.range ?? "—",
       ])
         row.insertCell().textContent = value;
       const line = document.createElement("p"),

@@ -576,7 +576,7 @@ const TYPES = {
     role: "Bombing passes against clustered ground troops",
     cost: [260, 95], trainTime: 18, hp: 320,
     fixedWing: true, groundOnly: true, altitude: 2, speed: 3.5, turnRate: 2.15,
-    range: 4.8, damage: 64, versusStructure: 22, reload: 1.05, splash: 2.4,
+    range: 4.8, damage: 110, versusStructure: 30, reload: 1.05, bombRadius: 3.2,
   },
   strikeJet: {
     turnRate: 3.0,
@@ -1047,10 +1047,10 @@ function unitAltitude(unit) {
 const FIGHTER_FIRE_HALF_ANGLE = Math.PI / 10;
 const CARRIER_ALERT_RANGE = 11;
 const CARRIER_BUILD_MULTIPLIER = 6;
-function flyFighterHeading(u, heading, dt) {
+function flyFighterHeading(u, heading, dt, bombingApproach = false) {
   const stats = TYPES[u.type];
   // Allow a full turning radius before the boundary, including during a fly-through.
-  const margin = 0.5 + (2 * stats.speed) / stats.turnRate;
+  const margin = bombingApproach ? 0 : 0.5 + (2 * stats.speed) / stats.turnRate;
   let dx = Math.cos(heading),
     dy = Math.sin(heading);
   if (u.x < MAP.left + margin) dx = Math.max(dx, 0.75);
@@ -4556,6 +4556,7 @@ class Battle {
         t.retaliation = u;
     }
     this.reportHit(u,t);
+    if (stats.bombRadius) return; // One impact effect covers the entire blast.
 
     const duration =
       stats.armor || u.type === "rocketeer" || stats.naval ? 0.32 : 0.18;
@@ -4601,6 +4602,25 @@ class Battle {
       ship.aaReadyAt = this.time + weapon.reload;
       this.hit(ship, target, 1, ship, weapon.damage, true);
     }
+  }
+  dropBomb(u, target, targets) {
+    const stats = TYPES[u.type];
+    const tiles = target.savedTiles || TYPES[target.type].tiles;
+    const overhead = tiles
+      ? Math.abs(u.x - target.x) <= tiles[0] / 2 && Math.abs(u.y - target.y) <= tiles[1] / 2
+      : distance(u, target) <= Math.max(0.3, unitRadius(target.type));
+    if (u.cool || !overhead || !canEngage(u, target)) return false;
+    u.cool = stats.reload;
+    this.hit(u, target);
+    for (const foe of targets[u.team === "ally" ? "enemy" : "ally"]) {
+      if (foe !== target && foe.hp > 0 && canEngage(u, foe) && distance(u, foe) <= stats.bombRadius)
+        this.hit(u, foe, 0.6);
+    }
+    this.shots.push({
+      source: u.type, x: u.x, y: u.y, z: unitAltitude(u), tx: u.x, ty: u.y, tz: 0,
+      bombRadius: stats.bombRadius, life: 0.5, duration: 0.5,
+    });
+    return true;
   }
   fireVolley(u, t, targets) {
     const stats = TYPES[u.type],
@@ -4674,10 +4694,16 @@ class Battle {
           Math.atan((distance(u, u.orbit) - radius) / radius);
       }
     }
-    flyFighterHeading(u, heading, dt);
+    flyFighterHeading(u, heading, dt, stats.bombRadius && target && !u.passLeft);
     if (!target) return;
     const d = distance(u, target);
     if (u.passLeft > 0) u.passLeft = Math.max(0, u.passLeft - stats.speed * dt);
+    if (stats.bombRadius) {
+      if (!u.passLeft && (this.dropBomb(u, target, targets) ||
+          (d < stats.speed / stats.turnRate * 1.5 && !onFighterNose(u, target))))
+        u.passLeft = stats.speed / stats.turnRate * 4;
+      return;
+    }
     if (!u.cool && d <= stats.range && onFighterNose(u, target)) {
       this.fireVolley(u, target, targets);
     }

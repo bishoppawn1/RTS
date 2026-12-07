@@ -2130,7 +2130,7 @@ test("fighters keep airspeed, bank, cross and make repeated nose-aligned firing 
 test("fixed-wing aircraft survive isolated counters and fire repeatedly on approach", () => {
   for (const [type, opponent] of [
     ["interceptor", "helicopter"], ["twinTail", "helicopter"],
-    ["strikeJet", "rocketeer"], ["bomber", "rocketeer"],
+    ["strikeJet", "rocketeer"],
   ]) {
     const b = new Battle();
     b.units = [];
@@ -4260,15 +4260,52 @@ test("fixed-force missions preserve their roster and repair budget through saves
   assert(!legacy.fixedForces && legacy.homeAnchor === legacy.hq && legacy.sites.length);
 });
 
-test("bomber passes damage clustered ground enemies and spare aircraft and ships", () => {
-  const b = game();
-  const bomber = b.spawn("bomber", {x: 0, y: 0});
-  const foes = ["tank", "tank", "interceptor", "patrolBoat"].map((type, i) =>
-    b.spawn(type, {x: 3, y: i * 0.2}, "enemy"));
-  const before = foes.map(o => o.hp);
-  bomber.cool = 0;
-  b.fireVolley(bomber, foes[0], {ally: [bomber], enemy: foes});
-  assert.deepEqual(foes.map((o, i) => before[i] - o.hp), [64, 32, 0, 0]);
+test("bombs drop vertically over the target and damage eligible enemies within the ground blast", () => {
+  const b = new Battle();
+  b.units = [];
+  b.nextDecision = Infinity;
+  const bomber = b.spawn("bomber", {x: -18, y: -20});
+  const target = b.spawn("tank", {x: -10, y: -20}, "enemy");
+  const victims = [
+    b.spawn("rocketeer", {x: -10, y: -17.1}, "enemy"),
+    b.spawn("tank", {x: -10, y: -16.5}, "enemy"),
+    b.spawn("interceptor", target, "enemy"),
+    b.spawn("patrolBoat", target, "enemy"),
+    b.spawn("tank", target),
+  ];
+  const hostiles = [target, ...victims.slice(0, 4)];
+  const targets = {ally: [bomber, victims[4]], enemy: hostiles};
+  b.command([bomber], target, target);
+  for (let i = 0; i < 400 && !b.shots.length; i++) b.flyFighter(bomber, target, targets, 0.05);
+  assert.equal(b.shots.length, 1);
+  const bomb = b.shots[0];
+  assert.equal(bomb.x, bomb.tx);
+  assert.equal(bomb.y, bomb.ty);
+  assert(Math.hypot(bomb.tx - target.x, bomb.ty - target.y) <= 0.48);
+  assert.equal(target.maxHp - target.hp, 110);
+  assert.deepEqual(victims.map(o => o.maxHp - o.hp), [66, 0, 0, 0, 0]);
+  assert(bomber.passLeft > 0);
+});
+
+test("bombers turn for another overhead pass and can bomb a target at the map edge", () => {
+  const { left } = vm.runInContext("MAP", runtime);
+  for (const x of [-10, left + 1]) {
+    const b = new Battle();
+    b.units = [];
+    b.nextDecision = Infinity;
+    const bomber = b.spawn("bomber", {x: x + 6, y: -20});
+    const target = b.spawn("heavyTank", {x, y: -20}, "enemy");
+    b.command([bomber], target, target);
+    let hits = 0;
+    for (let i = 0; i < 600 && hits < 2; i++) {
+      const oldHp = target.hp;
+      b.tick(0.05);
+      if (oldHp === target.hp) continue;
+      assert(Math.hypot(target.x - bomber.x, target.y - bomber.y) <= 0.57);
+      hits++;
+    }
+    assert.equal(hits, 2);
+  }
 });
 
 test("construction earns only newly built HP and preserves damage through save and completion", () => {
