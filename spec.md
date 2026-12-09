@@ -190,6 +190,8 @@ Attacking trucks, extractors, refineries, or producers interrupts the enemy’s 
 
 Each extractor holds up to 160 units. One truck loads at a time. A hauler takes up to 60 units after a one-second loading interval and drives to its refinery at 2.5 tiles per second. Resources enter the player’s stockpile on delivery.
 
+A completed land or sea refinery can exchange the commander’s stockpiled resources immediately. **Buy oil (I)** spends 60 metal for 20 oil. **Buy metal (K)** spends 20 oil for 40 metal. Each order trades one batch, even with multiple refineries selected. Only deposits delivered by haulers count toward delivery objectives and statistics.
+
 Select a completed refinery and open **Hauler routes (L)** to see reserves, each assigned truck’s current load, and its destination. Choose a specific operating extractor or return a truck to automatic collection. Haulers automatically choose an operating extractor, weighing available reserves against estimated travel time and loads claimed by waiting trucks. To dedicate a truck to metal or oil, select it and right-click the mine or well, or use **Assign route**. A loaded truck delivers its existing cargo before starting a newly assigned route.
 
 ## Repairs

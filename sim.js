@@ -1,4 +1,8 @@
 "use strict";
+const RESOURCE_TRADES = {
+  buyOil: {from: "metal", cost: 60, to: "oil", amount: 20},
+  buyMetal: {from: "oil", cost: 20, to: "metal", amount: 40},
+};
 const TYPES = {
   hq: { name: "Command HQ", hp: 1600 },
   enemyHQ: { name: "Enemy outpost", hp: 820 },
@@ -1871,6 +1875,23 @@ class Battle {
   }
   stock(team) {
     return team === "enemy" ? this.enemyStock : this;
+  }
+  tradeBlock(refinery, type) {
+    if (!Object.hasOwn(RESOURCE_TRADES, type)) return "Unknown exchange";
+    if (this.end) return "Operation complete";
+    if (!this.facilities.includes(refinery) || refinery.team !== "ally" ||
+        !["refinery", "seaRefinery"].includes(refinery.type) || !refinery.built || refinery.hp <= 0)
+      return "Select an operating friendly refinery";
+    const trade = RESOURCE_TRADES[type];
+    const missing = Math.ceil(trade.cost - this[trade.from]);
+    return missing > 0 ? "Need " + missing + " more " + trade.from : "";
+  }
+  exchange(refinery, type) {
+    if (this.tradeBlock(refinery, type)) return false;
+    const {from, cost, to, amount} = RESOURCE_TRADES[type];
+    this[from] -= cost;
+    this[to] += amount;
+    return true;
   }
   canBuy(type, team = "ally", count = 1) {
     const [metal, oil] = (TYPES[type] || PROJECTS[type]).cost,

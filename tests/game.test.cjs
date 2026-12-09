@@ -47,6 +47,48 @@ function plot(b, type, near = b.hq) {
       Math.hypot(near.x - c.x, near.y - c.y),
   )[0];
 }
+test("refineries exchange one affordable batch without recording a delivery", () => {
+  const b = game("tidewater");
+  const refinery = b.refineries()[0];
+  const sea = b.build(plot(b, "seaRefinery"), "seaRefinery");
+  assert(sea);
+  b.metal = 60;
+  assert.equal(b.exchange(sea, "buyOil"), false);
+  assert.equal(b.exchange(b.hq, "buyOil"), false);
+  assert.equal(b.exchange(b.refineries("enemy")[0], "buyOil"), false);
+  assert.equal(b.exchange(refinery, "unknown"), false);
+  assert(b.exchange(refinery, "buyOil"));
+  assert.equal(b.metal, 0);
+  assert.equal(b.oil, 20);
+  assert.equal(b.exchange(refinery, "buyOil"), false);
+  b.updateBuildings(TYPES.seaRefinery.buildTime);
+  assert(b.exchange(sea, "buyMetal"));
+  assert.equal(b.metal, 40);
+  assert.equal(b.oil, 0);
+  assert.equal(b.exchange(refinery, "buyMetal"), false);
+  assert.equal(b.stats.ally.oilDelivered, 0);
+  assert.equal(b.stats.ally.metalDelivered, 0);
+  assert.equal(b.oilDelivered, false);
+  const view = {camera:{x:0,y:0,zoom:1}, selection:[refinery]};
+  const saved = unpackCheckpoint(packCheckpoint(b,view)).battle;
+  assert.equal(saved.metal,40);
+  assert.equal(saved.oil,0);
+});
+
+test("Versus exchanges spend only the issuing commander's stockpile", () => {
+  const m = versusGame(2, "fourCorners");
+  const first = m.refineries()[0];
+  const initial = {metal:m.metal, oil:m.oil};
+  m.forSeat(1, () => {
+    assert.equal(m.exchange(first,"buyOil"),false);
+    assert(m.exchange(m.refineries()[0],"buyOil"));
+    assert.equal(m.metal,initial.metal-60);
+    assert.equal(m.oil,initial.oil+20);
+  });
+  assert.equal(m.metal,initial.metal);
+  assert.equal(m.oil,initial.oil);
+});
+
 test("grid construction reserves the footprint and grants exactly one truck at completion", () => {
   const b = game(),
     site = plot(b, "refinery");

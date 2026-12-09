@@ -182,13 +182,21 @@ const orders = {
     hint: "Choose a site",
   },
 };
+for (const [type, trade] of Object.entries(RESOURCE_TRADES)) {
+  orders[type] = {
+    name: "Buy " + trade.to,
+    key: type === "buyOil" ? "I" : "K",
+    icon: trade.to,
+    hint: trade.cost + " " + trade.from + " → " + trade.amount + " " + trade.to,
+  };
+}
 function contextTypes() {
   const o = selected[0];
   if (o?.team === "ally" && TYPES[o.type].research)
     return Object.keys(PROJECTS).filter(
       (k) => PROJECTS[k].facility === o.type && !PROJECTS[k].legacy,
     );
-  if (sim.canRally(o) && ["refinery", "seaRefinery"].includes(o.type)) return ["dispatch", "rally"];
+  if (sim.canRally(o) && ["refinery", "seaRefinery"].includes(o.type)) return ["dispatch", "rally", ...Object.keys(RESOURCE_TRADES)];
   if (sim.fixedForces && sim.canRally(o)) return ["rally"];
   if (sim.canRally(o)) return [...(TYPES[o.type].produces || []), "rally"];
   const units = selected.filter(
@@ -216,6 +224,7 @@ function contextTypes() {
   ];
 }
 function locked(type) {
+  if (Object.hasOwn(RESOURCE_TRADES, type)) return sim.tradeBlock(selected[0], type);
   if (PROJECTS[type]) return sim.researchBlock(selected[0], type);
   if (
     type === "launchWing" &&
@@ -368,6 +377,7 @@ function drawCards(host, types) {
         " tiles/s" +
         (u.bombRadius ? " · " + u.bombRadius + " tile blast radius" : u.range ? " · " + u.range + " tiles reach" : "");
     }
+    if (Object.hasOwn(RESOURCE_TRADES, type)) b.title = order.name + " (" + order.key + ") · " + order.hint;
     if (type === "autoLaunch") b.title = "Toggle automatic fighter defense (C)";
     if (type === "dispatch")
       b.title = "Manage this refinery’s hauler routes (L)";
@@ -695,6 +705,14 @@ function action(type) {
     if (sim.startResearch(selected[0], type))
       notify(PROJECTS[type].name + " research started");
     ui();
+    return;
+  }
+  if (Object.hasOwn(RESOURCE_TRADES, type)) {
+    if (sim.exchange(selected[0], type)) {
+      cancelMode();
+      notify("Exchanged " + orders[type].hint);
+      ui();
+    }
     return;
   }
   if (type === "dispatch") {
@@ -1663,7 +1681,7 @@ function order(ground, obj, kind = "context", append = false) {
   );
 }
 function instantCoopAction(type) {
-  return !!(PROJECTS[type] || TYPES[type]?.trainTime ||
+  return !!(Object.hasOwn(RESOURCE_TRADES, type) || PROJECTS[type] || TYPES[type]?.trainTime ||
     ["autoLaunch", "recoverWing", "holdPosition", "halt", "repair"].includes(type));
 }
 function sendCoopCommand(command) {
@@ -1691,7 +1709,10 @@ function applyCoopCommand(cmd, mine) {
       order(cmd.ground, target && sim.spotted(target) ? target : null, cmd.order, cmd.append === true);
     } else if (cmd.kind === "action" && contextTypes().includes(cmd.type) && instantCoopAction(cmd.type)) {
       feedback = locked(cmd.type);
-      if (!feedback) action(cmd.type);
+      if (!feedback) {
+        action(cmd.type);
+        if (Object.hasOwn(RESOURCE_TRADES, cmd.type)) feedback = "Exchanged " + orders[cmd.type].hint;
+      }
     } else if (cmd.kind === "build" && buildTypes().includes(cmd.type) && validPoint(cmd.ground)) {
       const site = TYPES[cmd.type].tiles ? cmd.ground : sim.sites.find(s => s.id === cmd.site && sim.spotted(s));
       built = sim.build(site, cmd.type);
