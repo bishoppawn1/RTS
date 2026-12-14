@@ -13,6 +13,22 @@ async function checkLobby() {
   });
   const pages = [];
   const errors = [];
+  async function placeBuilding(guest, type) {
+    await guest.click('#buildCards [data-type="' + type + '"]');
+    const plot = await guest.evaluate(type => {
+      const rect = canvas.getBoundingClientRect();
+      for (let dx = -8; dx <= 8; dx++)
+        for (let dy = -8; dy <= 8; dy++) {
+          const p = sim.footprint(type, {x: sim.hq.x + dx, y: sim.hq.y + dy});
+          if (!p.valid) continue;
+          const [x,y] = field.p.screen(p.x,p.y);
+          if (document.elementFromPoint(rect.left+x, rect.top+y) === canvas)
+            return [rect.left+x, rect.top+y];
+        }
+    }, type);
+    assert(plot);
+    await guest.mouse.click(...plot);
+  }
   async function commander() {
     const page = await browser.newPage({ viewport: { width: 980, height: 780 } });
     page.on("pageerror", (error) => errors.push(error.message));
@@ -62,6 +78,14 @@ async function checkLobby() {
           sim.units.find(u => u.seat === seat && u.type === "tank").maxHp)), [155, 230]);
         const special = page === host ? "forge" : "observatory";
         await page.locator('#buildCards [data-type="' + special + '"]').waitFor();
+        assert.equal(await page.locator('#buildCards [data-type="siegeBattery"]').count(), page === host ? 0 : 1);
+      }
+      const guest = pages[1];
+      for (const type of ["siegeBattery", "observatory"]) {
+        if (await guest.locator("#buildMenu").isHidden()) await guest.click("#openBuild");
+        await placeBuilding(guest, type);
+        for (const page of pages)
+          await page.waitForFunction(type => sim.facilities.some(b => b.seat === 1 && b.type === type), type);
       }
       assert.deepEqual(errors,[]);
       return;
@@ -113,20 +137,7 @@ async function checkLobby() {
       assert.deepEqual(await guest.evaluate(() => sim.structures.filter(b => b.team === "ally" && b.built)
         .map(b => b.type).sort()), ["hq","metal","refinery"]);
       await guest.click("#openBuild");
-      await guest.click('#buildCards [data-type="barracks"]');
-      const plot = await guest.evaluate(() => {
-        const rect = canvas.getBoundingClientRect();
-        for (let dx = -8; dx <= 8; dx++)
-          for (let dy = -8; dy <= 8; dy++) {
-            const p = sim.footprint("barracks", {x: sim.hq.x + dx, y: sim.hq.y + dy});
-            if (!p.valid) continue;
-            const [x,y] = field.p.screen(p.x,p.y);
-            if (document.elementFromPoint(rect.left+x, rect.top+y) === canvas)
-              return [rect.left+x, rect.top+y];
-          }
-      });
-      assert(plot);
-      await guest.mouse.click(...plot);
+      await placeBuilding(guest, "barracks");
       await guest.waitForFunction(() => sim.facilities.some(b => b.seat === 1 && b.type === "barracks" && b.built));
       const barracks = await guest.evaluate(() => {
         const obj = sim.facilities.find((o) => o.type === "barracks" && o.team === "ally");

@@ -4633,6 +4633,7 @@ test("factions restrict construction, train both specialists and survive checkpo
     const point = plot(b, building);
     for (const other of ["bastion","observatory","forge"])
       if (other !== building) assert.equal(b.build(point, other), null);
+    if (id !== "farwatch") assert.equal(b.build(point, "siegeBattery"), null);
     const producer = b.build(point, building);
     b.updateBuildings(15);
     for (const type of TYPES[building].produces) assert(b.train(producer, type));
@@ -4649,10 +4650,10 @@ test("factions restrict construction, train both specialists and survive checkpo
     assert.equal(lab.queue[0].left, time - 2);
     assert.equal(patient.maxHp - patient.hp, id === "ironclad" ? 30 : 50);
     if (id === "farwatch") {
-      const target = battle.spawn("tank", {x: lab.x + 12, y: lab.y}, "enemy");
+      const target = battle.spawn("tank", {x: lab.x + 7, y: lab.y}, "enemy");
       battle.units = [target];
       battle.tick(0.05);
-      assert.equal(target.maxHp - target.hp, 34);
+      assert.equal(target.hp, target.maxHp);
       assert.equal(lab.x, producer.x);
     }
     battle.updateBuildings(20);
@@ -4711,4 +4712,29 @@ test("Farwatch tanks prioritize structures and fire beyond standard tank reach",
   assert.equal(factory.maxHp - factory.hp, 48);
   assert.equal(enemy.hp, enemy.maxHp);
   assert.equal(tank.x, 0);
+});
+
+test("Farwatch can build and fire a siege battery without a producer", () => {
+  const b = game();
+  b.hq.faction = "farwatch";
+  const battery = b.build(plot(b, "siegeBattery"), "siegeBattery");
+  const target = b.spawn("tank", {x: battery.x + 12, y: battery.y}, "enemy");
+  b.units = [target];
+  b.tick(0.05);
+  assert.equal(target.hp, target.maxHp);
+  b.updateBuildings(14);
+  b.oil = b.metal = 1000;
+  assert(!b.train(battery, "kite"));
+  assert(!b.train(battery, "outrider"));
+  b.tick(0.05);
+  assert.equal(target.maxHp - target.hp, 34);
+  battery.cool = 0;
+  battery.engagement = null;
+  const factory = b.make("factory", {x: battery.x + 13, y: battery.y}, "enemy");
+  factory.built = true;
+  b.fight(battery, {enemy: [factory], ally: []}, 0.05);
+  assert.equal(factory.maxHp - factory.hp, 80);
+  assert.equal(battery.cool, 4);
+  assert.equal(TYPES.observatory.damage, undefined);
+  assert.equal(TYPES.siegeBattery.produces, undefined);
 });

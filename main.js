@@ -100,7 +100,9 @@ function buildTypes() {
   if (sim.operation.coastal) types.push("navalBureau");
   types.push("airTurret");
   if (sim.operation.coastal) types.push("seaTurret");
-  types.push(factionFor(sim.hq).building);
+  const {building, battery} = factionFor(sim.hq);
+  types.push(building);
+  if (battery) types.push(battery);
   return types;
 }
 const orders = {
@@ -668,7 +670,7 @@ function cards() {
   if (!commands.length)
     $("cards").textContent =
       TYPES[selected[0]?.type]?.defense
-        ? TYPES[selected[0].type].role + " automatically."
+        ? "Fires automatically. " + TYPES[selected[0].type].role + "."
         : "Select a friendly unit or building.";
   if (!$("buildMenu").hidden) drawCards($("buildCards"), buildTypes());
 }

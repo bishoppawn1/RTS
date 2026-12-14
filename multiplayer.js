@@ -17,8 +17,11 @@ function factionPicker(id, initial, onChange) {
     const faction = FACTIONS[key];
     const building = TYPES[faction.building];
     row.style.borderColor = faction.color;
-    description.textContent = faction.trait + ". " + building.name + " · " + building.role + ". Trains " +
-      building.produces.map(type => TYPES[type].name).join(" and ") + ".";
+    const battery = TYPES[faction.battery];
+    const units = building.produces.map(type => TYPES[type].name).join(" and ");
+    const ability = battery || building;
+    description.textContent = faction.trait + ". " + ability.name + " · " + ability.role + ". " +
+      (battery ? building.name + " trains " : "Trains ") + units + ".";
   }
   select.onchange = () => {
     show(select.value);
@@ -183,7 +186,7 @@ const coop = (() => {
     });
   }
   function join(generation) {
-    const c = uplink = peer.connect("iron-basin-v12-" + code, {reliable: true, serialization: "json"});
+    const c = uplink = peer.connect("iron-basin-v13-" + code, {reliable: true, serialization: "json"});
     c.on("data", m => {
       if (version !== generation || !m) return;
       if (m.type === "reject") return fail(m.reason);
@@ -227,7 +230,7 @@ const coop = (() => {
       });
       await library;
       if (generation !== version) return;
-      peer = new Peer(create ? "iron-basin-v12-" + code : undefined);
+      peer = new Peer(create ? "iron-basin-v13-" + code : undefined);
       peer.on("connection", c => incoming(c, generation));
       peer.on("error", e => {
         if (version !== generation) return;

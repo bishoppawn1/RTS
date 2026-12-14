@@ -1427,14 +1427,17 @@ function drawModel(p, type, opts) {
   switch (type) {
     case "bastion":
     case "forge":
-    case "observatory": {
+    case "observatory":
+    case "siegeBattery": {
       const color = FACTIONS[TYPES[type].faction].color;
       const steel = opts.team === "enemy" ? "#965e50" : "#526b68";
-      p.box(-1.48,-0.98,0,2.96,1.96,0.21,"#777f78");
-      p.box(-1.32,-0.86,0.21,2.64,1.72,0.78,steel);
-      p.box(-1.36,-0.9,0.98,2.72,1.8,0.1,color);
-      p.box(1.32,-0.51,0.22,0.04,1.02,0.58,"#27373b");
-      if (type === "observatory") {
+      const half = type === "siegeBattery" ? 1 : 1.5;
+      p.box(-half+0.02,-0.98,0,2*half-0.04,1.96,0.21,"#777f78");
+      p.box(-half+0.18,-0.86,0.21,2*half-0.36,1.72,0.78,steel);
+      p.box(-half+0.14,-0.9,0.98,2*half-0.28,1.8,0.1,color);
+      if (type !== "siegeBattery")
+        p.box(1.32,-0.51,0.22,0.04,1.02,0.58,"#27373b");
+      if (type === "siegeBattery") {
         const base = p.rot;
         p.cyl(0,0,1.08,0.73,0.2,"#27373b",12);
         p.rot = opts.aimAngle ?? base;
@@ -1445,6 +1448,16 @@ function drawModel(p, type, opts) {
           p.box(1.55,y-0.02,1.44,0.21,0.2,0.2,color);
         }
         p.rot = base;
+      } else if (type === "observatory") {
+        // Twin assembly bays with skylights.
+        for (const x of [-1.24, 0.04]) {
+          p.box(x,-0.78,1.08,1.2,1.56,0.28,steel);
+          p.box(x+0.13,-0.62,1.36,0.94,1.24,0.08,"#253d46");
+          for (const y of [-0.5,-0.12,0.26])
+            p.box(x+0.2,y,1.44,0.8,0.2,0.04,"#9dc6cb");
+          p.box(x+0.12,0.86,0.21,0.96,0.04,0.64,"#26363e");
+          p.box(x+0.12,0.9,0.85,0.96,0.04,0.08,color);
+        }
       } else if (type === "forge") {
         for (const x of [-0.85, -0.18, 0.49]) {
           p.cyl(x,-0.28,1.08,0.25,0.86,"#494a47",8);

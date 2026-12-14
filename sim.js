@@ -5,7 +5,7 @@ const RESOURCE_TRADES = {
 };
 const FACTIONS = {
   ironclad: {name: "Ironclad", trait: "Heavy armor and costly, hard-hitting units", building: "bastion", color: "#ffb064"},
-  farwatch: {name: "Farwatch", trait: "Long-range siege and precision attacks", building: "observatory", color: "#74e5ee"},
+  farwatch: {name: "Farwatch", trait: "Long-range siege and precision attacks", building: "observatory", battery: "siegeBattery", color: "#74e5ee"},
   guild: {name: "Foundry Guild", trait: "Cheap, fragile units built for swarming", building: "forge", color: "#f4da70"},
 };
 const FACTION_IDS = Object.keys(FACTIONS);
@@ -21,8 +21,13 @@ const TYPES = {
   observatory: {
     faction: "farwatch", name: "Siege works", panel: "Siege works", plural: "siege works", tiles: [3, 2],
     cost: [180, 0], buildTime: 12, hp: 520, produces: ["outrider", "kite"],
-    range: 13, damage: 34, versusStructure: 80, reload: 4, splash: 1.8, groundOnly: true,
-    role: "Automatically bombards ground targets within 13 tiles, especially buildings",
+    role: "Trains Lancer siege vehicles and Kite aircraft",
+  },
+  siegeBattery: {
+    faction: "farwatch", name: "Siege battery", tiles: [2, 2],
+    cost: [200, 0], buildTime: 14, hp: 520, defense: "ground",
+    range: 13, damage: 34, versusStructure: 80, reload: 4, splash: 1.8,
+    role: "Bombards ground targets within 13 tiles, especially buildings",
   },
   forge: {
     faction: "guild", name: "Turbo forge", panel: "Turbo forge", plural: "turbo forges", tiles: [3, 2],
@@ -2258,11 +2263,12 @@ class Battle {
     );
   }
   build(site, type, team = "ally") {
+    const faction = factionFor(team === "ally" ? this.hq : this.enemy);
     if (
       this.fixedForces || this.end ||
       !site ||
       !TYPES[type]?.buildTime ||
-      (TYPES[type].faction && factionFor(team === "ally" ? this.hq : this.enemy).building !== type) ||
+      (TYPES[type].faction && type !== faction.building && type !== faction.battery) ||
       (TYPES[type].coastal && !this.operation.coastal) ||
       !this.canBuy(type, team)
     )
@@ -4706,10 +4712,12 @@ class Battle {
       pattern.splice(2, 0, "patrolBoat");
       pattern.push("monitor");
     }
-    const specialty = factionFor(this.enemy).building;
+    const {building: specialty, battery} = factionFor(this.enemy);
     if (this.enemy.faction && !this.operation.scenario && this.recruitIndex >= 6) {
       if (!buildings.some(b => b.type === specialty) && this.enemyStock.metal >= 400)
         this.enemyConstruction(specialty);
+      else if (battery && !buildings.some(b => b.type === battery) && this.enemyStock.metal >= 400)
+        this.enemyConstruction(battery);
       if (buildings.some(b => b.type === specialty && b.built))
         pattern.push(...TYPES[specialty].produces);
     }
@@ -5517,12 +5525,15 @@ class VersusMatch extends Battle {
     const acrossWater = this.nav && this.nav.groundRegion(this.nav.snap(this.hq)) !==
       this.nav.groundRegion(this.nav.snap(rival.hq));
     const priorities = acrossWater ? ["factory", "helipad", "barracks"] : ["factory", "barracks", "helipad"];
-    const specialty = factionFor(this.hq).building;
-    if (ai.recruits >= 6) priorities.push(specialty);
+    const {building: specialty, battery} = factionFor(this.hq);
+    if (ai.recruits >= 6) {
+      priorities.push(specialty);
+      if (battery) priorities.push(battery);
+    }
     const missing = priorities.find(type => !base.some(b => b.type === type));
     if (missing && this.canBuy(missing)) {
       // Try the former production plots first, then spread out around the HQ.
-      const offsets = { [specialty]: [5, -8], factory: [-5, -4], barracks: [5, -4], helipad: [-5, 1] };
+      const offsets = { siegeBattery: [0, -8], [specialty]: [5, -8], factory: [-5, -4], barracks: [5, -4], helipad: [-5, 1] };
       const [x, y] = offsets[missing];
       let facility = this.build({x: this.hq.x + x, y: this.hq.y + y}, missing);
       for (let dy = -10; dy <= 10 && !facility; dy++)
@@ -5544,7 +5555,7 @@ class VersusMatch extends Battle {
     const available = plan.filter(type => base.some(b => TYPES[b.type].produces?.includes(type)));
     const type = available.length && available[ai.recruits % available.length];
     const building = type && base.find(b => b.built && !b.queue.length && TYPES[b.type].produces?.includes(type));
-    const savingForProduction = missing && missing !== specialty && !this.canBuy(missing);
+    const savingForProduction = missing && missing !== specialty && missing !== battery && !this.canBuy(missing);
     if (!savingForProduction && own.length < (this.hq.faction === "guild" ? 56 : 36) && building && this.train(building,type)) ai.recruits++;
 
     const threat = this.units.find(u => u.team === "enemy" && u.hp > 0 && this.spotted(u) && distance(u,this.hq) < 20);
