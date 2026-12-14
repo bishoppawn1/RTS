@@ -55,6 +55,11 @@ class Painter {
       y *= this.modelSize.y;
       z *= this.modelSize.z;
     }
+    if (this.projectShadow) {
+      x += z * 0.79;
+      y -= z * 0.19;
+      z = 0;
+    }
     if (this.bank) {
       const height = z - 0.3;
       const side = y * this.bank.cos + height * this.bank.sin;
@@ -141,16 +146,23 @@ class Painter {
     for (let i = 0; i < 4; i++) {
       let j = (i + 1) % 4;
       if (tops[j][0] - tops[i][0] < 0) {
-        let n = this.rot + (i * Math.PI) / 2;
-        this.shape(
-          [bots[i], bots[j], tops[j], tops[i]],
-          tone(col, 0.7 + 0.14 * Math.cos(n)),
-        );
+        const n = this.rot + (i * Math.PI) / 2;
+        const light = Math.round((0.68 - 0.19 * Math.cos(n) - 0.12 * Math.sin(n)) * 32) / 32;
+        let side = tone(col, light);
+        if (!this.projectShadow && h * this.scale > 10) {
+          const shade = this.c.createLinearGradient(...tops[i], ...bots[i]);
+          shade.addColorStop(0, tone(col, light * 0.76));
+          shade.addColorStop(0.18, side);
+          shade.addColorStop(1, tone(col, light * 0.77));
+          side = shade;
+        }
+        this.shape([bots[i], bots[j], tops[j], tops[i]], side);
       }
     }
-    this.shape(tops, col);
+    const bevel = !this.projectShadow && Math.min(w,d) * this.scale > 8;
+    this.shape(tops, col, bevel ? "#fff7da55" : null, 0.85);
   }
-  cyl(x, y, z, r, h, col, n = 12, r2 = r) {
+  cyl(x, y, z, r, h, col, n = 12, r2 = r, capped = true) {
     let top = [],
       bot = [];
     for (let i = 0; i < n; i++) {
@@ -166,23 +178,41 @@ class Painter {
           tone(
             col,
             Math.round(
-              (0.66 + 0.22 * Math.sin((i / n) * 6.28 + this.rot)) * 16,
+              (0.69 + 0.26 * Math.sin((i / n) * 6.28 + this.rot - 0.66)) * 16,
             ) / 16,
           ),
         );
     }
-    this.shape(top, col);
+    if (capped)
+      this.shape(top, col, r2 * this.scale > 6 && !this.projectShadow ? "#fffadc70" : null, 0.85);
   }
   shadow(w, d, offset = 0.15) {
-    this.poly(
-      [
-        [-w / 2 + offset, -d / 2 + 0.12],
-        [w / 2 + offset, -d / 2 + 0.12],
-        [w / 2 + offset, d / 2 + 0.32],
-        [-w / 2 + offset, d / 2 + 0.32],
-      ],
-      "rgba(45,48,35,.24)",
-    );
+    if (this.projectShadow) return;
+    const [cx,cy] = this.point(0,0);
+    const [ax,ay] = this.point(w*0.74,0);
+    const [bx,by] = this.point(0,d*0.77);
+    const c = this.c;
+    c.save();
+    c.transform(ax-cx,ay-cy,bx-cx,by-cy,cx + offset*this.scale*0.65,cy + offset*this.scale*0.4);
+    const shade = c.createRadialGradient(0,0,0,0,0,1);
+    shade.addColorStop(0,"#0b1b21b8");
+    shade.addColorStop(0.54,"#11201f85");
+    shade.addColorStop(1,"#11201f00");
+    c.fillStyle = shade;
+    c.fillRect(-1,-1,2,2);
+    c.restore();
+  }
+  // Bake a flat silhouette from model geometry before painting the lit sprite.
+  castShadow(draw) {
+    const c = this.c;
+    this.projectShadow = true;
+    draw();
+    this.projectShadow = false;
+    c.save();
+    c.globalCompositeOperation = "source-in";
+    c.fillStyle = "#15262f56";
+    c.fillRect(0,0,c.canvas.width,c.canvas.height);
+    c.restore();
   }
 }
 function crate(p, x, y, z = 0, c = "#a79b71") {
@@ -225,16 +255,16 @@ function dish(p, x, y, z) {
   p.line([x, y, z + 0.45], [x, y - 0.22, z + 0.88], "#6d756b", 0.035);
 }
 function hqModel(p, enemy = false) {
-  const green = enemy ? "#a05e47" : "#607f78",
-    light = enemy ? "#b37c5d" : "#7f9b89",
-    dark = "#525c55";
+  const green = enemy ? "#b64c37" : "#287d7b",
+    light = enemy ? "#eb7754" : "#55c2b3",
+    dark = "#344951";
   p.shadow(3.25, 2.8, 0.38);
   p.box(-1.55, -1.25, 0, 3.1, 2.5, 0.12, "#a5a58f");
   p.box(-1.39, -1.12, 0.12, 0.34, 0.42, 1.12, dark);
   p.box(-1.38, -0.96, 0.12, 2.52, 1.85, 0.62, "#aaa990");
   p.box(-1.47, -1.04, 0.73, 2.7, 2.04, 0.11, green);
   p.box(-1.33, -0.94, 0.84, 2.44, 1.82, 0.08, "#a4ae9c");
-  p.box(-1.2, -0.82, 0.9, 1.44, 1.3, 0.6, "#85978b");
+  p.box(-1.2, -0.82, 0.9, 1.44, 1.3, 0.6, "#a1afa8");
   p.box(-1.24, -0.86, 1.45, 1.54, 1.39, 0.09, dark);
   p.box(-1.27, -0.89, 1.53, 1.6, 1.45, 0.11, light);
   p.box(-1.16, -0.79, 1.64, 1.39, 1.24, 0.035, "#9daa97");
@@ -244,9 +274,22 @@ function hqModel(p, enemy = false) {
     p.box(0.235, -0.7 + i * 0.38, 1.15, 0.035, 0.3, 0.21, "#3e5758");
   vents(p, 0.48, -0.65, 0.925, 4);
   vents(p, 0.48, -0.14, 0.925, 4);
-  dish(p, -0.48, -0.27, 1.67);
+  // Window reflections, roof parapet and a recessed communications platform.
+  for (let i = 0; i < 4; i++)
+    p.line([-1.13+i*0.34,0.515,1.32],[-0.9+i*0.34,0.515,1.32],"#80c9d3",0.034);
+  for (let i = 0; i < 3; i++)
+    p.line([0.274,-0.69+i*0.38,1.32],[0.274,-0.42+i*0.38,1.32],"#57909e",0.034);
+  for (const y of [-0.75,0.36]) p.box(-1.13,y,1.675,1.31,0.045,0.06,dark);
+  p.cyl(-0.48,-0.27,1.68,0.43,0.045,dark,12);
+  dish(p, -0.48, -0.27, 1.72);
   p.line([-1.08, 0.26, 1.65], [-1.08, 0.26, 2.7], "#515c57", 0.035);
-  p.line([-1.08, 0.26, 2.59], [-1.08, 0.26, 2.71], "#d98c5d", 0.06);
+  p.line([-1.08, 0.26, 2.59], [-1.08, 0.26, 2.71], "#ff7846", 0.07);
+  p.poly([[-1.08,0.26,2.53],[-1.51,0.38,2.58],[-1.68,0.39,2.54],[-1.68,0.39,2.23],[-1.49,0.38,2.27],[-1.08,0.26,2.22]],green);
+  p.line([-1.38,0.34,2.55],[-1.38,0.34,2.27],"#ffefc3",0.06);
+  p.box(1.142,-0.79,0.22,0.035,1.42,0.27,dark);
+  for (let j=0; j<5; j++)
+    p.box(1.18,-0.74+j*0.27,0.27,0.022,0.19,0.15,"#6eabb3");
+  p.box(1.14,-0.84,0.54,0.06,1.55,0.075,light);
 
   p.box(-1.32, 0.9, 0.12, 1.45, 0.14, 0.5, "#69756b");
   for (let i = 0; i < 4; i++)
@@ -261,6 +304,9 @@ function hqModel(p, enemy = false) {
     );
   p.box(0.24, 0.92, 0.65, 0.9, 0.3, 0.09, green);
   p.box(0.29, 1.04, 0.02, 0.81, 0.41, 0.08, "#b1ad93");
+  for (const x of [0.32,0.99]) p.box(x,1.057,0.49,0.074,0.04,0.09,"#ffd378");
+  for (let i=0; i<3; i++)
+    p.line([0.38+i*0.23,1.37,0.11],[0.48+i*0.23,1.22,0.11],"#ffce64",0.052);
   crate(p, 1.05, 0.45, 0.12);
   crate(p, 1.04, 0.02, 0.12, "#929a79");
 }
@@ -321,6 +367,13 @@ function mineModel(p) {
   p.box(0.34, -0.86, 0.77, 0.78, 1.37, 0.12, "#6c7c6d");
   vents(p, 0.45, -0.63, 0.89, 4);
   p.box(0.42, 0.43, 0.12, 0.74, 0.4, 0.34, "#6f7568");
+  p.box(-0.77,-0.53,2.28,0.74,0.7,0.045,"#f0b548");
+  p.line([-0.4,-0.18,2.33],[-0.4,-0.18,2.51],"#ff7740",0.055);
+  for (let i=0; i<6; i++) {
+    p.line([-0.98+i*0.21,0.71,0.18],[-0.89+i*0.21,0.71,0.39],"#ffbe42",0.07);
+    p.line([1.064,-0.67+i*0.15,0.3],[1.064,-0.67+i*0.15,0.64],"#444e50",0.045);
+  }
+  for (let i=0; i<4; i++) rock(p,0.52+i*0.15,0.62,0.15,15+i,"#91b4bd");
   crate(p, -0.95, 0.68, 0.13);
 }
 function oilModel(p, t) {
@@ -349,15 +402,25 @@ function resourceModel(p, type) {
         "#9ba49a",
       );
   } else {
-    p.cyl(0, 0, 0.012, 0.64, 0.07, "#665f50", 12);
+    p.shadow(1.44, 1.36);
+    p.cyl(0, 0, 0.012, 0.64, 0.07, "#535756", 12);
+    p.cyl(0, 0, 0.082, 0.57, 0.025, "#827868");
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      p.cyl(Math.cos(a) * 0.46, Math.sin(a) * 0.46, 0.107, 0.042, 0.035, "#c6bd9a", 6);
+    }
     p.cyl(0, 0, 0.08, 0.29, 0.13, "#858779");
     p.cyl(0, 0, 0.21, 0.105, 0.57, "#5b645a");
     p.box(-0.34, -0.09, 0.49, 0.68, 0.18, 0.11, "#7a8273");
     for (let x of [-0.32, 0.24]) p.cyl(x, 0, 0.5, 0.14, 0.065, "#a67b4e");
-    p.cyl(0, 0, 0.78, 0.17, 0.07, "#c0985f");
+    p.cyl(0, 0, 0.78, 0.2, 0.07, "#ea9237");
+    p.cyl(0, 0, 0.85, 0.125, 0.01, "#594b3c");
+    p.line([-0.13, 0, 0.86], [0.13, 0, 0.86], "#f5b64e", 0.04);
+    p.line([0, -0.13, 0.86], [0, 0.13, 0.86], "#f5b64e", 0.04);
   }
 }
-function truckModel(p, cargo = 0, enemy = false) {
+function truckModel(p, cargo, enemy) {
+  const paint = enemy ? "#d47153" : "#50b3ac";
   p.shadow(1.05, 0.52);
   p.box(-0.56, -0.28, 0.16, 1.13, 0.56, 0.13, "#50564f");
   for (const x of [-0.4, -0.13, 0.38])
@@ -366,19 +429,29 @@ function truckModel(p, cargo = 0, enemy = false) {
       p.box(x - 0.049, y - 0.06, 0.075, 0.105, 0.121, 0.1, "#777c70");
     }
   p.box(-0.55, -0.253, 0.28, 0.72, 0.51, 0.22, "#708477");
-  p.box(-0.52, -0.219, 0.5, 0.65, 0.44, 0.02, cargo ? "#a79972" : "#49584f");
+  p.box(-0.52, -0.219, 0.5, 0.65, 0.44, 0.02, cargo ? "#99acaa" : "#34434a");
   for (let i = 0; i < 5; i++)
     p.box(-0.5 + i * 0.14, 0.251, 0.31, 0.026, 0.011, 0.16, "#9d9f89");
   p.box(0.21, -0.25, 0.29, 0.37, 0.5, 0.27, enemy ? "#b47d62" : "#78968c");
   p.box(0.31, -0.23, 0.505, 0.233, 0.46, 0.14, "#405456");
-  p.box(0.2, -0.26, 0.644, 0.36, 0.52, 0.047, enemy ? "#c7997c" : "#93a99a");
-  p.box(0.53, -0.25, 0.3, 0.14, 0.5, 0.14, "#6c8c7e");
+  p.box(0.2, -0.26, 0.644, 0.36, 0.52, 0.047, paint);
+  p.box(0.53, -0.25, 0.3, 0.14, 0.5, 0.14, paint);
+  p.box(0.28,0,0.7,0.12,0.08,0.065,"#ffbf40");
+  for (const y of [-0.268,0.268]) p.line([-0.53,y,0.48],[0.16,y,0.48],"#e6ac4a",0.039);
+  if (cargo === "oil") {
+    for (const x of [-0.37,-0.07]) {
+      p.cyl(x,0,0.52,0.14,0.17,"#e08d36",8);
+      p.cyl(x,0,0.69,0.1,0.012,"#494c44",8);
+    }
+  } else if (cargo) {
+    for (let i=0; i<4; i++) rock(p,-0.42+i*0.14,0,0.145,6+i,"#a8c0c2");
+  }
   p.box(0.66, -0.22, 0.31, 0.02, 0.09, 0.064, "#e2d3a0");
   p.box(0.66, 0.13, 0.31, 0.02, 0.09, 0.064, "#e2d3a0");
 }
 function tankModel(p, type, enemy, aim = p.rot) {
   const hull = p.rot;
-  const col = enemy ? "#a47a5c" : "#838d71";
+  const col = enemy ? "#bf7557" : "#69968b";
   if (type === "recoveryCrawler" || type === "guardTank") {
     p.shadow(1.5, 0.94);
     for (const y of [-0.46, 0.23])
@@ -504,7 +577,7 @@ function shipyardModel(p, built, enemy) {
 }
 function boatModel(p, enemy, underway, type, aboard, cargo) {
   const monitor = type === "monitor";
-  const col = enemy ? "#a87966" : "#788c83";
+  const col = enemy ? "#c67b64" : "#8cabaf";
   const length = TYPES[type].hullLength;
   const beam = length ? length * (type === "battleship" ? 0.15 : 0.13) : 0;
   const hull =
@@ -552,6 +625,8 @@ function boatModel(p, enemy, underway, type, aboard, cargo) {
                 [0.49, 0.33],
                 [-0.92, 0.33],
               ];
+  p.poly(hull.map(([x,y]) => [x+0.12,y+0.03,0]), "#10364b88");
+  p.poly(hull.map(([x,y]) => [x*1.04,y*1.13,0]), "#b7f9f0a3");
   if (underway)
     for (const side of [-1, 1]) {
       p.line(
@@ -577,13 +652,17 @@ function boatModel(p, enemy, underway, type, aboard, cargo) {
         [xx, yy, 0.25],
         [x, y, 0.25],
       ],
-      "#465957",
+      "#324c58",
     );
   }
   p.poly(
     hull.map(([x, y]) => [x, y, 0.25]),
     col,
   );
+  for (let i=0; i<hull.length; i++) {
+    const a = hull[i], b = hull[(i+1)%hull.length];
+    p.line([...a,0.26],[...b,0.26],"#d7e1d6",0.024);
+  }
   if (type === "leviathan") {
     p.box(-1.8,-0.39,0.25,3.8,0.78,0.22,col);
     for (const x of [-1.8,-0.95,0.75,1.55]) {
@@ -744,7 +823,7 @@ function boatModel(p, enemy, underway, type, aboard, cargo) {
   if (monitor) {
     p.box(-1.01, -0.32, 0.25, 0.66, 0.64, 0.28, col);
     p.box(-0.91, -0.28, 0.53, 0.45, 0.56, 0.16, "#526666");
-    p.box(-0.98, -0.33, 0.69, 0.58, 0.66, 0.06, col);
+    p.box(-0.98, -0.33, 0.69, 0.58, 0.66, 0.06, enemy ? "#bb6144" : "#468782");
     p.cyl(-0.29, 0.16, 0.25, 0.14, 0.44, "#4b5b56", 8);
     p.line([-0.71, 0, 0.74], [-0.71, 0, 1.15], "#54665f", 0.045);
     p.line([-0.71, -0.19, 1.03], [-0.71, 0.19, 1.03], "#758279", 0.05);
@@ -757,7 +836,7 @@ function boatModel(p, enemy, underway, type, aboard, cargo) {
   }
   p.box(-0.48, -0.21, 0.25, 0.66, 0.42, 0.25, "#a2ada0");
   p.box(-0.39, -0.19, 0.5, 0.53, 0.38, 0.16, "#566b6a");
-  p.box(-0.44, -0.23, 0.66, 0.61, 0.46, 0.045, col);
+  p.box(-0.44, -0.23, 0.66, 0.61, 0.46, 0.045, enemy ? "#bb6144" : "#468782");
   p.line([-0.32, 0, 0.7], [-0.32, 0, 1.07], "#576a62", 0.037);
   if (type === "rocketBarge") {
     p.box(0.13, -0.34, 0.26, 0.53, 0.68, 0.15, "#556864");
@@ -965,13 +1044,16 @@ function armoredCarModel(p, type, enemy, aim = p.rot) {
     along = Math.cos(turn),
     across = Math.sin(turn);
   const flak = type === "flakCarrier",
-    color = enemy ? "#ad795d" : "#7a917b";
+    color = enemy ? "#d17c5b" : "#62988e";
   p.shadow(1.07, 0.63);
   for (const y of [-0.29, 0.29])
     for (const x of flak ? [-0.44, -0.09, 0.36] : [-0.39, 0.33])
       p.box(x - 0.11, y - 0.055, 0.035, 0.23, 0.11, 0.24, "#37433f");
   p.box(-0.57, -0.265, 0.18, 1.15, 0.53, 0.23, color);
-  p.box(0.1, -0.22, 0.4, 0.31, 0.44, 0.16, "#5b7271");
+  p.box(0.1, -0.22, 0.4, 0.31, 0.44, 0.16, "#344952");
+  p.box(0.09,-0.22,0.56,0.23,0.44,0.045,color);
+  p.box(-0.29,-0.24,0.41,0.11,0.48,0.03,enemy ? "#ff8765" : "#87e7d4");
+  for (const y of [-0.21,0.12]) p.box(0.58,y,0.33,0.03,0.09,0.05,"#ffdc8a");
   if (flak) {
     p.cyl(-0.22, 0, 0.41, 0.25, 0.19, color, 8);
     for (const y of [-0.14, 0.14])
@@ -993,14 +1075,15 @@ function armoredCarModel(p, type, enemy, aim = p.rot) {
   }
 }
 function infantryModel(p, type, enemy = false) {
-  let c = enemy ? "#956d50" : "#667b65";
+  const c = enemy ? "#b46850" : "#48776d";
   p.shadow(0.28, 0.24);
   p.box(-0.105, -0.1, 0, 0.13, 0.11, 0.26, "#495749");
   p.box(0.02, 0.03, 0, 0.13, 0.11, 0.26, "#434f42");
   p.box(-0.11, -0.14, 0.22, 0.23, 0.28, 0.25, c);
   p.box(-0.17, -0.1, 0.27, 0.08, 0.21, 0.19, "#777d64");
   p.cyl(0, 0, 0.46, 0.089, 0.085, "#b09875", 7);
-  p.cyl(-0.008, 0, 0.52, 0.112, 0.07, c, 8, 0.085);
+  p.cyl(-0.008, 0, 0.52, 0.12, 0.078, c, 8, 0.09);
+  for (const y of [-0.17,0.118]) p.box(-0.09,y,0.34,0.18,0.057,0.083,enemy ? "#ff8959" : "#73ddd3");
   if (type === "surgeon") {
     p.box(-0.23, -0.13, 0.27, 0.15, 0.26, 0.25, "#d8dac9");
     p.box(-0.2, 0.13, 0.32, 0.11, 0.03, 0.11, "#5a9c8d");
@@ -1067,30 +1150,18 @@ function rock(p, x, y, r, seed, col) {
 function pine(p, height, seed) {
   let r = random(seed),
     w = height * (0.19 + r() * 0.045);
+  p.shadow(w*2, w*2);
   p.poly(
-    [
-      [-w * 0.4, 0, 0],
-      [w * 0.47, -0.05, 0],
-      [w * 0.9, 0.39 * height, 0],
-      [w * 1.55, 0.58 * height, 0],
-      [-w * 0.55, 0.3 * height, 0],
-    ],
-    "rgba(55,61,43,.22)",
+    [[-w*0.45,0], [w*0.45,-w*0.6], [height*0.45,-w*1.3],
+     [height*0.8,-height*0.19], [height*0.35,w*0.46]],
+    "#142e324d",
   );
   p.box(-0.055, -0.055, 0, 0.11, 0.11, height * 0.35, "#746a51");
-  const colors = [
-    "#526952",
-    "#5f7458",
-    "#758467",
-    "#667a60",
-    "#51694f",
-    "#4d624d",
-    "#607357",
-  ];
-  const tint = 0.84 + r() * 0.24;
-  for (let layer = 0; layer < 3; layer++) {
-    let rad = w * (1 - layer * 0.24),
-      z = height * (0.17 + layer * 0.22);
+  const colors = ["#365f4d", "#476f50", "#587b53", "#678b58"];
+  const tint = 0.88 + r() * 0.22;
+  for (let layer = 0; layer < 4; layer++) {
+    let rad = w * (1.14 - layer * 0.22),
+      z = height * (0.14 + layer * 0.17);
     let base = [];
     for (let i = 0; i < 7; i++) {
       let a = (i / 7) * 6.28 + seed * 0.36;
@@ -1101,13 +1172,14 @@ function pine(p, height, seed) {
       let j = (i + 1) % 7;
       if (p.point(...base[j])[0] < p.point(...base[i])[0])
         p.poly(
-          [base[i], base[j], [0, 0, z + height * (0.47 - layer * 0.015)]],
-          tone(colors[(i + seed) % 7], Math.round(tint * 12) / 12),
+          [base[i], base[j], [0, 0, z + height * (0.44 - layer * 0.03)]],
+          tone(colors[layer], Math.round((tint - base[i][0] / rad * 0.23) * 12) / 12),
         );
     }
   }
 }
-function facilityModel(p, type) {
+function facilityModel(p, type, enemy = false) {
+  const trim = enemy ? "#cf6647" : "#359692";
   p.shadow(2.72, 2.08, 0.26);
   const width = type === "infantrySchool" ? 1.94 : 2.68;
   p.box(-width / 2, -1.02, 0, width, 2.04, 0.12, "#a2a38d");
@@ -1165,16 +1237,27 @@ function facilityModel(p, type) {
     p.box(0.92, 0.38, 0.13, 0.32, 0.36, 0.41, "#a99b70");
   } else if (type === "refinery") {
     for (const x of [-0.78, -0.12]) {
-      p.cyl(x, -0.43, 0.12, 0.31, 1.33, "#afb3a3");
+      p.cyl(x, -0.43, 0.12, 0.31, 1.33, "#c7d1cd");
       for (const z of [0.39, 0.91, 1.39])
-        p.cyl(x, -0.43, z, 0.32, 0.07, "#91714f");
-      p.cyl(x, -0.43, 1.45, 0.3, 0.18, "#b6bdac", 12, 0.14);
+        p.cyl(x, -0.43, z, 0.325, 0.07, "#d98539", 12, 0.325, false);
+      p.cyl(x, -0.43, 1.45, 0.3, 0.18, "#d8ded3", 12, 0.14);
+      p.cyl(x,-0.43,1.63,0.112,0.07,"#526269");
+      for (const y of [-0.61,-0.51]) p.line([x+0.3,y,0.18],[x+0.3,y,1.44],"#637780",0.036);
     }
     p.cyl(0.77, -0.38, 0.12, 0.4, 0.75, "#829384");
     p.line([-0.77, -0.44, 1.56], [-0.12, -0.44, 1.56], "#8e9587", 0.09);
+    p.cyl(0.77, -0.38, 0.57, 0.405, 0.12, trim, 12, 0.405, false);
+    p.cyl(0.77,-0.38,0.87,0.35,0.065,"#b4c1bc");
+    p.cyl(0.77,-0.38,0.935,0.13,0.04,"#576a68");
+    p.line([0.77,-0.38,0.98],[0.77,0.48,0.98],"#ecac4e",0.065);
+    p.line([0.77,0.48,0.98],[0.77,0.48,0.46],"#ecac4e",0.065);
     p.box(-1.14, 0.15, 0.12, 1.12, 0.64, 0.48, "#7e8978");
+    p.box(-1.16,0.12,0.55,1.16,0.71,0.06,trim);
+    for (let i=0; i<5; i++) p.box(-1.05+i*0.2,0.79,0.28,0.125,0.02,0.15,"#40575d");
     vents(p, -1, 0.25, 0.6, 6);
     p.box(0.22, 0.18, 0.12, 0.71, 0.55, 0.41, "#9c926d");
+    p.box(0.18,0.14,0.53,0.79,0.63,0.065,trim);
+    for (let i=0; i<4; i++) p.line([0.3+i*0.16,0.77,0.2],[0.36+i*0.16,0.77,0.46],"#ffbe42",0.055);
     for (let i = 0; i < 4; i++)
       p.box(0.62 + i * 0.16, 0.83, 0.13, 0.08, 0.1, 0.025, "#dfbd72");
   } else if (type === "barracks") {
@@ -1217,11 +1300,11 @@ function facilityModel(p, type) {
         [-0.68, 0.86, 1.38],
         [-1.18, 0.86, 1.19],
       ],
-      "#adc99a",
+      trim,
     );
   } else {
     p.box(-1.15, -0.86, 0.12, 2.28, 1.66, 0.85, "#899483");
-    p.box(-1.23, -0.94, 0.94, 2.46, 1.84, 0.13, "#697f75");
+    p.box(-1.23, -0.94, 0.94, 2.46, 1.84, 0.13, trim);
     for (let i = 0; i < 3; i++)
       p.box(-1.08 + i * 0.72, -0.71, 1.07, 0.53, 1.38, 0.12, "#9aa797");
     p.box(1.13, -0.62, 0.13, 0.03, 1.1, 0.63, "#485950");
@@ -1277,7 +1360,7 @@ function drawModel(p, type, opts) {
         for (const y of [-0.97, 0.73]) p.box(-1.45, y, 0, 2.9, 0.24, 0.23, "#446b78");
         if (metal) mineModel(p);
         else if (type === "offshoreOil") oilModel(p, opts.time || 0);
-        else facilityModel(p, "refinery");
+        else facilityModel(p, "refinery", opts.team === "enemy");
         for (const x of [-1.28, 1.18]) p.cyl(x, 0.86, 0.19, 0.085, 0.26, "#eabd73");
       }
       break;
@@ -1290,7 +1373,7 @@ function drawModel(p, type, opts) {
     case "avionicsLab":
     case "navalBureau":
     case "barracks":
-      facilityModel(p, type);
+      facilityModel(p, type, opts.team === "enemy");
       if (opts.team === "enemy")
         p.box(0.65, 0.9, 0.12, 0.52, 0.1, 0.18, "#b16e55");
       break;
@@ -1347,7 +1430,7 @@ function drawModel(p, type, opts) {
         : oilModel(p, opts.time || 0);
       break;
     case "truck":
-      truckModel(p, opts.cargo, opts.team === "enemy");
+      truckModel(p, opts.cargo && (opts.cargoType || "metal"), opts.team === "enemy");
       break;
     case "shipyard":
       shipyardModel(p, opts.built !== false, opts.team === "enemy");

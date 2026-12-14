@@ -40,26 +40,23 @@ function generateTerrain(b) {
   const r = random(b.operation.seed),
     things = [],
     tufts = [],
-    tiles = [],
     ground = [],
     water = [],
     marks = [];
-  const [red, green, blue] = b.operation.ground || [174, 177, 133];
-  for (let i = MAP.left - 6; i <= MAP.right + 6; i++)
-    for (let j = MAP.top - 6; j <= MAP.bottom + 6; j++) {
-      let noise =
-        (Math.sin(i * 0.79 + j * 0.32) +
-          Math.sin(j * 1.7 - i * 0.22) +
-          Math.sin(j * 0.64 + i * 0.61)) /
-        3;
-      let base = [red + noise * 13, green + noise * 7, blue + noise * 2];
-      const original = i >= ORIGINAL_MAP.left - 6 && i <= ORIGINAL_MAP.right + 6 &&
-        j >= ORIGINAL_MAP.top - 6 && j <= ORIGINAL_MAP.bottom + 6;
-      tiles.push([i, j, ...base.map(Math.round), original ? r() :
-        i >= PREVIOUS_MAP.left - 6 && i <= PREVIOUS_MAP.right + 6 &&
-        j >= PREVIOUS_MAP.top - 6 && j <= PREVIOUS_MAP.bottom + 6 ? outerRandom() : i >= CAMPAIGN_MAP.left - 6 && i <= CAMPAIGN_MAP.right + 6 &&
-        j >= CAMPAIGN_MAP.top - 6 && j <= CAMPAIGN_MAP.bottom + 6 ? frontierRandom() : distantRandom()]);
-    }
+  // Keep the legacy terrain samples in the seed sequence so scenery and routes
+  // stay identical for existing maps and checkpoints.
+  // Each square includes both endpoints and a six-tile margin on every side.
+  let sampled = 0;
+  for (const [bounds, sample] of [
+    [ORIGINAL_MAP, r],
+    [PREVIOUS_MAP, outerRandom],
+    [CAMPAIGN_MAP, frontierRandom],
+    [MAP, distantRandom],
+  ]) {
+    const total = (bounds.size + 13) ** 2;
+    for (let i = sampled; i < total; i++) sample();
+    sampled = total;
+  }
   for (let i = 0; i < 31000; i++) {
     let x = r() * (MAP.size + 10) + MAP.left - 5,
       y = r() * (MAP.size + 10) + MAP.top - 5;
@@ -250,7 +247,7 @@ function generateTerrain(b) {
     }
   }
   const ripples = b.operation.mesas ? [] : water.filter(([x, y]) => inWater(x, y, b.operation, 0.4));
-  return { things: scenery, ground, tufts, tiles, water: ripples, marks, reeds };
+  return { things: scenery, ground, tufts, water: ripples, marks, reeds };
 }
 // Project moving tracers in screen space, including their height above the water or ground.
 const gunMuzzles = {
@@ -388,6 +385,61 @@ function paintShot(p, shot) {
 
 const CAMERA_ZOOM = { min: 0.2, max: 1.8 };
 
+// Wrap the noise at each octave so the painted ground repeats without seams.
+function surfaceTexture(operation, water) {
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = 512;
+  const c = tile.getContext("2d");
+  const rand = random(operation.seed + (water ? 1147 : 613));
+  const noise = new Float32Array(tile.width * tile.height);
+  for (let cells = 4, weight = 1; cells <= 256; cells *= 2, weight *= 0.69) {
+    const rows = water ? cells * 2 : cells;
+    const samples = Float32Array.from({length:cells*rows}, () => rand() - 0.5);
+    for (let y = 0; y < tile.height; y++) {
+      const v = y * rows / tile.height;
+      const row = Math.floor(v) * cells, next = (row + cells) % samples.length;
+      const fy = v % 1;
+      for (let x = 0; x < tile.width; x++) {
+        const u = x * cells / tile.width;
+        const a = Math.floor(u), b = (a + 1) % cells, fx = u % 1;
+        const top = samples[row+a] * (1-fx) + samples[row+b] * fx;
+        const bottom = samples[next+a] * (1-fx) + samples[next+b] * fx;
+        noise[y * tile.width + x] += weight * (top * (1-fy) + bottom * fy);
+      }
+    }
+  }
+  const image = c.createImageData(tile.width, tile.height);
+  const [red, green, blue] = operation.ground || [174, 177, 133];
+  const dry = operation.mesas || operation.lakes;
+  for (let i = 0; i < noise.length; i++) {
+    const n = noise[i], grain = (rand() - 0.5) * 15;
+    const k = 4 * i;
+    if (water) {
+      image.data[k] = n > 0 ? 158 : 5;
+      image.data[k+1] = n > 0 ? 227 : 45;
+      image.data[k+2] = n > 0 ? 220 : 72;
+      image.data[k+3] = Math.abs(n * 83 + grain);
+    } else {
+      image.data[k] = red - (dry ? 2 : 31) + n * (dry ? 43 : 78) + grain;
+      image.data[k+1] = green - (dry ? 7 : 15) + n * 40 + grain;
+      image.data[k+2] = blue - 23 + n * 29 + grain;
+      image.data[k+3] = 255;
+    }
+  }
+  c.putImageData(image,0,0);
+  for (let i = 0; i < (water ? 1100 : 6200); i++) {
+    const x = rand()*512, y = rand()*512;
+    if (water) {
+      c.fillStyle = rand() < 0.6 ? "#c2ffff42" : "#083b572b";
+      c.fillRect(x,y,1 + rand() ** 3 * 10,0.55 + rand());
+    } else {
+      c.fillStyle = rand() < 0.5 ? "#fff1ab38" : "#323f242e";
+      c.fillRect(x,y,0.6 + rand()*1.7,0.7 + rand()*1.4);
+    }
+  }
+  return tile;
+}
+
 class Field {
   constructor(canvas, sim) {
     this.canvas = canvas;
@@ -470,28 +522,18 @@ class Field {
     const visible = (x, y, margin = 90) =>
       this.visible(x, y, margin + this.groundPad);
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    c.fillStyle = "#b0b48c";
-    c.fillRect(0, 0, width, height);
-    for (const [x, y, r, g, b, n] of this.map.tiles) {
-      if (!visible(x, y, 100)) continue;
-      p.poly(
-        [
-          [x, y],
-          [x + 1.02, y],
-          [x + 1.02, y + 1.02],
-          [x, y + 1.02],
-        ],
-        "rgb(" + r + "," + g + "," + b + ")",
-      );
-      p.poly(
-        [
-          [x, y],
-          [x + 1.02, y],
-          [x + n, y + 1.02],
-        ],
-        "rgba(222,217,164,.10)",
-      );
+    const op = this.sim.operation;
+    if (this.surfaceMap !== op) {
+      this.surfaceMap = op;
+      this.grass = c.createPattern(surfaceTexture(op, false), "repeat");
+      this.ripples = op.mesas ? null : c.createPattern(surfaceTexture(op, true), "repeat");
     }
+    // Anchor the material to the world even when the padded camera cache moves.
+    const [ox, oy] = p.screen(0, 0);
+    const textureTransform = new DOMMatrix().translate(ox, oy).scale(p.scale / 28, p.scale / 54);
+    this.grass.setTransform(textureTransform);
+    c.fillStyle = this.grass;
+    c.fillRect(0, 0, width, height);
     for (const [x, y, w, h, col] of this.map.ground) {
       if (!visible(x, y, 12)) continue;
       p.poly(
@@ -512,24 +554,43 @@ class Field {
     const coast = this.sim.operation.coastal;
     const bank = (inset, color) =>
       p.water(this.sim.operation, inset, color);
-    bank(coast ? -0.92 : -0.36, coast ? "#acac8e" : "#8b957a");
-    bank(coast ? -0.65 : -0.12, coast ? "#d5c9a5" : "#abc0a7");
-    bank(0, coast ? "#92bdb3" : "#7a9f98");
-    bank(coast ? 0.34 : 0.28, coast ? "#719e9f" : "#739994");
-    if (coast) bank(1.65, this.sim.operation.deepWater || "#648d94");
+    bank(coast ? -0.93 : -0.42, "#564b3445");
+    bank(coast ? -0.69 : -0.25, coast ? "#d8bf91" : "#b4ad78");
+    bank(-0.08, coast ? "#ece0b9" : "#cfcc9e");
+    bank(0, "#b6e2d0");
+    bank(0.09, coast ? "#74bdb5" : "#73a99b");
+    bank(coast ? 0.45 : 0.3, coast ? "#4c9eaa" : "#518c8d");
+    if (coast) {
+      bank(1.05, "#37849a");
+      bank(1.75, op.deepWater || "#336e85");
+      bank(1.75, "#00395445");
+    }
+    if (this.ripples) {
+      this.ripples.setTransform(textureTransform);
+      bank(0, this.ripples);
+    }
     for (const [x, y, len] of this.map.water) {
-      if (visible(x, y) && (!this.sim.operation.islands || inWater(x,y,this.sim.operation,0.4)))
-        p.line([x, y], [x + len, y + 0.03], "#9cb8aa", 0.018);
+      if (visible(x, y))
+        p.line([x, y], [x + len * 0.6, y - len * 0.45], "#e5fff797", 0.019);
     }
     for (const [x, y, h] of this.map.reeds) {
       if (!visible(x, y, 12)) continue;
       for (const lean of [-0.09, 0.03, 0.12])
         p.line([x, y], [x + lean, y, h - Math.abs(lean)], "#768459", 0.035);
     }
-    const pathStroke = (path, width, col) => {
+    const pathStroke = (path, width, col, offset = 0) => {
       c.beginPath();
       path.forEach(([x, y], i) => {
         const q = p.screen(x, y);
+        if (offset) {
+          // Measure the track offset perpendicular to the projected road.
+          const a = p.screen(...path[Math.max(0, i - 1)]);
+          const b = p.screen(...path[Math.min(path.length - 1, i + 1)]);
+          const dx = b[0] - a[0], dy = b[1] - a[1];
+          const scale = offset * p.scale / (Math.hypot(dx, dy) || 1);
+          q[0] -= dy * scale;
+          q[1] += dx * scale;
+        }
         i ? c.lineTo(...q) : c.moveTo(...q);
       });
       c.strokeStyle = col;
@@ -538,16 +599,14 @@ class Field {
       c.lineJoin = "round";
       c.stroke();
     };
-    for (const path of this.sim.operation.roads) {
-      pathStroke(path, 0.83, "#a7a786");
-      pathStroke(path, 0.73, "#c3b794");
-      pathStroke(path, 0.59, "#cbbd9c");
-      for (const s of [-0.19, 0.19])
-        pathStroke(
-          path.map(([x, y]) => [x + s, y - s]),
-          0.045,
-          "rgba(146,131,99,.33)",
-        );
+    // Paint each road layer across the network to join intersections cleanly.
+    for (const [size, color] of [[1.03,"#51463225"],[0.87,"#89775c"],[0.79,"#b69a73"],[0.64,"#cfb68f"]])
+      for (const path of op.roads) pathStroke(path, size, color);
+    for (const path of op.roads) {
+      for (const offset of [-0.19, 0.19]) {
+        pathStroke(path, 0.105, "#93785955", offset);
+        pathStroke(path, 0.044, "#e0c89b88", offset);
+      }
     }
     const port = this.sim.operation.port;
     if (port) {
@@ -622,7 +681,7 @@ class Field {
           [-w * 0.67, depth * 1.03],
           [-w, depth * 0.71],
         ],
-        o.type === "oil" ? "#9e9b7b" : "#b6ae8e",
+        o.type === "oil" ? "#77614280" : "#b1976caa",
       );
       for (let i = 0; i < 34; i++) {
         const r = random(i * 933 + o.id);
@@ -669,6 +728,8 @@ class Field {
         left * resolution,
         top * resolution,
       );
+      if (!TYPES[building.type].offshore)
+        painter.castShadow(() => model(painter, building.type, building));
       model(painter, building.type, building);
       this.buildingSprites.set(key, sprite);
     }
@@ -690,7 +751,7 @@ class Field {
       unit.team,
       body,
       stats.armor ? turret : 0,
-      !!stats.loadSize && !!unit.cargo,
+      stats.loadSize && unit.cargo ? unit.cargoType || "metal" : "",
       !!stats.naval && !!unit.goal,
       stats.naval && unit.passengers?.length,
     ].join("/");
@@ -775,13 +836,16 @@ class Field {
     const key = o.type + ":" + o.k + ":" + Math.round((o.h || 0) * 10);
     let s = this.sprites.get(key);
     if (!s) {
-      const size = 144,
+      const size = 176,
         cv = document.createElement("canvas");
       cv.width = size;
       cv.height = size;
       const q = new Painter(cv.getContext("2d"), 40, 72, 115);
       if (o.type === "pine") pine(q, o.h, o.k);
-      if (o.type === "rock") rock(q, 0, 0, o.h, o.k, "#969986");
+      if (o.type === "rock") {
+        q.shadow(o.h * 2, o.h * 1.8);
+        rock(q, 0, 0, o.h, o.k, "#929794");
+      }
       if (o.type === "fence") {
         for (let x of [0, 0.64])
           q.box(x, -0.03, 0, 0.052, 0.052, 0.43, "#6f7563");
@@ -793,7 +857,7 @@ class Field {
     }
     let [x, y] = p.screen(o.x, o.y);
     let f = this.scale / 40;
-    p.c.drawImage(s, x - 72 * f, y - 115 * f, 144 * f, 144 * f);
+    p.c.drawImage(s, x - 72 * f, y - 115 * f, 176 * f, 176 * f);
   }
   ring(p, o, col, fill) {
     const dims = o.savedTiles || TYPES[o.type].tiles;
@@ -1034,7 +1098,9 @@ class Field {
     if (this.fogBattle !== sim || this.fogVersion !== sim.sightVersion) {
       const pixels = this.fogPixels.data;
       for (let i = 0; i < sim.explored.length; i++) {
-        pixels[i * 4] = pixels[i * 4 + 1] = pixels[i * 4 + 2] = 0;
+        pixels[i * 4] = 12;
+        pixels[i * 4 + 1] = 22;
+        pixels[i * 4 + 2] = 26;
         pixels[i * 4 + 3] = sim.visibleTiles[i] ? 0 : sim.explored[i] ? 125 : 255;
       }
       this.fogContext.putImageData(this.fogPixels, 0, 0);
@@ -1045,7 +1111,7 @@ class Field {
     const dx = 0.866 * p.scale, dy = 0.45 * p.scale;
     c.save();
     c.transform(dx, dy, -dx, dy, x, y);
-    c.imageSmoothingEnabled = false;
+    c.imageSmoothingEnabled = true;
     c.drawImage(this.fogCanvas, 0, 0);
     c.restore();
   }
@@ -1276,11 +1342,11 @@ class Field {
       o.x,
       o.y,
       isBase
-        ? 2.95
+        ? 3.35
         : o.built
           ? o.type === "metal"
-            ? 2.68
-            : 2
+            ? 3.14
+            : o.type === "refinery" ? 2.54 : 2
           : o.remaining
             ? 1.8
             : 1.12,
@@ -1296,10 +1362,13 @@ class Field {
     c.font = "600 10px ui-monospace, Menlo, monospace";
     let w = c.measureText(name).width + 27,
       h = 21;
-    c.fillStyle = active ? "#745b37" : "rgba(32,43,38,.90)";
+    c.fillStyle = active ? "#745b37" : "rgba(19,34,34,.93)";
     c.beginPath();
     c.roundRect(x - w / 2, y - h / 2, w, h, 3);
     c.fill();
+    c.strokeStyle = sel ? "#c2ffda" : "#f1f6de55";
+    c.lineWidth = sel ? 1.5 : 1;
+    c.stroke();
     const color =
       o.team === "enemy"
         ? "#e0a083"
