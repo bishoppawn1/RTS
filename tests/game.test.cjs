@@ -4644,22 +4644,24 @@ test("factions restrict construction, train both specialists and survive checkpo
     const patient = battle.spawn("tank", lab);
     patient.hp -= 50;
     const time = lab.queue[0].left;
-    battle.updateBuildings(4);
-    assert.equal(time, TYPES[lab.queue[0].type].trainTime / (id === "guild" ? 1.5 : 1));
-    assert.equal(lab.queue[0].left, time - 4);
+    battle.updateBuildings(2);
+    assert.equal(time, TYPES[lab.queue[0].type].trainTime);
+    assert.equal(lab.queue[0].left, time - 2);
     assert.equal(patient.maxHp - patient.hp, id === "ironclad" ? 30 : 50);
-    const original = {x: lab.x, y: lab.y};
-    Object.assign(lab, {x: -60, y: -60});
-    battle.updateSight();
-    assert.equal(battle.inSight(lab.x + 20, lab.y), id === "farwatch");
-    Object.assign(lab, original);
+    if (id === "farwatch") {
+      const target = battle.spawn("tank", {x: lab.x + 12, y: lab.y}, "enemy");
+      battle.units = [target];
+      battle.tick(0.05);
+      assert.equal(target.maxHp - target.hp, 34);
+      assert.equal(lab.x, producer.x);
+    }
     battle.updateBuildings(20);
     battle.updateBuildings(20);
     for (const type of TYPES[building].produces) assert(battle.units.some(u => u.type === type));
   }
 });
 
-test("army traits apply across producers, apply to the correct commander and respect refunds", () => {
+test("faction designs control unit health, range, production and refunds independently", () => {
   const b = versusGame(3, "fourCorners");
   const [iron, far, guild] = b.players;
   const tank = b.units.find(u => u.seat === 0 && u.type === "tank");
@@ -4667,12 +4669,23 @@ test("army traits apply across producers, apply to the correct commander and res
   b.hit(scout, tank, 1, scout, 100);
   assert.equal(tank.maxHp - tank.hp, 96);
   b.hit(scout, guild.hq, 1, scout, 100);
-  assert.equal(guild.hq.maxHp - guild.hq.hp, 120);
+  assert.equal(guild.hq.maxHp - guild.hq.hp, 100);
   assert.equal(iron.hq.faction, "ironclad");
   assert.equal(far.hq.faction, "farwatch");
   b.forSeat(2, () => {
-    for (const type of ["tank", "infantry", "bomber", "carrier", "truck", "aegis"])
-      assert.equal(b.trainingTime(type), TYPES[type].trainTime / 1.5);
+    for (const producer of ["factory", "helipad", "shipyard", "barracks"]) {
+      for (const type of TYPES[producer].produces) {
+        const models = b.players.map((_, seat) => b.forSeat(seat, () => b.rosterStats(type)));
+        const [heavy, siege, swarm] = models;
+        assert(heavy.hp > siege.hp && siege.hp > swarm.hp, type);
+        assert(heavy.cost[0] > siege.cost[0] && siege.cost[0] > swarm.cost[0], type);
+        assert(swarm.trainTime < siege.trainTime && siege.trainTime < heavy.trainTime, type);
+      }
+    }
+    assert.equal(b.rosterStats("tank").hp, 155);
+    assert.equal(b.units.find(u => u.seat === 2 && u.type === "tank").hp, 155);
+    assert.equal(tank.maxHp, 430);
+    assert.equal(b.forSeat(1, () => b.rosterStats("siegeGun").range), 14);
     const barracks = {...b.make("barracks", b.hq), built: true, queue: []};
     b.facilities.push(barracks);
     const metal = b.metal;
@@ -4685,4 +4698,17 @@ test("army traits apply across producers, apply to the correct commander and res
     b.updateBuildings(4, "ally");
     assert.equal(lab.project.left, 15);
   });
+});
+
+test("Farwatch tanks prioritize structures and fire beyond standard tank reach", () => {
+  const b = new Battle();
+  b.hq.faction = "farwatch";
+  const tank = b.spawn("tank", {x: 0, y: 0});
+  const enemy = b.spawn("tank", {x: 4, y: 0}, "enemy");
+  const factory = b.make("factory", {x: 8.5, y: 0}, "enemy");
+  factory.built = true;
+  b.fight(tank, {enemy: [enemy, factory], ally: [tank]}, 0.05);
+  assert.equal(factory.maxHp - factory.hp, 48);
+  assert.equal(enemy.hp, enemy.maxHp);
+  assert.equal(tank.x, 0);
 });

@@ -58,6 +58,8 @@ async function checkLobby() {
         assert.deepEqual(await page.evaluate(()=>sim.players.map(p=>!!p.ai)),[false,false]);
         assert.deepEqual(await page.evaluate(()=>sim.players.map(p=>p.hq.faction)),["guild","farwatch"]);
         await page.click("#openBuild");
+        assert.deepEqual(await page.evaluate(() => sim.players.map((_, seat) =>
+          sim.units.find(u => u.seat === seat && u.type === "tank").maxHp)), [155, 230]);
         const special = page === host ? "forge" : "observatory";
         await page.locator('#buildCards [data-type="' + special + '"]').waitFor();
       }

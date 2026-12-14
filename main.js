@@ -65,6 +65,8 @@ function setFaction(battle, id) {
   const index = FACTION_IDS.indexOf(id);
   battle.hq.faction = FACTION_IDS[Math.max(0, index)];
   battle.enemy.faction = FACTION_IDS[(Math.max(0, index) + 1) % FACTION_IDS.length];
+  battle.fitArmies();
+  battle.updateSight();
 }
 setFaction(sim, query.get("faction"));
 const keys = new Set(),
@@ -303,7 +305,7 @@ function thumbnail(cv, type, opts = {}) {
   if (type === "monitor") p.scale *= 0.78;
   if (TYPES[type].hullLength) p.scale *= 2.4 / TYPES[type].hullLength;
   if (type === "aegis" || type === "colossus") p.scale *= 0.7;
-  model(p, type, opts);
+  model(p, type, TYPES[type].trainTime ? {variant: sim.hq.faction, ...opts} : opts);
 }
 const cardKeys = "1234567890-=[]";
 function drawCards(host, types) {
@@ -337,7 +339,7 @@ function drawCards(host, types) {
                 order.key +
                 "), then click the battlefield";
     } else {
-      const item = TYPES[type] || PROJECTS[type];
+      const item = sim.rosterStats(type);
       const [m, o] = item.cost;
       b.innerHTML =
         '<div class="cardart"><canvas></canvas><span>' +
@@ -350,7 +352,7 @@ function drawCards(host, types) {
         "</span>" +
         (o ? '<span class="oilcost">' + icon("oil") + o + "</span>" : "") +
         "<small>" +
-        (item.trainTime ? Math.ceil(sim.trainingTime(type)) : item.buildTime || item.seconds) +
+        (item.trainTime ? sim.trainingTime(type) : item.buildTime || item.seconds) +
         "s</small></div>";
       if (item.faction) {
         const faction = FACTIONS[item.faction];
@@ -386,7 +388,11 @@ function drawCards(host, types) {
       b.querySelector(".cardart").append(effect);
     }
     if (TYPES[type]?.trainTime) {
-      const u = TYPES[type];
+      const u = sim.rosterStats(type);
+      if (sim.hq.faction) b.title += " · " + factionFor(sim.hq).name;
+      if (u.damage) b.title += " · " + u.damage + " damage";
+      if (u.versusStructure) b.title += " · " + u.versusStructure + " vs buildings";
+      if (u.baseProtection) b.title += " · " + u.baseProtection + " armor";
       b.title +=
         " · " +
         u.hp +
@@ -956,7 +962,7 @@ function fieldSchoolHint() {
     if (buildings.some(b => selected.includes(b))) {
       const hint = card(unit);
       hint.instruction = sim.canBuy(unit) ? "Click " + TYPES[unit].name + " in " + TYPES[producer].panel +
-        " Production (" + TYPES[unit].cost[0] + " metal)." : "Wait for a metal delivery. " + TYPES[unit].name + " costs " + TYPES[unit].cost[0] + " metal.";
+        " Production (" + sim.rosterStats(unit).cost[0] + " metal)." : "Wait for a metal delivery. " + TYPES[unit].name + " costs " + sim.rosterStats(unit).cost[0] + " metal.";
       return hint;
     }
     return target(buildings[0], "Select " + TYPES[producer].name.toLowerCase(), 2.7);
@@ -1038,6 +1044,7 @@ function ui() {
     category = "CONTROL GROUP";
   }
   $("name").textContent = label;
+  if (o?.variant && selected.length === 1) category += " · " + FACTIONS[o.variant].name;
   $("category").textContent = o?.seat != null ? category + " · P" + (o.seat + 1) : category;
   let hp = selected.reduce((s, x) => s + Math.max(x.hp, 0), 0),
     max = selected.reduce((s, x) => s + x.maxHp, 0);
@@ -1180,7 +1187,7 @@ function ui() {
   if (selected.length === 1 && o?.waypoints?.length)
     detail += " · " + o.waypoints.length + " queued";
   if (selected.length === 1 && TYPES[o?.type]?.bombRadius)
-    detail += " · Overhead drop · Blast radius " + TYPES[o.type].bombRadius + " tiles";
+    detail += " · Overhead drop · Blast radius " + unitStats(o).bombRadius + " tiles";
   else if (selected.length === 1 && TYPES[o?.type]?.range)
     detail +=
       " · " +
@@ -1190,12 +1197,12 @@ function ui() {
           ? "Heal"
           : "Fire") +
       " range " +
-      TYPES[o.type].range +
+      unitStats(o).range +
       " tiles";
   if (selected.length === 1 && TYPES[o?.type]?.trainTime) {
     const attack = TYPES[o.type].damage && sim.researchBonus(o, "attack"),
       plating =
-        (TYPES[o.type].baseProtection || 0) +
+        (unitStats(o).baseProtection || 0) +
         sim.researchBonus(o, "protection");
     if (TYPES[o.type].airDefense) detail += " · AA range " + TYPES[o.type].airDefense.range + " tiles";
     if (attack) detail += " · +" + attack + " attack";
@@ -1210,6 +1217,7 @@ function ui() {
     (o?.type || "") +
     o?.built +
     o?.team +
+    (o?.variant || "") +
     (o?.passengers?.length ?? "") +
     $("portrait").clientWidth +
     "x" +
@@ -1242,7 +1250,7 @@ function ui() {
         "ally",
         required,
       )
-        ? Math.ceil(sim.trainingTime(b.dataset.type)) + "s"
+        ? sim.trainingTime(b.dataset.type) + "s"
         : "Locked";
     if (PROJECTS[b.dataset.type]) {
       const project = selected[0]?.project;
@@ -2247,7 +2255,11 @@ function manual() {
   dialog("Field manual", "", [["Return to field", resume]]);
   $("dialogbody").append($("manualContent").content.cloneNode(true));
   const producer = $("rosterProducer");
-  for (const type of ["factory", "barracks", "helipad", "shipyard", ...FACTION_IDS.map(id => FACTIONS[id].building)]) {
+  const preview = $("rosterFaction");
+  if (sim.fixedForces) preview.add(new Option("Mission units", ""));
+  for (const id of FACTION_IDS) preview.add(new Option(FACTIONS[id].name, id));
+  preview.value = sim.hq.faction || "";
+  for (const type of ["factory", "barracks", "helipad", "shipyard"]) {
     producer.add(
       new Option(
         TYPES[type].name + (type === "shipyard" ? " · Coastal operations" : ""),
@@ -2255,19 +2267,28 @@ function manual() {
       ),
     );
   }
+  function showSpecialists() {
+    const special = !!TYPES[producer.value]?.faction;
+    if (TYPES[producer.lastElementChild.value].faction) producer.lastElementChild.remove();
+    const type = FACTIONS[preview.value]?.building;
+    if (type) producer.add(new Option(TYPES[type].name, type, false, special));
+  }
+  showSpecialists();
   const current = selected[0]?.type;
-  if (TYPES[current]?.produces) producer.value = current;
-  else if (TYPES[current]?.trainTime)
-    producer.value = Object.keys(TYPES).find((type) =>
-      TYPES[type].produces?.includes(current),
-    );
+  const source = TYPES[current]?.produces ? current :
+    Object.keys(TYPES).find(type => TYPES[type].produces?.includes(current));
+  if (TYPES[source]?.faction) {
+    preview.value = TYPES[source].faction;
+    showSpecialists();
+  }
+  if (source) producer.value = source;
   const display = () => {
     const body = $("rosterBody"),
       roles = $("rosterRoles");
     body.replaceChildren();
     roles.replaceChildren();
     for (const type of TYPES[producer.value].produces) {
-      const u = TYPES[type],
+      const u = ROSTERS[preview.value]?.[type] || TYPES[type],
         row = body.insertRow(),
         name = document.createElement("th");
       name.scope = "row";
@@ -2275,7 +2296,7 @@ function manual() {
       row.append(name);
       for (const value of [
         u.cost.join(" / "),
-        Math.ceil(sim.trainingTime(type)) + "s",
+        u.trainTime + "s",
         u.hp,
         u.bombRadius ? "Overhead" : u.range ?? "—",
       ])
@@ -2291,6 +2312,8 @@ function manual() {
       if (u.baseProtection)
         description +=
           " Absorbs " + u.baseProtection + " damage per hit before research.";
+      if (u.pulseHeal) description += " Restores " + u.pulseHeal + " HP every 10 seconds.";
+      if (u.bombRadius) description += " Blast radius " + u.bombRadius + " tiles.";
       if (u.splash)
         description +=
           " Other surface enemies within " +
@@ -2345,6 +2368,10 @@ function manual() {
       line.append(label, description);
       roles.append(line);
     }
+  };
+  preview.onchange = () => {
+    showSpecialists();
+    display();
   };
   producer.onchange = display;
   display();

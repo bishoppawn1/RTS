@@ -1401,7 +1401,15 @@ function constructionModel(p, o) {
 }
 function model(p, type, opts = {}) {
   const tiles = opts.savedTiles || TYPES[type].tiles;
-  if (!tiles) return drawModel(p, type, opts);
+  if (!tiles) {
+    const scale = opts.variant === "ironclad" ? 1.1 : opts.variant === "guild" ? 0.88 : 1;
+    if (scale === 1) return drawModel(p, type, opts);
+    const previous = p.modelSize;
+    p.modelSize = {x: scale, y: scale, z: scale};
+    drawModel(p, type, opts);
+    p.modelSize = previous;
+    return;
+  }
   // Facility models are authored on a 3 × 2 pad; the small school and turret use 2 × 2.
   const baseWidth =
     !opts.remaining && (type === "infantrySchool" || TYPES[type]?.defense) ? 2 : 3;
@@ -1427,9 +1435,16 @@ function drawModel(p, type, opts) {
       p.box(-1.36,-0.9,0.98,2.72,1.8,0.1,color);
       p.box(1.32,-0.51,0.22,0.04,1.02,0.58,"#27373b");
       if (type === "observatory") {
-        p.cyl(0,0,1.08,0.38,0.65,steel,8);
-        p.cyl(0,0,1.73,0.76,0.15,"#bdd2d2",12);
-        tower(p,0,0,1.88,0.5,0.22,0.06,color);
+        const base = p.rot;
+        p.cyl(0,0,1.08,0.73,0.2,"#27373b",12);
+        p.rot = opts.aimAngle ?? base;
+        p.box(-0.68,-0.55,1.28,1.21,1.1,0.43,steel);
+        p.box(-0.54,-0.46,1.71,0.85,0.92,0.1,"#bdd2d2");
+        for (const y of [-0.34, 0.18]) {
+          p.box(0.48,y,1.46,1.39,0.16,0.16,"#27373b");
+          p.box(1.55,y-0.02,1.44,0.21,0.2,0.2,color);
+        }
+        p.rot = base;
       } else if (type === "forge") {
         for (const x of [-0.85, -0.18, 0.49]) {
           p.cyl(x,-0.28,1.08,0.25,0.86,"#494a47",8);

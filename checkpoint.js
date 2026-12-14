@@ -192,7 +192,7 @@ function unpackCheckpoint(text) {
         obj.replacements.length > TYPES[obj.type].seats ||
         !obj.replacements.every((job) =>
           TYPES[job?.type]?.fixedWing && Number.isFinite(job.left) &&
-          job.left > 0 && job.left <= TYPES[job.type].trainTime * CARRIER_BUILD_MULTIPLIER
+          job.left > 0 && job.left <= Math.max(TYPES[job.type].trainTime, ROSTERS[obj.variant]?.[job.type]?.trainTime || 0) * CARRIER_BUILD_MULTIPLIER
         ))
     ) invalid();
     if (
@@ -376,6 +376,7 @@ function unpackCheckpoint(text) {
     !b.sites.every((o) => TYPES[o.type].extractionRate)
   )
     invalid();
+  b.fitArmies();
   let relocatedBattery = false;
   if (b.operation.scenario === "breakwater") {
     for (const battery of b.facilities)

@@ -4,9 +4,9 @@ const RESOURCE_TRADES = {
   buyMetal: {from: "oil", cost: 20, to: "metal", amount: 40},
 };
 const FACTIONS = {
-  ironclad: {name: "Ironclad", trait: "All units take 20% less damage", building: "bastion", color: "#ffb064"},
-  farwatch: {name: "Farwatch", trait: "All units deal 20% more damage", building: "observatory", color: "#74e5ee"},
-  guild: {name: "Foundry Guild", trait: "All units train 50% faster", building: "forge", color: "#f4da70"},
+  ironclad: {name: "Ironclad", trait: "Heavy armor and costly, hard-hitting units", building: "bastion", color: "#ffb064"},
+  farwatch: {name: "Farwatch", trait: "Long-range siege and precision attacks", building: "observatory", color: "#74e5ee"},
+  guild: {name: "Foundry Guild", trait: "Cheap, fragile units built for swarming", building: "forge", color: "#f4da70"},
 };
 const FACTION_IDS = Object.keys(FACTIONS);
 function factionFor(hq) {
@@ -19,9 +19,10 @@ const TYPES = {
     role: "Restores 20 HP to friendly units within 7 tiles every 8 seconds",
   },
   observatory: {
-    faction: "farwatch", name: "Observatory", panel: "Observatory", plural: "observatories", tiles: [3, 2],
+    faction: "farwatch", name: "Siege works", panel: "Siege works", plural: "siege works", tiles: [3, 2],
     cost: [180, 0], buildTime: 12, hp: 520, produces: ["outrider", "kite"],
-    sight: 24, role: "Reveals terrain and enemies within 24 tiles",
+    range: 13, damage: 34, versusStructure: 80, reload: 4, splash: 1.8, groundOnly: true,
+    role: "Automatically bombards ground targets within 13 tiles, especially buildings",
   },
   forge: {
     faction: "guild", name: "Turbo forge", panel: "Turbo forge", plural: "turbo forges", tiles: [3, 2],
@@ -30,28 +31,28 @@ const TYPES = {
   },
   warden: {
     name: "Warden", role: "Heavy armor absorbs 7 damage per hit", baseProtection: 7,
-    armor: true, cost: [205, 40], hp: 320, trainTime: 14, speed: 1.1, range: 5.8, damage: 28, reload: 1.8,
+    armor: true, cost: [205, 40], hp: 460, trainTime: 14, speed: 1.1, range: 5.8, damage: 28, reload: 1.8,
   },
   lifeline: {
     name: "Lifeline", role: "Restores 24 HP to other friendly units within 7 tiles every 10 seconds",
     armor: true, cost: [155, 30], hp: 170, trainTime: 10, speed: 1.7, range: 4, damage: 8, reload: 1.4, pulseHeal: 24,
   },
   outrider: {
-    name: "Outrider", role: "Fast reconnaissance with 21 tiles of sight",
-    cost: [110, 10], hp: 115, trainTime: 7, speed: 4.4, sight: 21, range: 5, damage: 10, reload: 0.95,
+    name: "Lancer", role: "Mobile siege vehicle with long reach against buildings",
+    cost: [170, 35], hp: 125, trainTime: 10, speed: 1.65, sight: 14, range: 11, damage: 16, versusStructure: 52, reload: 2.8,
   },
   kite: {
-    name: "Kite", role: "Flying scout with 18 tiles of sight that engages two targets per volley",
+    name: "Kite", role: "Air support that engages two targets from 8 tiles away",
     cost: [195, 65], hp: 150, trainTime: 12, altitude: 1.7, speed: 2.65, sight: 18,
-    antiAir: true, dualTarget: true, range: 5.6, damage: 14, reload: 1.4,
+    antiAir: true, dualTarget: true, range: 8, damage: 14, reload: 1.4,
   },
   riveter: {
     name: "Riveter", role: "Repairs friendly vehicles for 14 HP per metal",
-    armor: true, cost: [105, 10], hp: 145, trainTime: 8, speed: 2.2, range: 4, fieldRepair: 14, reload: 1.2,
+    armor: true, cost: [75, 10], hp: 95, trainTime: 4, speed: 2.2, range: 4, fieldRepair: 14, reload: 1.2,
   },
   arcRover: {
     name: "Arc rover", role: "Hits up to three ground targets per volley",
-    armor: true, cost: [190, 45], hp: 195, trainTime: 12, speed: 2, range: 5.8, damage: 16, salvoTargets: 3, reload: 1.5,
+    armor: true, cost: [125, 30], hp: 130, trainTime: 6, speed: 2, range: 5.8, damage: 16, salvoTargets: 3, reload: 1.5,
   },
   hq: { name: "Command HQ", hp: 1600 },
   enemyHQ: { name: "Enemy outpost", hp: 820 },
@@ -554,7 +555,7 @@ const TYPES = {
     requires: "heavyHulls",
   },
   colossus: {
-    name: "Colossus siege crawler", role: "Seismic shell hits surface enemies within 4.5 tiles of impact",
+    name: "Colossus siege crawler", role: "Seismic shell damages nearby surface enemies",
     cost: [2400, 850], trainTime: 80, hp: 3200, armor: true, requires: "advancedChassis",
     speed: 0.62, range: 12, damage: 180, versusStructure: 360, reload: 5, splash: 4.5,
   },
@@ -565,7 +566,7 @@ const TYPES = {
     speed: 0.68, range: 14, damage: 120, versusStructure: 210, reload: 4.5, salvoTargets: 4,
   },
   aegis: {
-    name: "Aegis sky fortress", role: "Restoration pulse heals nearby friendly units for 150 HP every 10 seconds",
+    name: "Aegis sky fortress", role: "Restoration pulse heals nearby friendly units",
     cost: [1800, 950], trainTime: 70, hp: 1900, altitude: 2.1, requires: "assaultAviation",
     speed: 1.45, range: 9.5, damage: 82, reload: 1.7, antiAir: true, pulseHeal: 150,
   },
@@ -1079,6 +1080,139 @@ function requiredResearch(key) {
   const project = PROJECTS[key];
   return project.name + " at the " + TYPES[project.facility].name;
 }
+// Each chassis keeps the shared controls, research and transport rules of its class.
+// The three columns are Ironclad, Farwatch and Foundry Guild.
+const ROSTERS = {ironclad: {}, farwatch: {}, guild: {}};
+function design(hp, metal, oil, trainTime, changes = {}) {
+  return {hp, cost: [metal, oil], trainTime, ...changes};
+}
+function variants(type, ironclad, farwatch, guild) {
+  for (const [id, changes] of Object.entries({ironclad, farwatch, guild}))
+    ROSTERS[id][type] = {...TYPES[type], ...changes};
+}
+
+variants("infantry",
+  design(110, 65, 0, 5, {damage: 10, baseProtection: 1}),
+  design(60, 50, 0, 4, {range: 6, reload: 1.05}),
+  design(42, 25, 0, 2, {damage: 6, range: 4}));
+variants("gunner",
+  design(145, 90, 0, 7, {damage: 7, speed: 0.7}),
+  design(80, 75, 0, 6, {range: 6.5}),
+  design(60, 40, 0, 2.5, {damage: 4}));
+variants("rocketeer",
+  design(105, 100, 0, 8, {versusTank: 54}),
+  design(55, 90, 0, 7, {range: 8.3, versusStructure: 32}),
+  design(40, 45, 0, 3, {versusAir: 21, versusTank: 27}));
+variants("medic",
+  design(105, 80, 0, 6, {heal: 20}),
+  design(55, 65, 0, 5, {range: 4}),
+  design(40, 35, 0, 2.5, {heal: 9}));
+variants("mechanic",
+  design(105, 110, 0, 7, {fieldRepair: 14}),
+  design(60, 90, 0, 6, {range: 3.8}),
+  design(45, 50, 0, 3, {fieldRepair: 7}));
+variants("surgeon",
+  design(110, 145, 25, 11, {patients: 4}),
+  design(55, 125, 20, 9, {range: 5}),
+  design(48, 70, 10, 4, {patients: 2}));
+variants("marksman",
+  design(90, 120, 10, 9, {baseProtection: 2}),
+  design(48, 110, 10, 8, {range: 11, sight: 14}),
+  design(38, 60, 5, 4, {range: 7}));
+variants("breacher",
+  design(160, 100, 0, 8, {versusStructure: 36}),
+  design(85, 85, 0, 7, {range: 5.5, versusStructure: 34}),
+  design(65, 40, 0, 3, {versusStructure: 18}));
+variants("skirmisher",
+  design(72, 55, 0, 4, {damage: 8}),
+  design(42, 45, 0, 3, {range: 5.4}),
+  design(32, 20, 0, 1.5, {damage: 4, speed: 1.95}));
+variants("aaTrooper",
+  design(110, 105, 10, 8, {damage: 34}),
+  design(55, 90, 10, 6, {range: 9.5}),
+  design(45, 45, 5, 3, {damage: 18}));
+variants("truck", design(145, 105, 0, 5), design(90, 85, 0, 4, {sight: 15}), design(70, 60, 0, 2.5));
+variants("scoutCar",
+  design(145, 95, 0, 6, {speed: 3.2, baseProtection: 2}),
+  design(80, 80, 0, 5, {range: 6.5, sight: 19}),
+  design(55, 40, 0, 2.5, {damage: 4}));
+variants("lightTank",
+  design(235, 145, 35, 8, {damage: 22, baseProtection: 2}),
+  design(130, 115, 30, 7, {range: 7}),
+  design(95, 65, 15, 3, {damage: 12}));
+variants("tank",
+  design(430, 255, 75, 11, {damage: 42, baseProtection: 4, speed: 0.82}),
+  design(230, 195, 60, 9, {range: 8.5, versusStructure: 48}),
+  design(155, 90, 25, 4, {damage: 21, range: 5.4}));
+variants("heavyTank",
+  design(710, 415, 130, 17, {damage: 72, baseProtection: 6}),
+  design(395, 325, 105, 15, {range: 9.2, versusStructure: 85}),
+  design(285, 175, 55, 7, {damage: 36, range: 6}));
+variants("guardTank",
+  design(360, 225, 55, 12, {baseProtection: 8}),
+  design(195, 175, 45, 10, {range: 7.1}),
+  design(145, 95, 25, 5, {baseProtection: 2, damage: 9}));
+variants("flakCarrier",
+  design(285, 200, 45, 12, {versusAir: 38}),
+  design(155, 160, 40, 10, {range: 9.6}),
+  design(110, 90, 20, 4.5, {versusAir: 20}));
+variants("tankDestroyer",
+  design(270, 280, 80, 14, {baseProtection: 4}),
+  design(145, 235, 70, 12, {range: 11.5, sight: 14}),
+  design(105, 120, 35, 6, {range: 6.9, versusTank: 44}));
+variants("siegeGun",
+  design(265, 315, 90, 17, {damage: 28, versusStructure: 78}),
+  design(135, 265, 80, 15, {range: 14, sight: 16, versusStructure: 96, speed: 0.58}),
+  design(95, 140, 40, 7, {range: 8, versusStructure: 42}));
+variants("recoveryCrawler",
+  design(285, 175, 20, 11, {baseProtection: 3}),
+  design(155, 135, 20, 8, {range: 5}),
+  design(115, 75, 10, 4, {fieldRepair: 8}));
+variants("colossus",
+  design(4550, 3200, 1150, 98, {damage: 220, baseProtection: 12}),
+  design(2550, 2650, 950, 88, {range: 16, sight: 19, versusStructure: 475}),
+  design(2050, 1550, 550, 46, {damage: 115, versusStructure: 225, splash: 3.5}));
+variants("helicopter",
+  design(225, 220, 85, 13, {damage: 25}),
+  design(125, 180, 70, 11, {range: 7.2}),
+  design(88, 95, 35, 5, {damage: 13}));
+variants("gunship",
+  design(425, 335, 125, 19, {damage: 30, baseProtection: 3}),
+  design(230, 265, 110, 16, {range: 8.4}),
+  design(175, 150, 55, 8, {damage: 16, versusInfantry: 22}));
+variants("transport", design(285, 200, 65, 13), design(160, 165, 55, 10, {pickupRange: 4}), design(120, 90, 30, 5));
+variants("medevac", design(230, 195, 60, 12, {heal: 22}), design(130, 155, 50, 9, {range: 5.5}), design(95, 85, 25, 5, {heal: 12}));
+variants("interceptor", design(320, 215, 85, 13, {damage: 44}), design(195, 175, 70, 11, {range: 8.7}), design(140, 95, 35, 5, {damage: 24, strafeDamage: 9}));
+variants("twinTail", design(375, 325, 130, 18, {damage: 37}), design(225, 265, 105, 15, {range: 9.2}), design(165, 145, 60, 7, {damage: 20, strafeDamage: 11}));
+variants("bomber",
+  design(490, 355, 125, 23, {damage: 140, versusStructure: 45}),
+  design(270, 290, 105, 20, {versusStructure: 75, bombRadius: 3.6}),
+  design(195, 150, 55, 9, {damage: 72, versusStructure: 22, bombRadius: 2.6}));
+variants("strikeJet",
+  design(365, 295, 110, 17, {versusTank: 90}),
+  design(210, 245, 95, 14, {range: 8, versusStructure: 45}),
+  design(155, 130, 50, 7, {damage: 16, versusTank: 48, strafeDamage: 13}));
+variants("maritimePlane", design(335, 245, 75, 14, {versusNaval: 65}), design(190, 205, 60, 12, {range: 9.6}), design(135, 115, 35, 6, {versusNaval: 34}));
+variants("aegis", design(2900, 2450, 1250, 88, {baseProtection: 8}), design(1550, 2050, 1050, 78, {range: 13}), design(1150, 1100, 575, 38, {damage: 55, pulseHeal: 95}));
+variants("seaHauler", design(260, 145, 0, 9), design(150, 115, 0, 7, {sight: 16}), design(110, 65, 0, 4));
+variants("cutter", design(165, 110, 0, 7, {damage: 11}), design(90, 85, 0, 5, {range: 6.7}), design(65, 45, 0, 2.5, {damage: 6}));
+variants("patrolBoat", design(320, 180, 60, 11, {damage: 26}), design(175, 145, 50, 9, {range: 9.3}), design(135, 80, 25, 4, {damage: 14}));
+variants("monitor", design(480, 315, 110, 18, {baseProtection: 4}), design(270, 255, 95, 16, {range: 12, versusStructure: 105}), design(190, 140, 50, 7, {damage: 20, versusStructure: 47}));
+variants("tender", design(305, 180, 35, 12, {fieldRepair: 13}), design(175, 145, 30, 9, {range: 5}), design(125, 80, 15, 5, {fieldRepair: 6}));
+variants("torpedoBoat", design(225, 185, 55, 10, {versusNaval: 56}), design(130, 155, 45, 9, {range: 8.4}), design(100, 85, 25, 4, {versusNaval: 30}));
+variants("rocketBarge", design(325, 265, 75, 16, {damage: 39}), design(180, 225, 65, 14, {range: 11.8, splash: 2.1}), design(135, 115, 35, 6, {damage: 20}));
+variants("missileCruiser", design(815, 535, 180, 28, {damage: 34}), design(455, 435, 155, 24, {range: 12.8}), design(325, 240, 80, 11, {damage: 18}));
+variants("frigate", design(550, 350, 100, 19, {baseProtection: 4}), design(310, 280, 85, 16, {range: 10.4}), design(225, 155, 45, 8, {damage: 13}));
+variants("destroyer", design(775, 465, 145, 25, {damage: 37}), design(430, 380, 120, 21, {range: 11.6}), design(320, 205, 65, 10, {damage: 19}));
+variants("battleship", design(1190, 680, 220, 35, {damage: 70, baseProtection: 6}), design(660, 540, 185, 30, {range: 14, sight: 17, versusStructure: 140}), design(480, 295, 100, 14, {damage: 36, versusStructure: 65}));
+variants("landingShip", design(505, 275, 75, 17), design(280, 215, 60, 13, {sight: 17}), design(205, 125, 35, 7));
+variants("carrier", design(1290, 865, 300, 42, {baseProtection: 5}), design(725, 675, 250, 34, {sight: 20}), design(550, 410, 145, 18));
+variants("leviathan", design(5650, 4050, 1550, 120, {damage: 155}), design(3250, 3350, 1300, 105, {range: 18, sight: 21, versusStructure: 275}), design(2450, 1950, 740, 54, {damage: 80, versusStructure: 140}));
+
+function unitStats(unit) {
+  return ROSTERS[unit.variant]?.[unit.type] || TYPES[unit.type];
+}
+
 function unitResearchFacility(stats) {
   if (!stats.trainTime) return null;
   if (stats.infantry) return "infantrySchool";
@@ -1086,8 +1220,7 @@ function unitResearchFacility(stats) {
   return stats.altitude ? "avionicsLab" : "armory";
 }
 const BASE = { x: -1.6, y: 1.2 };
-function sightRadius(type) {
-  const stats = TYPES[type];
+function sightRadius(type, stats = TYPES[type]) {
   if (stats.sight) return stats.sight;
   return stats.altitude || type === "scoutCar" ? 15 : Math.max(11, (stats.range || 0) + 3);
 }
@@ -1101,7 +1234,7 @@ const FIGHTER_FIRE_HALF_ANGLE = Math.PI / 10;
 const CARRIER_ALERT_RANGE = 11;
 const CARRIER_BUILD_MULTIPLIER = 6;
 function flyFighterHeading(u, heading, dt, bombingApproach = false) {
-  const stats = TYPES[u.type];
+  const stats = unitStats(u);
   // Allow a full turning radius before the boundary, including during a fly-through.
   const margin = bombingApproach ? 0 : 0.5 + (2 * stats.speed) / stats.turnRate;
   let dx = Math.cos(heading),
@@ -1251,8 +1384,8 @@ function matchupDamage(weapon, target) {
   return weapon.damage;
 }
 // Static matchup priorities keep target selection cheap as armies grow.
-const targetRanks = {};
-for (const [type, weapon] of Object.entries(TYPES)) {
+const targetRanks = new Map();
+for (const weapon of [TYPES, ...Object.values(ROSTERS)].flatMap(Object.values)) {
   if (!weapon.damage) continue;
   const ranks = {};
   for (const [name, target] of Object.entries(TYPES)) {
@@ -1261,7 +1394,7 @@ for (const [type, weapon] of Object.entries(TYPES)) {
       ? -1
       : Number(specialist) * 2 + Number(!!target.damage);
   }
-  targetRanks[type] = ranks;
+  targetRanks.set(weapon, ranks);
 }
 function bound(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -1836,7 +1969,7 @@ class Battle {
         (source.angle === undefined && !source.built && source !== this.hq)
       )
         continue;
-      const radius = sightRadius(source.type);
+      const radius = sightRadius(source.type, unitStats(source));
       for (
         let y = Math.max(MAP.top, Math.ceil(source.y - radius - 0.5));
         y <= Math.min(MAP.bottom - 1, source.y + radius - 0.5);
@@ -1884,6 +2017,24 @@ class Battle {
       maxHp: TYPES[type].hp,
     };
   }
+  rosterStats(type, team = "ally") {
+    const owner = team === "ally" ? this.hq : this.enemy;
+    return ROSTERS[owner?.faction]?.[type] || TYPES[type] || PROJECTS[type];
+  }
+  fitUnit(unit, faction) {
+    const previous = unitStats(unit);
+    unit.variant = faction;
+    const stats = unitStats(unit);
+    if (stats !== previous) {
+      const max = Math.round(unit.maxHp * stats.hp / previous.hp);
+      unit.hp = max * (unit.hp / unit.maxHp);
+      unit.maxHp = max;
+    }
+    for (const passenger of unit.passengers || []) this.fitUnit(passenger, faction);
+  }
+  fitArmies() {
+    for (const unit of this.units) this.fitUnit(unit, this.headquartersOf(unit).faction);
+  }
   makeUnit(type, p, team) {
     const u = {
       ...this.make(type, p, team),
@@ -1897,6 +2048,7 @@ class Battle {
       progress: 0,
     };
     if (TYPES[type].seats) u.passengers = [];
+    this.fitUnit(u, this.headquartersOf(u)?.faction);
     return u;
   }
   spawn(type, p, team = "ally") {
@@ -1943,7 +2095,7 @@ class Battle {
     return true;
   }
   canBuy(type, team = "ally", count = 1) {
-    const [metal, oil] = (TYPES[type] || PROJECTS[type]).cost,
+    const [metal, oil] = this.rosterStats(type, team).cost,
       account = this.stock(team);
     return account.metal >= metal * count && account.oil >= oil * count;
   }
@@ -1952,7 +2104,7 @@ class Battle {
     const missing = ["metal", "oil"]
       .map((resource, i) => {
         const amount = Math.ceil(
-          (TYPES[type] || PROJECTS[type]).cost[i] * count - stock[resource],
+          this.rosterStats(type, team).cost[i] * count - stock[resource],
         );
         return amount > 0 ? amount + " more " + resource : "";
       })
@@ -1960,7 +2112,7 @@ class Battle {
     return missing.length ? "Need " + missing.join(" and ") : "";
   }
   pay(type, team, count = 1) {
-    const [metal, oil] = (TYPES[type] || PROJECTS[type]).cost,
+    const [metal, oil] = this.rosterStats(type, team).cost,
       account = this.stock(team);
     account.metal -= metal * count;
     account.oil -= oil * count;
@@ -2070,7 +2222,7 @@ class Battle {
         if (!this.tileAvailable(tx, ty, team, type, structures)) valid = false;
     if (
       this.units.some((u) => {
-        const stats = TYPES[u.type];
+        const stats = unitStats(u);
         if (stats.altitude || u.hp <= 0) return false;
         const hull = TYPES[type].offshore && stats.naval;
         const length = hull ? (stats.hullLength || 2.4) / 2 : 0;
@@ -2333,8 +2485,7 @@ class Battle {
     return true;
   }
   trainingTime(type, team = "ally") {
-    const owner = team === "ally" ? this.hq : this.enemy;
-    return TYPES[type].trainTime / (owner.faction === "guild" ? 1.5 : 1);
+    return this.rosterStats(type, team).trainTime;
   }
   productionBlock(buildings, type, team = "ally") {
     if (this.fixedForces) return "This operation uses the issued force";
@@ -2371,16 +2522,17 @@ class Battle {
     }
     this.pay(type, team);
     const duration = this.trainingTime(type, team);
-    producer.queue.push({ id: ++this.orderId, type, left: duration, duration });
+    const variant = (team === "ally" ? this.hq : this.enemy).faction;
+    producer.queue.push({ id: ++this.orderId, type, left: duration, duration, variant });
     return true;
   }
   refundFor(job) {
-    const stats = TYPES[job.type];
+    const stats = unitStats(job);
     const remaining = bound(job.left / (job.duration || stats.trainTime), 0, 1);
     return stats.cost.map((amount) => Math.floor(amount * remaining));
   }
   canService(unit, building) {
-    const stats = TYPES[unit.type];
+    const stats = unitStats(unit);
     return (
       !!stats.trainTime &&
       !stats.infantry &&
@@ -2443,7 +2595,7 @@ class Battle {
       point.y += 0.85 + Math.min(slot, 4) * 0.5;
       unit.serviceStatus = "Waiting for repair bay";
     }
-    this.move(unit, point, dt, TYPES[unit.type].speed);
+    this.move(unit, point, dt, unitStats(unit).speed);
     if (slot > 0 || distance(unit, point) >= 0.65) return;
     const stock = this.stock(unit.team);
     if (stock.metal < 1) {
@@ -2582,7 +2734,7 @@ class Battle {
       groups.get(u.march.id).push(u);
     }
     for (const group of groups.values()) {
-      const pace = Math.min(...group.map((u) => TYPES[u.type].speed));
+      const pace = Math.min(...group.map((u) => unitStats(u).speed));
       const progress = (u) => u.march.length - distance(u, u.goal);
       const tail = Math.min(...group.map(progress));
       const queue = new Map();
@@ -2747,7 +2899,7 @@ class Battle {
     return TYPES[site.type].offshore ? this.exitPoint(site) : { x: site.x + 1.55, y: site.y + 0.55 };
   }
   route(u, dt) {
-    const stats = TYPES[u.type];
+    const stats = unitStats(u);
     if (
       !u.depot?.built ||
       u.depot.hp <= 0 ||
@@ -3013,7 +3165,7 @@ class Battle {
         0.55 + distance(carrier, plane) * 0.38,
       );
       if (TYPES[plane.type].turnRate) plane.bank = 0;
-      if (!this.move(plane, carrier, dt, TYPES[plane.type].speed)) continue;
+      if (!this.move(plane, carrier, dt, unitStats(plane).speed)) continue;
       delete plane.returningToDeck;
       delete plane.deckAltitude;
       plane.aboard = true;
@@ -3052,7 +3204,7 @@ class Battle {
     return this.nav.waterCost[this.nav.cell(berth)] ? berth : null;
   }
   airlift(carrier, point, kind) {
-    const stats = TYPES[carrier.type];
+    const stats = unitStats(carrier);
     if (
       !stats.seats ||
       stats.flightDeck ||
@@ -3112,7 +3264,7 @@ class Battle {
             (!carrier.embarkIds || carrier.embarkIds.includes(u.id)) &&
             cargoSpace(carrier, u) > 0 &&
             (!landingShip || this.landingGround(u)) &&
-            distance(u, point) <= TYPES[carrier.type].pickupRange,
+            distance(u, point) <= unitStats(carrier).pickupRange,
         )
         .sort((a, b) => distance(a, point) - distance(b, point));
       let free = TYPES[carrier.type].seats - occupiedSpace(carrier);
@@ -3188,7 +3340,7 @@ class Battle {
       );
   }
   startStrafe(unit, point) {
-    const stats = TYPES[unit.type];
+    const stats = unitStats(unit);
     if (
       !stats.strafeDamage ||
       !Number.isFinite(point?.x) ||
@@ -3222,7 +3374,7 @@ class Battle {
   }
   flyStrafe(unit, enemies, dt) {
     const run = unit.strafe,
-      stats = TYPES[unit.type];
+      stats = unitStats(unit);
     run.remaining -= dt;
     if (
       run.phase === "approach" &&
@@ -3622,7 +3774,7 @@ class Battle {
     ];
     const observed = (p) =>
       observers.some(
-        (u) => !u.aboard && distance(u, p) <= sightRadius(u.type),
+        (u) => !u.aboard && distance(u, p) <= sightRadius(u.type, unitStats(u)),
       );
     const known = this.enemy.outposts || [];
     const visible = [...this.facilities, ...this.sites].filter(
@@ -3963,7 +4115,7 @@ class Battle {
     for (const site of this.sites) {
       if (
         TYPES[site.type].offshore || !this.canPlace(site, site.type, "enemy") ||
-        this.enemyStock.metal < TYPES[site.type].cost[0] + TYPES.truck.cost[0]
+        this.enemyStock.metal < TYPES[site.type].cost[0] + this.rosterStats("truck", "enemy").cost[0]
       )
         continue;
       for (const depot of depots) {
@@ -4003,7 +4155,7 @@ class Battle {
           distance(u, depot) <= TYPES.turret.range &&
           canEngage(guard, u),
       );
-      if (intruder && distance(guard, intruder) > TYPES[guard.type].range) {
+      if (intruder && distance(guard, intruder) > unitStats(guard).range) {
         if (!guard.goal || distance(guard.goal, intruder) > 1)
           this.command([guard], intruder, null, "attackMove");
       } else if (!intruder && !guard.goal) {
@@ -4120,7 +4272,7 @@ class Battle {
       battery = this.facilities.find(b => b.team === "ally" && b.type === "seaTurret" &&
         b.hp > 0 && b.built && distance(b, ship.beachPoint) <= TYPES.seaTurret.range + 2 &&
         (b.id === ship.batteryContact || troops.some(u =>
-          distance(u, b) <= sightRadius(u.type) || u.retaliation === b || u.engagement === b)));
+          distance(u, b) <= sightRadius(u.type, unitStats(u)) || u.retaliation === b || u.engagement === b)));
     }
     ship.batteryContact = battery?.id;
     let screen = ship;
@@ -4359,7 +4511,7 @@ class Battle {
           .sort((a, b) => distance(a, contact) - distance(b, contact))[0]);
     if (
       guard &&
-      distance(guard, contact) > TYPES[guard.type].range &&
+      distance(guard, contact) > unitStats(guard).range &&
       (!guard.goal || distance(guard.goal, contact) > 2)
     )
       this.command([guard], contact, null, "attackMove");
@@ -4370,7 +4522,7 @@ class Battle {
     });
     // Armor can spearhead a smaller raid. Unarmed support accompanies it.
     const strength = wave.reduce((sum, u) => {
-      const stats = TYPES[u.type];
+      const stats = unitStats(u);
       if (!stats.damage) return sum;
       const weight = stats.infantry ? 1 : Math.min(2.5, 1 + stats.hp / 300);
       return sum + weight * (u.hp / u.maxHp);
@@ -4391,7 +4543,7 @@ class Battle {
       const joining = launching.includes(u);
       if (joining) u.raiding = true;
       if (!u.raiding || u.retaliation || u.service || u.returningToDeck || u.carrierDefense) continue;
-      const stats = TYPES[u.type];
+      const stats = unitStats(u);
       const objective =
         !stats.airOnly &&
         outposts.find((p) => {
@@ -4629,15 +4781,13 @@ class Battle {
     t,
     fraction = 1,
     origin = u,
-    baseDamage = matchupDamage(TYPES[u.type], TYPES[t.type]),
+    baseDamage = matchupDamage(unitStats(u), TYPES[t.type]),
     antiAir = false,
   ) {
-    const stats = TYPES[u.type];
-    const attack = stats.trainTime && this.headquartersOf(u).faction === "farwatch" ? 1.2 : 1;
-    const defense = TYPES[t.type].trainTime && this.headquartersOf(t).faction === "ironclad" ? 0.8 : 1;
-    const damage = Math.round((baseDamage + this.researchBonus(u, "attack")) * fraction * attack);
-    const armor = (TYPES[t.type].baseProtection || 0) + this.researchBonus(t, "protection");
-    t.hp -= Math.max(1, Math.round((damage - armor) * defense));
+    const stats = unitStats(u);
+    const damage = Math.round((baseDamage + this.researchBonus(u, "attack")) * fraction);
+    const armor = (unitStats(t).baseProtection || 0) + this.researchBonus(t, "protection");
+    t.hp -= Math.max(1, damage - armor);
     // Only the unit that took the hit gets the firing contact. Sight and radar
     // stay unchanged, and unrelated units cannot acquire it through the fog.
     if (t.hp > 0 && t.angle !== undefined && !followingMove(t) && activeOpponent(t, u) && canEngage(t, u) &&
@@ -4646,8 +4796,8 @@ class Battle {
       const busy = [t.order, t.retaliation, t.airTarget].some(other =>
         other !== u && activeOpponent(t, other));
       const engaged = t.engagement !== u && activeOpponent(t, t.engagement) &&
-        distance(t, t.engagement) <= TYPES[t.type].range + (t.movement === "attackMove" ? 1.6 : 0);
-      if (!busy && !engaged && (!t.holdingPosition || distance(t, u) <= TYPES[t.type].range))
+        distance(t, t.engagement) <= unitStats(t).range + (t.movement === "attackMove" ? 1.6 : 0);
+      if (!busy && !engaged && (!t.holdingPosition || distance(t, u) <= unitStats(t).range))
         t.retaliation = u;
     }
     this.reportHit(u,t);
@@ -4700,7 +4850,7 @@ class Battle {
     }
   }
   dropBomb(u, target, targets) {
-    const stats = TYPES[u.type];
+    const stats = unitStats(u);
     const tiles = target.savedTiles || TYPES[target.type].tiles;
     const overhead = tiles
       ? Math.abs(u.x - target.x) <= tiles[0] / 2 && Math.abs(u.y - target.y) <= tiles[1] / 2
@@ -4719,7 +4869,7 @@ class Battle {
     return true;
   }
   fireVolley(u, t, targets) {
-    const stats = TYPES[u.type],
+    const stats = unitStats(u),
       range = stats.range;
     if (u.cool) return;
     u.cool = stats.reload;
@@ -4753,7 +4903,7 @@ class Battle {
     }
   }
   flyFighter(u, target, targets, dt) {
-    const stats = TYPES[u.type];
+    const stats = unitStats(u);
     let heading = u.angle;
     if (target) {
       if (u.airTarget !== target) u.passLeft = 0;
@@ -4807,7 +4957,7 @@ class Battle {
     if (!u.passLeft && d < stats.speed / stats.turnRate) u.passLeft = 2.8;
   }
   fight(u, targets, dt) {
-    const stats = TYPES[u.type],
+    const stats = unitStats(u),
       range = stats.range;
     if (stats.airDefense) {
       // Older checkpoints may have assigned aircraft to the surface weapon.
@@ -4841,7 +4991,7 @@ class Battle {
       const reach = range * range;
       const acquisition =
         (range + (u.goal && u.movement === "attackMove" ? 1.6 : 0)) ** 2;
-      const ranks = targetRanks[u.type];
+      const ranks = targetRanks.get(stats);
       let bestRank = -1,
         nearest = Infinity;
       for (const foe of targets[u.team === "ally" ? "enemy" : "ally"]) {
@@ -4872,10 +5022,10 @@ class Battle {
     }
     if (t && distance(u, t) <= range) {
       const heading = Math.atan2(t.y - u.y, t.x - u.x);
-      if (stats.armor || stats.defense) u.aimAngle = heading;
+      if (stats.armor || stats.defense || stats.faction) u.aimAngle = heading;
       else u.angle = heading;
       this.fireVolley(u, t, targets);
-    } else if (!stats.defense && !u.holdingPosition && (t || u.goal)) {
+    } else if (stats.trainTime && !u.holdingPosition && (t || u.goal)) {
       if (this.move(u, t || u.goal, dt, stats.speed)) {
         if (!t) u.goal = null;
         else if (t === u.retaliation && distance(u, t) > range) delete u.retaliation;
@@ -4969,7 +5119,7 @@ class Battle {
       if (b.built || b.remaining || b === this.hq || b === this.enemy)
         targets[b.team].push(b);
     for (const b of this.facilities) {
-      if ((team && b.team !== team) || !TYPES[b.type].defense || !b.built || b.hp <= 0) continue;
+      if ((team && b.team !== team) || !TYPES[b.type].damage || !b.built || b.hp <= 0) continue;
       b.cool = Math.max(0, (b.cool || 0) - dt);
       this.fight(b, targets, dt);
     }
@@ -4986,7 +5136,7 @@ class Battle {
       }
       if (u.returningToDeck) continue;
       this.advanceRoute(u);
-      const stats = TYPES[u.type];
+      const stats = unitStats(u);
       if (stats.airDefense) this.fireShipAirDefense(u, aircraft[u.team === "ally" ? "enemy" : "ally"]);
       if (stats.loadSize) {
         if (u.stopped) continue;
@@ -5255,6 +5405,7 @@ class VersusMatch extends Battle {
       }
     }
     this.switchSeat(0);
+    this.fitArmies();
     for (let seat = 0; seat < count; seat++) this.forSeat(seat, () => this.updateSight());
   }
   get structures() {
@@ -5394,7 +5545,7 @@ class VersusMatch extends Battle {
     const type = available.length && available[ai.recruits % available.length];
     const building = type && base.find(b => b.built && !b.queue.length && TYPES[b.type].produces?.includes(type));
     const savingForProduction = missing && missing !== specialty && !this.canBuy(missing);
-    if (!savingForProduction && own.length < 36 && building && this.train(building,type)) ai.recruits++;
+    if (!savingForProduction && own.length < (this.hq.faction === "guild" ? 56 : 36) && building && this.train(building,type)) ai.recruits++;
 
     const threat = this.units.find(u => u.team === "enemy" && u.hp > 0 && this.spotted(u) && distance(u,this.hq) < 20);
     const ready = own.filter(u => TYPES[u.type].damage && !u.service && !u.returningToDeck && !u.engagement);

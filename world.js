@@ -964,12 +964,13 @@ class Field {
     } else this.paintUnitSprite(p, unit);
   }
   paintUnitSprite(p, unit, pose = -1) {
-    const stats = TYPES[unit.type];
+    const stats = unitStats(unit);
     const body = Math.round(unit.angle * 90),
       turret = Math.round((unit.aimAngle ?? unit.angle) * 90);
     const key = [
       unit.type,
       unit.team,
+      unit.variant,
       pose,
       body,
       stats.armor ? turret : 0,
@@ -1160,7 +1161,7 @@ class Field {
     c.restore();
   }
   rangeRing(p, unit) {
-    const stats = TYPES[unit.type];
+    const stats = unitStats(unit);
     const range =
       stats.effectRadius || (stats.faction && stats.sight) ||
       stats.buildRadius || stats.bombRadius || stats.range ||
@@ -1494,7 +1495,7 @@ class Field {
       if (
         o.angle === undefined &&
         !o.remaining &&
-        !TYPES[o.type].defense &&
+        !TYPES[o.type].defense && !TYPES[o.type].damage &&
         !((o.type === "oil" || o.type === "offshoreOil") && o.built)
       )
         this.paintBuilding(p, o);
