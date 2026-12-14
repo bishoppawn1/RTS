@@ -60,6 +60,13 @@ let sim = new Battle(query.get("operation"), query.get("pressure")),
   last = performance.now(),
   ended = false,
   frameId = 0;
+function setFaction(battle, id) {
+  if (battle.fixedForces) return;
+  const index = FACTION_IDS.indexOf(id);
+  battle.hq.faction = FACTION_IDS[Math.max(0, index)];
+  battle.enemy.faction = FACTION_IDS[(Math.max(0, index) + 1) % FACTION_IDS.length];
+}
+setFaction(sim, query.get("faction"));
 const keys = new Set(),
   canvas = $("field");
 let replayingCommand = false;
@@ -91,6 +98,7 @@ function buildTypes() {
   if (sim.operation.coastal) types.push("navalBureau");
   types.push("airTurret");
   if (sim.operation.coastal) types.push("seaTurret");
+  types.push(factionFor(sim.hq).building);
   return types;
 }
 const orders = {
@@ -333,7 +341,7 @@ function drawCards(host, types) {
       const [m, o] = item.cost;
       b.innerHTML =
         '<div class="cardart"><canvas></canvas><span>' +
-        cardKeys[i] +
+        (cardKeys[i] || "") +
         '</span></div><div class="cardname">' +
         item.name +
         '</div><div class="cardcost"><span>' +
@@ -342,8 +350,18 @@ function drawCards(host, types) {
         "</span>" +
         (o ? '<span class="oilcost">' + icon("oil") + o + "</span>" : "") +
         "<small>" +
-        (item.buildTime || item.trainTime || item.seconds) +
+        (item.trainTime ? Math.ceil(sim.trainingTime(type)) : item.buildTime || item.seconds) +
         "s</small></div>";
+      if (item.faction) {
+        const faction = FACTIONS[item.faction];
+        b.classList.add("faction-card");
+        b.style.setProperty("--accent", faction.color);
+        b.querySelector(".cardname").textContent = faction.name + " · " + item.name;
+        const ability = document.createElement("span");
+        ability.className = "ability";
+        ability.textContent = item.role;
+        b.append(ability);
+      }
       b.title =
         item.name +
         " · " +
@@ -618,7 +636,7 @@ function updateQueue() {
       : Math.ceil(job.left) + "s left";
     row.style.setProperty(
       "--progress",
-      100 * (1 - job.left / TYPES[job.type].trainTime) + "%",
+      100 * (1 - job.left / (job.duration || TYPES[job.type].trainTime)) + "%",
     );
     cancel.title =
       "Return " + metal + " metal" + (oil ? " and " + oil + " oil" : "");
@@ -1046,8 +1064,8 @@ function ui() {
         : "Moving in formation"
       : "Right-click to issue an order";
   } else if (o?.remaining) detail = "Under construction";
-  else if (o === sim.hq) detail = "Sets the default rally point";
-  else if (o?.type === "hq") detail = "Rival headquarters";
+  else if (o === sim.hq) detail = factionFor(sim.hq).trait;
+  else if (o?.faction) detail = factionFor(o).name + " · " + factionFor(o).trait;
   else if (o?.type === "pylon") detail = "Build reach " + TYPES.pylon.buildRadius + " tiles · Sight " + sightRadius(o.type) + " tiles";
   else if (o?.type === "refinery") detail = "Receives shipments · Train more haulers at a Vehicle factory";
   else if (o?.type === "seaRefinery") detail = "Receives shipments · Train sea haulers at a Shipyard";
@@ -1055,7 +1073,7 @@ function ui() {
     detail = o.project
       ? PROJECTS[o.project.key].name +
         " · " +
-        Math.ceil(o.project.left) +
+        Math.ceil(o.project.left / sim.researchRate(o)) +
         "s remaining"
       : TYPES[o.type].role;
   else if (TYPES[o?.type]?.defense) detail = TYPES[o.type].role;
@@ -1069,7 +1087,7 @@ function ui() {
         " " +
         Math.ceil(o.queue[0].left) +
         "s"
-      : "Ready for production";
+      : TYPES[o.type].role || "Ready for production";
   else if (o?.built)
     detail =
       Math.floor(o.reserve) +
@@ -1224,7 +1242,7 @@ function ui() {
         "ally",
         required,
       )
-        ? TYPES[b.dataset.type].trainTime + "s"
+        ? Math.ceil(sim.trainingTime(b.dataset.type)) + "s"
         : "Locked";
     if (PROJECTS[b.dataset.type]) {
       const project = selected[0]?.project;
@@ -1234,8 +1252,8 @@ function ui() {
       )
         ? "Done"
         : project?.key === b.dataset.type
-          ? Math.ceil(project.left) + "s left"
-          : PROJECTS[b.dataset.type].seconds + "s";
+          ? Math.ceil(project.left / sim.researchRate(selected[0])) + "s left"
+          : Math.ceil(PROJECTS[b.dataset.type].seconds / sim.researchRate(selected[0])) + "s";
     }
   });
   updateTrainingHint();
@@ -2120,7 +2138,8 @@ function operationMenu() {
   };
   select.onchange = describe;
   describe();
-  $("dialogbody").append(pressure);
+  const picker = factionPicker("operationFaction", sim.hq.faction || "ironclad");
+  $("dialogbody").append(picker.row, pressure);
   const cards = document.createElement("div");
   cards.className = "operation-list";
   const roster = Object.entries(OPERATIONS).sort(([,a],[,b]) => Number(!!b.scenario) - Number(!!a.scenario));
@@ -2160,7 +2179,7 @@ function operationMenu() {
       context.fillStyle = color;
       context.fillRect(x - 3, y - 3, 6, 6);
     }
-    button.onclick = () => startOperation(id, select.value);
+    button.onclick = () => startOperation(id, select.value, picker.select.value);
     cards.append(button);
   }
   $("dialogbody").append(cards);
@@ -2168,8 +2187,9 @@ function operationMenu() {
 function restart() {
   startOperation(sim.operationId);
 }
-function startOperation(id, pressure = sim.pressure) {
+function startOperation(id, pressure = sim.pressure, faction = sim.hq.faction) {
   const battle = new Battle(id, pressure);
+  setFaction(battle, faction);
   const terrain = generateTerrain(battle);
   battle.nav = new Navigation(battle, terrain.things);
   const home = battle.homeAnchor;
@@ -2178,6 +2198,7 @@ function startOperation(id, pressure = sim.pressure) {
   notify(sim.operation.name + " underway");
 }
 function enterOperation(battle, terrain, camera, selection) {
+  if (!battle.hq.faction) setFaction(battle, "ironclad");
   sim = battle;
   const id = sim.operationId;
   field.sim = sim;
@@ -2187,6 +2208,7 @@ function enterOperation(battle, terrain, camera, selection) {
   else url.searchParams.set("operation", id);
   if (sim.pressure === "standard") url.searchParams.delete("pressure");
   else url.searchParams.set("pressure", sim.pressure);
+  if (sim.hq.faction) url.searchParams.set("faction", sim.hq.faction);
   history.replaceState(null, "", url);
   updateMission();
   field.cx = camera.x;
@@ -2210,6 +2232,7 @@ function updateMission() {
   $("home").setAttribute("aria-label",homeLabel);
   markerIndex = 0;
   $("operationNumber").textContent = versus.match ? "VERSUS · P" + (sim.seat + 1) : "OPERATION " + sim.operation.number;
+  if (!sim.fixedForces) $("operationNumber").textContent += " · " + factionFor(sim.hq).name;
   $("operationName").textContent = sim.operation.name;
   $("mapName").textContent = sim.operation.name;
   $("operations").title =
@@ -2224,7 +2247,7 @@ function manual() {
   dialog("Field manual", "", [["Return to field", resume]]);
   $("dialogbody").append($("manualContent").content.cloneNode(true));
   const producer = $("rosterProducer");
-  for (const type of ["factory", "barracks", "helipad", "shipyard"]) {
+  for (const type of ["factory", "barracks", "helipad", "shipyard", ...FACTION_IDS.map(id => FACTIONS[id].building)]) {
     producer.add(
       new Option(
         TYPES[type].name + (type === "shipyard" ? " · Coastal operations" : ""),
@@ -2252,7 +2275,7 @@ function manual() {
       row.append(name);
       for (const value of [
         u.cost.join(" / "),
-        u.trainTime + "s",
+        Math.ceil(sim.trainingTime(type)) + "s",
         u.hp,
         u.bombRadius ? "Overhead" : u.range ?? "—",
       ])

@@ -4624,3 +4624,65 @@ test("Port Meridian haulers can deliver from the new metal expansion on either b
     assert(loaded && !truck.cargo && b.stats[team].metalDelivered > 0,team);
   }
 });
+
+test("factions restrict construction, train both specialists and survive checkpoints", () => {
+  for (const [id, building] of [["ironclad","bastion"], ["farwatch","observatory"], ["guild","forge"]]) {
+    const b = game();
+    b.hq.faction = id;
+    b.metal = b.oil = 1000;
+    const point = plot(b, building);
+    for (const other of ["bastion","observatory","forge"])
+      if (other !== building) assert.equal(b.build(point, other), null);
+    const producer = b.build(point, building);
+    b.updateBuildings(15);
+    for (const type of TYPES[building].produces) assert(b.train(producer, type));
+    const saved = unpackCheckpoint(packCheckpoint(b, {
+      camera: {x: 0, y: 0, zoom: 1}, selection: [producer],
+    }));
+    assert.equal(saved.battle.hq.faction, id);
+    const lab = saved.selection[0], battle = saved.battle;
+    const patient = battle.spawn("tank", lab);
+    patient.hp -= 50;
+    const time = lab.queue[0].left;
+    battle.updateBuildings(4);
+    assert.equal(time, TYPES[lab.queue[0].type].trainTime / (id === "guild" ? 1.5 : 1));
+    assert.equal(lab.queue[0].left, time - 4);
+    assert.equal(patient.maxHp - patient.hp, id === "ironclad" ? 30 : 50);
+    const original = {x: lab.x, y: lab.y};
+    Object.assign(lab, {x: -60, y: -60});
+    battle.updateSight();
+    assert.equal(battle.inSight(lab.x + 20, lab.y), id === "farwatch");
+    Object.assign(lab, original);
+    battle.updateBuildings(20);
+    battle.updateBuildings(20);
+    for (const type of TYPES[building].produces) assert(battle.units.some(u => u.type === type));
+  }
+});
+
+test("army traits apply across producers, apply to the correct commander and respect refunds", () => {
+  const b = versusGame(3, "fourCorners");
+  const [iron, far, guild] = b.players;
+  const tank = b.units.find(u => u.seat === 0 && u.type === "tank");
+  const scout = b.units.find(u => u.seat === 1 && u.type === "scoutCar");
+  b.hit(scout, tank, 1, scout, 100);
+  assert.equal(tank.maxHp - tank.hp, 96);
+  b.hit(scout, guild.hq, 1, scout, 100);
+  assert.equal(guild.hq.maxHp - guild.hq.hp, 120);
+  assert.equal(iron.hq.faction, "ironclad");
+  assert.equal(far.hq.faction, "farwatch");
+  b.forSeat(2, () => {
+    for (const type of ["tank", "infantry", "bomber", "carrier", "truck", "aegis"])
+      assert.equal(b.trainingTime(type), TYPES[type].trainTime / 1.5);
+    const barracks = {...b.make("barracks", b.hq), built: true, queue: []};
+    b.facilities.push(barracks);
+    const metal = b.metal;
+    assert(b.train(barracks, "infantry"));
+    b.cancelProduction(barracks, barracks.queue[0]);
+    assert.equal(b.metal, metal);
+    b.facilities.push({...b.make("forge", b.hq), built: true, queue: []});
+    const lab = {...b.make("armory", b.hq), built: true, queue: [], project: {left: 20}};
+    b.facilities.push(lab);
+    b.updateBuildings(4, "ally");
+    assert.equal(lab.project.left, 15);
+  });
+});

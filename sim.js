@@ -3,7 +3,56 @@ const RESOURCE_TRADES = {
   buyOil: {from: "metal", cost: 60, to: "oil", amount: 20},
   buyMetal: {from: "oil", cost: 20, to: "metal", amount: 40},
 };
+const FACTIONS = {
+  ironclad: {name: "Ironclad", trait: "All units take 20% less damage", building: "bastion", color: "#ffb064"},
+  farwatch: {name: "Farwatch", trait: "All units deal 20% more damage", building: "observatory", color: "#74e5ee"},
+  guild: {name: "Foundry Guild", trait: "All units train 50% faster", building: "forge", color: "#f4da70"},
+};
+const FACTION_IDS = Object.keys(FACTIONS);
+function factionFor(hq) {
+  return Object.hasOwn(FACTIONS, hq.faction) ? FACTIONS[hq.faction] : FACTIONS.ironclad;
+}
 const TYPES = {
+  bastion: {
+    faction: "ironclad", name: "Bastion", panel: "Bastion", plural: "bastions", tiles: [3, 2],
+    cost: [220, 0], buildTime: 14, hp: 900, effectRadius: 7, produces: ["warden", "lifeline"],
+    role: "Restores 20 HP to friendly units within 7 tiles every 8 seconds",
+  },
+  observatory: {
+    faction: "farwatch", name: "Observatory", panel: "Observatory", plural: "observatories", tiles: [3, 2],
+    cost: [180, 0], buildTime: 12, hp: 520, produces: ["outrider", "kite"],
+    sight: 24, role: "Reveals terrain and enemies within 24 tiles",
+  },
+  forge: {
+    faction: "guild", name: "Turbo forge", panel: "Turbo forge", plural: "turbo forges", tiles: [3, 2],
+    cost: [210, 0], buildTime: 13, hp: 680, effectRadius: 8, produces: ["riveter", "arcRover"],
+    role: "Speeds up research at friendly labs within 8 tiles by 25%",
+  },
+  warden: {
+    name: "Warden", role: "Heavy armor absorbs 7 damage per hit", baseProtection: 7,
+    armor: true, cost: [205, 40], hp: 320, trainTime: 14, speed: 1.1, range: 5.8, damage: 28, reload: 1.8,
+  },
+  lifeline: {
+    name: "Lifeline", role: "Restores 24 HP to other friendly units within 7 tiles every 10 seconds",
+    armor: true, cost: [155, 30], hp: 170, trainTime: 10, speed: 1.7, range: 4, damage: 8, reload: 1.4, pulseHeal: 24,
+  },
+  outrider: {
+    name: "Outrider", role: "Fast reconnaissance with 21 tiles of sight",
+    cost: [110, 10], hp: 115, trainTime: 7, speed: 4.4, sight: 21, range: 5, damage: 10, reload: 0.95,
+  },
+  kite: {
+    name: "Kite", role: "Flying scout with 18 tiles of sight that engages two targets per volley",
+    cost: [195, 65], hp: 150, trainTime: 12, altitude: 1.7, speed: 2.65, sight: 18,
+    antiAir: true, dualTarget: true, range: 5.6, damage: 14, reload: 1.4,
+  },
+  riveter: {
+    name: "Riveter", role: "Repairs friendly vehicles for 14 HP per metal",
+    armor: true, cost: [105, 10], hp: 145, trainTime: 8, speed: 2.2, range: 4, fieldRepair: 14, reload: 1.2,
+  },
+  arcRover: {
+    name: "Arc rover", role: "Hits up to three ground targets per volley",
+    armor: true, cost: [190, 45], hp: 195, trainTime: 12, speed: 2, range: 5.8, damage: 16, salvoTargets: 3, reload: 1.5,
+  },
   hq: { name: "Command HQ", hp: 1600 },
   enemyHQ: { name: "Enemy outpost", hp: 820 },
   refinery: {
@@ -2061,6 +2110,7 @@ class Battle {
       this.fixedForces || this.end ||
       !site ||
       !TYPES[type]?.buildTime ||
+      (TYPES[type].faction && factionFor(team === "ally" ? this.hq : this.enemy).building !== type) ||
       (TYPES[type].coastal && !this.operation.coastal) ||
       !this.canBuy(type, team)
     )
@@ -2282,6 +2332,10 @@ class Battle {
     lab.project = { key, left: PROJECTS[key].seconds };
     return true;
   }
+  trainingTime(type, team = "ally") {
+    const owner = team === "ally" ? this.hq : this.enemy;
+    return TYPES[type].trainTime / (owner.faction === "guild" ? 1.5 : 1);
+  }
   productionBlock(buildings, type, team = "ally") {
     if (this.fixedForces) return "This operation uses the issued force";
     if (this.end || !buildings.length) return "No available producer";
@@ -2316,12 +2370,13 @@ class Battle {
       }
     }
     this.pay(type, team);
-    producer.queue.push({ id: ++this.orderId, type, left: TYPES[type].trainTime });
+    const duration = this.trainingTime(type, team);
+    producer.queue.push({ id: ++this.orderId, type, left: duration, duration });
     return true;
   }
   refundFor(job) {
     const stats = TYPES[job.type];
-    const remaining = bound(job.left / stats.trainTime, 0, 1);
+    const remaining = bound(job.left / (job.duration || stats.trainTime), 0, 1);
     return stats.cost.map((amount) => Math.floor(amount * remaining));
   }
   canService(unit, building) {
@@ -2458,6 +2513,12 @@ class Battle {
     stock.oil += oil;
     return { metal, oil };
   }
+  researchRate(lab) {
+    if (!lab) return 1;
+    const boosted = this.facilities.some(f => f.type === "forge" && f.built &&
+      f.hp > 0 && f.team === lab.team && distance(f, lab) <= TYPES.forge.effectRadius);
+    return boosted ? 1.25 : 1;
+  }
   updateBuildings(dt, team) {
     for (const b of [...this.facilities, ...this.sites]) {
       if (team && b.team !== team) continue;
@@ -2477,7 +2538,7 @@ class Battle {
         continue;
       }
       if (b.built && b.hp > 0 && b.project) {
-        b.project.left -= dt;
+        b.project.left -= dt * this.researchRate(b);
         if (b.project.left <= 0) {
           const key = b.project.key,
             hq = b.team === "ally" ? this.hq : this.enemy;
@@ -2494,7 +2555,14 @@ class Battle {
             );
         }
       }
-      if (!b.built || !b.queue?.length) continue;
+      if (!b.built || b.hp <= 0) continue;
+      if (b.type === "bastion" && this.time >= (b.nextPulse || 0)) {
+        for (const u of this.units)
+          if (u.team === b.team && u.hp > 0 && distance(u, b) <= TYPES.bastion.effectRadius)
+            u.hp = Math.min(u.maxHp, u.hp + 20);
+        b.nextPulse = this.time + 8;
+      }
+      if (!b.queue?.length) continue;
       const job = b.queue[0];
       job.left -= dt;
       if (job.left <= 0) {
@@ -3459,7 +3527,7 @@ class Battle {
       navalBureau: [-12, -14],
       shipyard: [shore(this.enemy.y) + 3.5, -13],
     };
-    const [originalX, originalY] = anchors[type];
+    const [originalX, originalY] = anchors[type] || [-10, -11];
     const x = type === "shipyard" && this.operation.port ? waterBanks(this.enemy.y,this.operation)[1] - 3 : this.campX(originalX);
     const y =
       originalY -
@@ -4486,6 +4554,13 @@ class Battle {
       pattern.splice(2, 0, "patrolBoat");
       pattern.push("monitor");
     }
+    const specialty = factionFor(this.enemy).building;
+    if (this.enemy.faction && !this.operation.scenario && this.recruitIndex >= 6) {
+      if (!buildings.some(b => b.type === specialty) && this.enemyStock.metal >= 400)
+        this.enemyConstruction(specialty);
+      if (buildings.some(b => b.type === specialty && b.built))
+        pattern.push(...TYPES[specialty].produces);
+    }
     const type = pattern[this.recruitIndex % pattern.length];
     const producer = buildings.find(
       (b) => b.built && TYPES[b.type].produces?.includes(type),
@@ -4558,12 +4633,11 @@ class Battle {
     antiAir = false,
   ) {
     const stats = TYPES[u.type];
-    t.hp -= Math.max(
-      1,
-      Math.round((baseDamage + this.researchBonus(u, "attack")) * fraction) -
-        (TYPES[t.type].baseProtection || 0) -
-        this.researchBonus(t, "protection"),
-    );
+    const attack = stats.trainTime && this.headquartersOf(u).faction === "farwatch" ? 1.2 : 1;
+    const defense = TYPES[t.type].trainTime && this.headquartersOf(t).faction === "ironclad" ? 0.8 : 1;
+    const damage = Math.round((baseDamage + this.researchBonus(u, "attack")) * fraction * attack);
+    const armor = (TYPES[t.type].baseProtection || 0) + this.researchBonus(t, "protection");
+    t.hp -= Math.max(1, Math.round((damage - armor) * defense));
     // Only the unit that took the hit gets the firing contact. Sight and radar
     // stay unchanged, and unrelated units cannot acquire it through the fog.
     if (t.hp > 0 && t.angle !== undefined && !followingMove(t) && activeOpponent(t, u) && canEngage(t, u) &&
@@ -5003,7 +5077,7 @@ class Battle {
         if (carrier)
           (carrier.replacements ||= []).push({
             type: u.type,
-            left: TYPES[u.type].trainTime * CARRIER_BUILD_MULTIPLIER,
+            left: this.trainingTime(u.type, u.team) * CARRIER_BUILD_MULTIPLIER,
           });
       }
       if (TYPES[u.type].flightDeck)
@@ -5127,6 +5201,7 @@ class VersusMatch extends Battle {
       const make = (type, x, y) =>
         Object.assign(this.make(type, place(x, y)), { seat, built: true });
       const hq = make("hq", 0, 0);
+      hq.faction = FACTION_IDS[seat % FACTION_IDS.length];
       const counters = { ...this.stats.ally };
       this.players.push({
         hq,
@@ -5291,10 +5366,12 @@ class VersusMatch extends Battle {
     const acrossWater = this.nav && this.nav.groundRegion(this.nav.snap(this.hq)) !==
       this.nav.groundRegion(this.nav.snap(rival.hq));
     const priorities = acrossWater ? ["factory", "helipad", "barracks"] : ["factory", "barracks", "helipad"];
+    const specialty = factionFor(this.hq).building;
+    if (ai.recruits >= 6) priorities.push(specialty);
     const missing = priorities.find(type => !base.some(b => b.type === type));
     if (missing && this.canBuy(missing)) {
       // Try the former production plots first, then spread out around the HQ.
-      const offsets = { factory: [-5, -4], barracks: [5, -4], helipad: [-5, 1] };
+      const offsets = { [specialty]: [5, -8], factory: [-5, -4], barracks: [5, -4], helipad: [-5, 1] };
       const [x, y] = offsets[missing];
       let facility = this.build({x: this.hq.x + x, y: this.hq.y + y}, missing);
       for (let dy = -10; dy <= 10 && !facility; dy++)
@@ -5312,10 +5389,11 @@ class VersusMatch extends Battle {
     const plan = acrossWater
       ? ["helicopter", yard ? "patrolBoat" : "strikeJet", "helicopter", "rocketeer"]
       : ["gunner", "lightTank", "rocketeer", "helicopter"];
+    plan.push(...TYPES[specialty].produces);
     const available = plan.filter(type => base.some(b => TYPES[b.type].produces?.includes(type)));
     const type = available.length && available[ai.recruits % available.length];
     const building = type && base.find(b => b.built && !b.queue.length && TYPES[b.type].produces?.includes(type));
-    const savingForProduction = missing && !this.canBuy(missing);
+    const savingForProduction = missing && missing !== specialty && !this.canBuy(missing);
     if (!savingForProduction && own.length < 36 && building && this.train(building,type)) ai.recruits++;
 
     const threat = this.units.find(u => u.team === "enemy" && u.hp > 0 && this.spotted(u) && distance(u,this.hq) < 20);

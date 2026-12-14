@@ -1417,6 +1417,48 @@ function drawModel(p, type, opts) {
     return;
   }
   switch (type) {
+    case "bastion":
+    case "forge":
+    case "observatory": {
+      const color = FACTIONS[TYPES[type].faction].color;
+      const steel = opts.team === "enemy" ? "#965e50" : "#526b68";
+      p.box(-1.48,-0.98,0,2.96,1.96,0.21,"#777f78");
+      p.box(-1.32,-0.86,0.21,2.64,1.72,0.78,steel);
+      p.box(-1.36,-0.9,0.98,2.72,1.8,0.1,color);
+      p.box(1.32,-0.51,0.22,0.04,1.02,0.58,"#27373b");
+      if (type === "observatory") {
+        p.cyl(0,0,1.08,0.38,0.65,steel,8);
+        p.cyl(0,0,1.73,0.76,0.15,"#bdd2d2",12);
+        tower(p,0,0,1.88,0.5,0.22,0.06,color);
+      } else if (type === "forge") {
+        for (const x of [-0.85, -0.18, 0.49]) {
+          p.cyl(x,-0.28,1.08,0.25,0.86,"#494a47",8);
+          p.cyl(x,-0.28,1.94,0.23,0.1,"#ff9444",8);
+        }
+      } else {
+        for (const x of [-1,1]) for (const y of [-0.57,0.57]) p.cyl(x,y,1.08,0.3,0.48,steel,8);
+        p.box(-0.5,-0.15,1.08,1,0.3,0.09,"#fff5dc");
+        p.box(-0.15,-0.5,1.08,0.3,1,0.1,"#fff5dc");
+      }
+      break;
+    }
+    case "warden":
+    case "lifeline":
+    case "outrider":
+    case "kite":
+    case "riveter":
+    case "arcRover": {
+      const enemy = opts.team === "enemy";
+      if (type === "kite") helicopterModel(p, enemy, opts.time || 0, "helicopter");
+      else if (type === "outrider" || type === "arcRover")
+        armoredCarModel(p, type === "outrider" ? "scoutCar" : "flakCarrier", enemy, opts.aimAngle);
+      else tankModel(p, type === "warden" ? "guardTank" : "recoveryCrawler", enemy, opts.aimAngle);
+      const color = type === "warden" || type === "lifeline" ? FACTIONS.ironclad.color :
+        type === "kite" || type === "outrider" ? FACTIONS.farwatch.color : FACTIONS.guild.color;
+      for (const y of [-0.32,0.32]) p.box(-0.43,y,0.43,0.53,0.09,0.13,color);
+      if (type === "lifeline") p.cyl(0,0,0.6,0.18,0.18,color,8);
+      break;
+    }
     case "offshoreMetal":
     case "offshoreOil":
     case "seaRefinery": {

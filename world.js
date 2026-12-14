@@ -1162,6 +1162,7 @@ class Field {
   rangeRing(p, unit) {
     const stats = TYPES[unit.type];
     const range =
+      stats.effectRadius || (stats.faction && stats.sight) ||
       stats.buildRadius || stats.bombRadius || stats.range ||
       stats.pickupRange ||
       (stats.flightDeck && unit.autoLaunch !== false && CARRIER_ALERT_RANGE);

@@ -24,8 +24,9 @@ const versus = (() => {
     get match() {
       return match;
     },
-    start(count, seat, map, aiCount = 0) {
+    start(count, seat, map, aiCount = 0, factions = []) {
       match = new VersusMatch(count, map, aiCount);
+      factions.forEach((id, i) => { match.players[i].hq.faction = id; });
       const terrain = generateTerrain(match);
       match.nav = new Navigation(match, terrain.things);
       for (const u of match.units) Object.assign(u, match.nav.snap(u));

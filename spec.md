@@ -237,3 +237,11 @@ The Colossus siege crawler fires seismic shells for 180 damage (360 against stru
 | Colossus siege crawler | Vehicle factory, Advanced chassis | 2,400 | 850 | 80 s |
 | Leviathan dreadnought | Shipyard, Heavy hulls | 3,000 | 1,200 | 95 s |
 | Aegis sky fortress | Helipad, Assault aviation | 1,800 | 950 | 70 s |
+
+## Factions
+
+Choose a faction before starting a base-building operation or joining battle in Versus. The host chooses for co-op. Ironclad is the default for new and legacy games. Ironclad units take 20% less damage after armor. Farwatch units deal 20% more damage before armor. Foundry Guild units train 50% faster at all producers, including carrier replacements. Each faction adds a producer with two exclusive units. Abilities activate automatically on completion.
+
+- Ironclad’s Bastion (220 metal, 14 s) restores 20 HP to friendly units within 7 tiles every 8 s. Wardens absorb 7 damage per hit. Lifelines restore 24 HP to other nearby units within 7 tiles every 10 s.
+- Farwatch’s Observatory (180 metal, 12 s) sees 24 tiles. Outriders see 21 tiles. Kites fly, see 18 tiles and engage two targets per volley.
+- The Foundry Guild’s Turbo forge (210 metal, 13 s) increases research speed by 25% for friendly labs within 8 tiles. Coverage does not stack. Riveters repair 14 vehicle HP per metal. Arc rovers engage three surface targets per volley.

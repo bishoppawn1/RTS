@@ -1448,3 +1448,25 @@ button.training-next {
 #versusMap { padding: 6px; }
 #versusMapBrief { display: block; margin: 6px 0 12px; line-height: 1.4; font-weight: normal; }
 #versusMapBrief:empty { display: none; }
+
+.faction-setting {
+  margin: 10px 0 14px;
+  padding: 10px 12px;
+  border-left: 3px solid;
+  background: #1a231f;
+}
+.faction-setting small { font-family: inherit; font-size: 13px; }
+
+#buildCards .faction-card {
+  order: -1;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 27% 1fr;
+  grid-template-rows: auto 1fr auto;
+  height: auto;
+  min-height: 78px;
+  border-left: 3px solid var(--accent);
+}
+.faction-card .cardart { grid-row: 1 / 4; height: 100%; }
+.faction-card .cardname { border: 0; color: var(--accent); }
+.faction-card .ability { padding: 2px 7px; font: 12px/1.3 system-ui; color: #d4ddcb; }

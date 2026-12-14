@@ -47,12 +47,19 @@ async function checkLobby() {
           .waitFor();
     }
     if (process.argv[3] === "openSeats") {
+      await host.selectOption("#roomFaction", "guild");
+      await pages[1].selectOption("#roomFaction", "farwatch");
+      await host.locator("#roomRoster").getByText(/Farwatch/).waitFor();
       await host.selectOption("#versusMap","faultGates");
       assert(await host.locator("#deployRoom").isEnabled());
       await host.click("#deployRoom");
       for (const page of pages) {
         await page.waitForFunction(()=>versus.match?.operationId==="faultGates" && sim.time>0);
         assert.deepEqual(await page.evaluate(()=>sim.players.map(p=>!!p.ai)),[false,false]);
+        assert.deepEqual(await page.evaluate(()=>sim.players.map(p=>p.hq.faction)),["guild","farwatch"]);
+        await page.click("#openBuild");
+        const special = page === host ? "forge" : "observatory";
+        await page.locator('#buildCards [data-type="' + special + '"]').waitFor();
       }
       assert.deepEqual(errors,[]);
       return;
@@ -67,7 +74,7 @@ async function checkLobby() {
       await host.selectOption("#versusMap","crownSound");
       await host.click("#addAI");
       await host.click("#addAI");
-      await guest.getByText("Commander 4 · AI", {exact:true}).waitFor();
+      await guest.getByText("Commander 4 · AI · Ironclad", {exact:true}).waitFor();
       assert(await host.locator("#addAI").isDisabled());
       assert(await guest.locator("#addAI").isHidden());
       await host.selectOption("#lobbyMode","coop");
@@ -175,9 +182,15 @@ async function checkLobby() {
     await pages[2].click("#leaveRoom");
     await host.locator("#roomCount").getByText("3/4").waitFor();
     await host.selectOption("#lobbyMode", "coop");
+    await host.selectOption("#roomFaction", "guild");
+    await pages[1].waitForFunction(() => {
+      const picker = document.querySelector("#roomFaction");
+      return picker.disabled && picker.value === "guild";
+    });
     await host.click("#deployRoom");
     const guest = pages[1];
     await guest.waitForFunction(() => coop.running && sim.time > 0);
+    assert.equal(await guest.evaluate(() => sim.hq.faction), "guild");
     await guest.click("#openBuild");
     await guest.click('#buildCards button[data-type="barracks"]');
     const site = await guest.evaluate(() => {

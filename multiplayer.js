@@ -2,6 +2,33 @@
 
 // The host sequences every order and clock tick on the same ordered channel.
 // Commander slots stay fixed from deployment until the match ends.
+function factionPicker(id, initial, onChange) {
+  const row = document.createElement("div");
+  row.className = "pressure-setting faction-setting";
+  const label = document.createElement("label");
+  label.htmlFor = id;
+  label.textContent = "Faction";
+  const select = document.createElement("select");
+  select.id = id;
+  const description = document.createElement("small");
+  for (const key of FACTION_IDS) select.add(new Option(FACTIONS[key].name, key));
+  function show(key) {
+    select.value = key;
+    const faction = FACTIONS[key];
+    const building = TYPES[faction.building];
+    row.style.borderColor = faction.color;
+    description.textContent = faction.trait + ". " + building.name + " · " + building.role + ". Trains " +
+      building.produces.map(type => TYPES[type].name).join(" and ") + ".";
+  }
+  select.onchange = () => {
+    show(select.value);
+    onChange?.(select.value);
+  };
+  row.append(label, select, description);
+  show(initial);
+  return { row, select, show };
+}
+
 const coop = (() => {
   const el = id => document.getElementById(id);
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -15,7 +42,21 @@ const coop = (() => {
   const capacity = () => mode === "versus" ? VERSUS_MAPS[map].maxPlayers : 4;
   let version = 0, deadline, clock, library;
   const status = text => { el("roomStatus").textContent = text; };
+  const choices = new Map();
+  const picker = factionPicker("roomFaction", "ironclad", faction => {
+    if (running) return;
+    if (host) {
+      choices.set(peer.id, faction);
+      rosterChanged();
+    } else uplink?.send({type: "faction", faction});
+  });
+  el("versusMapField").before(picker.row);
+  function factionOf(id) {
+    return choices.get(mode === "coop" ? roster[0] : id) || "ironclad";
+  }
   function render() {
+    picker.select.disabled = running || (!host && mode === "coop");
+    picker.show(factionOf(peer?.id));
     el("entry").hidden = !!peer && roster.length > 0;
     el("room").hidden = !el("entry").hidden;
     el("roomCode").textContent = code || "";
@@ -25,11 +66,14 @@ const coop = (() => {
       const li = document.createElement("li");
       const slot = running ? seats.indexOf(id) : i;
       li.textContent = "Commander " + (slot + 1) + (slot === 0 ? " · Host" : "") + (id === peer?.id ? " (you)" : "");
+      li.textContent += " · " + FACTIONS[factionOf(id)].name;
       return li;
     }));
     for (let i = 0; i < aiCount; i++) {
       const li = document.createElement("li");
       li.textContent = "Commander " + ((running ? seats.length : roster.length) + i + 1) + " · AI";
+      const slot = (running ? seats.length : roster.length) + i;
+      li.textContent += " · " + FACTIONS[FACTION_IDS[slot % FACTION_IDS.length]].name;
       el("roomRoster").append(li);
     }
     el("aiControls").hidden = !host || running || mode !== "versus";
@@ -54,7 +98,7 @@ const coop = (() => {
   }
   function rosterChanged() {
     roster = [peer.id, ...connections.keys()];
-    broadcast({type: "roster", roster, mode, map, aiCount});
+    broadcast({type: "roster", roster, mode, map, aiCount, choices: roster.map(factionOf)});
     render();
   }
   function reset(message = "") {
@@ -66,6 +110,7 @@ const coop = (() => {
     host = running = false;
     roster = [];
     connections.clear();
+    choices.clear();
     old?.destroy();
     if (versus.match) versus.close();
     seats = [];
@@ -85,8 +130,8 @@ const coop = (() => {
   function start() {
     running = true;
     seats = [...roster];
-    if (mode === "versus") versus.start(seats.length + aiCount, seats.indexOf(peer.id), map, aiCount);
-    else startOperation("foothold", "standard");
+    if (mode === "versus") versus.start(seats.length + aiCount, seats.indexOf(peer.id), map, aiCount, seats.map(factionOf));
+    else startOperation("foothold", "standard", factionOf(peer.id));
     el("lobby").close();
     status("Match in progress.");
     render();
@@ -117,12 +162,18 @@ const coop = (() => {
       rosterChanged();
     });
     c.on("data", m => {
-      if (version === generation && running && connections.get(c.peer) === c && m?.type === "command")
+      if (version !== generation || connections.get(c.peer) !== c) return;
+      if (!running && mode === "versus" && m?.type === "faction" && FACTION_IDS.includes(m.faction)) {
+        choices.set(c.peer, m.faction);
+        rosterChanged();
+      }
+      if (running && m?.type === "command")
         commit(m.command, c.peer);
     });
     c.on("close", () => {
       if (generation !== version || connections.get(c.peer) !== c) return;
       connections.delete(c.peer);
+      choices.delete(c.peer);
       if (versus.match) {
         const slot = seats.indexOf(c.peer);
         broadcast({type: "forfeit", slot});
@@ -132,13 +183,14 @@ const coop = (() => {
     });
   }
   function join(generation) {
-    const c = uplink = peer.connect("iron-basin-v10-" + code, {reliable: true, serialization: "json"});
+    const c = uplink = peer.connect("iron-basin-v11-" + code, {reliable: true, serialization: "json"});
     c.on("data", m => {
       if (version !== generation || !m) return;
       if (m.type === "reject") return fail(m.reason);
       if (m.type === "roster") {
         clearTimeout(deadline);
         roster = m.roster;
+        roster.forEach((id, i) => choices.set(id, m.choices[i]));
         aiCount = m.aiCount;
         mode = m.mode;
         map = m.map;
@@ -175,7 +227,7 @@ const coop = (() => {
       });
       await library;
       if (generation !== version) return;
-      peer = new Peer(create ? "iron-basin-v10-" + code : undefined);
+      peer = new Peer(create ? "iron-basin-v11-" + code : undefined);
       peer.on("connection", c => incoming(c, generation));
       peer.on("error", e => {
         if (version !== generation) return;
