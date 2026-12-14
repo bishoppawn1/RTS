@@ -449,6 +449,49 @@ function truckModel(p, cargo, enemy) {
   p.box(0.66, -0.22, 0.31, 0.02, 0.09, 0.064, "#e2d3a0");
   p.box(0.66, 0.13, 0.31, 0.02, 0.09, 0.064, "#e2d3a0");
 }
+// Hull-local track dimensions: rear, front, outer edge, belt width, bottom, top.
+const TRACKS = {
+  lightTank: [-0.49, 0.57, 0.33, 0.15, 0.075, 0.25],
+  tank: [-0.64, 0.65, 0.40, 0.18, 0.07, 0.28],
+  heavyTank: [-0.78, 0.81, 0.49, 0.27, 0.07, 0.31],
+  guardTank: [-0.67, 0.71, 0.46, 0.23, 0.07, 0.32],
+  recoveryCrawler: [-0.67, 0.71, 0.46, 0.23, 0.07, 0.32],
+  tankDestroyer: [-0.66, 0.70, 0.39, 0.18, 0.065, 0.26],
+  siegeGun: [-0.72, 0.76, 0.44, 0.20, 0.06, 0.29],
+  colossus: [-0.97, 0.97, 0.65, 0.32, 0.08, 0.40],
+};
+function movingTracks(p, track, distance) {
+  const [rear, front, edge, width, bottom, top] = track;
+  const cos = Math.cos(p.rot), sin = Math.sin(p.rot);
+  const y = cos > sin ? edge : -edge;
+  const end = cos + sin > 0 ? front : rear;
+  // Follow one continuous loop. The lower run moves back at road speed.
+  const length = front - rear, height = top - bottom;
+  const loop = 2 * (length + height);
+  const count = Math.round(loop / 0.163);
+  const c = p.c;
+  c.beginPath();
+  for (let i = 0; i < count; i++) {
+    const s = (distance + i * loop / count) % loop;
+    if (s < length) {
+      c.moveTo(...p.point(rear + s, y, top));
+      c.lineTo(...p.point(rear + s, y, top - 0.046));
+    } else if (s >= length + height && s < loop - height) {
+      const x = front - (s - length - height);
+      c.moveTo(...p.point(x, y, bottom));
+      c.lineTo(...p.point(x, y, bottom + 0.048));
+    } else if (end === front ? s < length + height : s >= loop - height) {
+      const z = end === front ? top - (s - length) : top - (loop - s);
+      for (const side of [-1, 1]) {
+        c.moveTo(...p.point(end, side * edge, z));
+        c.lineTo(...p.point(end, side * (edge - width), z));
+      }
+    }
+  }
+  c.lineWidth = Math.max(0.8, p.scale * 0.035);
+  c.strokeStyle = "#999f8d";
+  c.stroke();
+}
 function tankModel(p, type, enemy, aim = p.rot) {
   const hull = p.rot;
   const col = enemy ? "#bf7557" : "#69968b";
@@ -1074,11 +1117,37 @@ function armoredCarModel(p, type, enemy, aim = p.rot) {
     );
   }
 }
-function infantryModel(p, type, enemy = false) {
+function infantryModel(p, type, enemy = false, stride) {
   const c = enemy ? "#b46850" : "#48776d";
-  p.shadow(0.28, 0.24);
-  p.box(-0.105, -0.1, 0, 0.13, 0.11, 0.26, "#495749");
-  p.box(0.02, 0.03, 0, 0.13, 0.11, 0.26, "#434f42");
+  p.shadow(0.34, 0.26);
+  const walking = stride !== undefined;
+  const wave = walking ? Math.sin(stride) : 0;
+  const rise = walking ? Math.abs(Math.cos(stride)) * 0.033 : 0;
+  // Draw the far leg first. The planted boot sweeps back while the other
+  // clears the ground, bending at the knee as it moves past the hip.
+  const near = Math.cos(p.rot) > Math.sin(p.rot) ? 1 : -1;
+  p.c.save();
+  p.c.lineCap = "round";
+  for (const side of [-near, near]) {
+    const y = side * 0.076;
+    const swing = walking && side * Math.cos(stride) > 0;
+    const reach = !walking ? side * 0.055 : swing
+      ? side * wave * 0.177
+      : side * Math.asin(wave) * 0.354 / Math.PI;
+    const lift = walking ? Math.max(0, side * Math.cos(stride)) * 0.094 : 0;
+    const knee = [reach * 0.48 + 0.025 + lift * 0.81, y, 0.145 + lift * 0.52];
+    p.line([0, y, 0.255 + rise], knee, side === near ? "#526452" : "#3f5149", 0.108);
+    p.line(knee, [reach, y, lift + 0.033], "#38493f", 0.084);
+    p.box(reach - 0.047, y - 0.046, lift, 0.145, 0.092, 0.063, "#293530");
+  }
+  p.elevation += rise;
+  for (const side of [-1, 1]) {
+    const y = side * 0.143;
+    const elbow = [0.016 - side * wave * 0.079, y, 0.271];
+    p.line([0, y, 0.41], elbow, c, 0.074);
+    p.line(elbow, [0.128, y, 0.35], "#948b6b", 0.057);
+  }
+  p.c.restore();
   p.box(-0.11, -0.14, 0.22, 0.23, 0.28, 0.25, c);
   p.box(-0.17, -0.1, 0.27, 0.08, 0.21, 0.19, "#777d64");
   p.cyl(0, 0, 0.46, 0.089, 0.085, "#b09875", 7);
@@ -1122,6 +1191,7 @@ function infantryModel(p, type, enemy = false) {
     p.line([0.02, 0.14, 0.33], [0.47, 0.14, 0.34], "#36453c", 0.072);
     p.box(0.06, 0.11, 0.22, 0.12, 0.12, 0.14, "#aa996b");
   } else p.line([0.03, 0.12, 0.37], [0.34, 0.12, 0.38], "#394640", 0.047);
+  p.elevation -= rise;
 }
 function rock(p, x, y, r, seed, col) {
   let rand = random(seed * 931 + 1),
@@ -1524,7 +1594,7 @@ function drawModel(p, type, opts) {
     case "skirmisher":
     case "breacher":
     case "gunner":
-      infantryModel(p, type, opts.team === "enemy");
+      infantryModel(p, type, opts.team === "enemy", opts.stride);
       break;
   }
 }

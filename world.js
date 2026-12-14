@@ -383,6 +383,145 @@ function paintShot(p, shot) {
   }
 }
 
+// Small reusable soft-edged particles. Each burst and smoke column is drawn
+// from its age, so pausing and redrawing a frame never advances the effect.
+const particles = new Map();
+function particle(c, kind, x, y, radius, alpha, aspect = 1) {
+  if (alpha <= 0 || radius <= 0) return;
+  let sprite = particles.get(kind);
+  if (!sprite) {
+    const colors = {
+      smoke: ["#252832", "#383939e0", "#50505299", "#57585a00"],
+      flame: ["#ffffdd", "#ffe26f", "#ff731af0", "#d52e0600"],
+      glow: ["#ffffcf", "#ffbb52bc", "#ff78115a", "#ff5c0900"],
+      soot: ["#151818", "#211e1cf0", "#2e231e99", "#27191600"],
+    }[kind];
+    sprite = document.createElement("canvas");
+    sprite.width = sprite.height = 80;
+    const ctx = sprite.getContext("2d");
+    const gradient = ctx.createRadialGradient(40, 40, 0, 40, 40, 40);
+    colors.forEach((color, i) => gradient.addColorStop(i / 3, color));
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 80, 80);
+    particles.set(kind, sprite);
+  }
+  c.globalAlpha = Math.min(1, alpha);
+  c.drawImage(sprite, x - radius, y - radius * aspect, radius * 2, radius * aspect * 2);
+}
+
+function drawBlast(p, burst, age) {
+  const c = p.c, [x, y] = p.screen(burst.x, burst.y, burst.z);
+  const r = burst.size * p.scale, t = age / burst.duration;
+  const rand = random(burst.seed);
+  c.save();
+  if (t < 0.35) {
+    const shock = Math.sqrt(t / 0.35) * r * 1.5;
+    c.globalAlpha = 0.55 * (1 - t / 0.35);
+    c.lineWidth = 1 + r * 0.05;
+    c.strokeStyle = "#ffe9b2";
+    c.beginPath();
+    c.ellipse(x, y, shock, shock * 0.52, 0, 0, Math.PI * 2);
+    c.stroke();
+  }
+  // Lobes cool to charcoal, drift downwind and separate as they rise.
+  for (let i = 0; i < 7; i++) {
+    const angle = i * 2.4 + rand() * 0.55;
+    const spread = (0.45 + rand() * 0.4) * r * Math.sqrt(t);
+    const dx = x + Math.cos(angle) * spread + t * t * r * 0.48;
+    const dy = y + Math.sin(angle) * spread * 0.68 - r * t * (0.45 + rand());
+    particle(c, "smoke", dx, dy, r * (0.27 + t * 0.54), 0.9 * (1 - t));
+    particle(c, "flame", dx, dy, r * (0.33 + Math.sin(t * 8) * 0.21), 1 - t * (2.2 + rand()));
+  }
+  particle(c, "glow", x, y, r * 1.63, 0.74 - t * 2.6);
+  particle(c, "flame", x, y, r * (0.24 + t), 1 - t * 2.7);
+  if (t < 0.62) {
+    c.lineWidth = Math.max(1, r * 0.038);
+    c.globalAlpha = 1 - t / 0.62;
+    c.strokeStyle = "#ffe696";
+    c.beginPath();
+    for (let i = 0; i < 13; i++) {
+      const a = rand() * Math.PI * 2;
+      const vx = Math.cos(a) * (1 + rand() * 3), vy = Math.sin(a) * 2 - 1.7;
+      const tail = t * 0.77;
+      c.moveTo(x + vx * r * tail, y + r * tail * (vy + 3.4 * tail));
+      c.lineTo(x + vx * r * t, y + r * t * (vy + 3.4 * t));
+    }
+    c.stroke();
+  }
+  c.restore();
+}
+
+function damageLevel(b) {
+  if (b.remaining || b.built === false || b.hp <= 0) return 0;
+  const health = b.hp / b.maxHp;
+  return health <= 0.25 ? 3 : health <= 0.5 ? 2 : health <= 0.8 ? 1 : 0;
+}
+
+function drawDamage(p, b, time, level) {
+  const c = p.c, stats = TYPES[b.type];
+  const [x, y] = p.screen(b.x, b.y);
+  const tiles = b.savedTiles || stats.tiles || [3, 2];
+  const scale = p.scale * Math.sqrt(tiles[0] * tiles[1] / 6);
+  const base = b.type === "hq" || b.type === "enemyHQ";
+  const low = stats.defense || b.type === "helipad";
+  const height = base ? 1.33 : low ? 0.32 : 0.61;
+  const seed = random(b.id * 1357);
+  c.save();
+  for (let i = 0; i < level; i++) {
+    // Keep scorch marks on the model, including the open berth of a shipyard.
+    const dock = b.type === "shipyard";
+    const dx = dock ? [-0.61, 0.71, -0.94][i] : [-0.42, 0.39, -0.03][i];
+    const dy = dock ? [0.89, 0.57, 0.32][i] : height - [0.28, 0, 0.51][i];
+    const cx = x + scale * (dx + seed() * 0.16);
+    const cy = y - scale * dy;
+    const r = scale * (0.24 + seed() * 0.11);
+    particle(c, "soot", cx, cy, r * (1 + 0.14 * level), 0.94, 0.81);
+    c.globalAlpha = 0.86;
+    c.lineWidth = Math.max(0.8, r * 0.075);
+    c.strokeStyle = "#2c2422";
+    c.beginPath();
+    for (let k = 0; k < 5; k++) {
+      const a = k * 1.26 + seed(), dx = Math.cos(a) * r, dy = Math.sin(a) * r;
+      c.moveTo(cx, cy);
+      c.lineTo(cx + dx * 0.48, cy + dy * 0.41);
+      c.lineTo(cx + dx * 0.54 - dy * 0.18, cy + dy * 0.61 + dx * 0.18);
+      c.lineTo(cx + dx * 1.14, cy + dy);
+    }
+    c.stroke();
+    if (i >= level - 1) continue;
+    const phase = time + 0.67 * i + b.id * 0.23;
+    for (let k = 0; k < 7; k++) {
+      const t = (phase * 0.52 + k / 7) % 1;
+      const u = cx + scale * (0.49 * t * t + Math.sin(phase * 3 + k) * 0.083);
+      const v = cy - scale * (level === 3 ? 2 : 1.32) * t;
+      particle(c, "smoke", u, v, r * (0.58 + t * 1.35), (1 - t) * 0.74);
+    }
+    if (level === 3) {
+      particle(c, "glow", cx, cy, r * 1.36, 0.76);
+      for (let k = -1; k <= 1; k++) {
+        const h = r * (1.55 - Math.abs(k) * 0.48 + 0.36 * Math.sin(phase * 13 + k * 2));
+        const foot = cx + k * r * 0.34;
+        const tip = foot + r * (0.16 + 0.26 * Math.cos(phase * 10 + k));
+        particle(c, "flame", foot, cy - h * 0.31, r * 0.46, 0.83, 1.45);
+        for (const core of [false, true]) {
+          const w = r * (core ? 0.17 : 0.31), v = cy - h * (core ? 0.59 : 1);
+          c.fillStyle = core ? "#fff4a3" : "#ff8d20";
+          c.beginPath();
+          c.moveTo(foot - w, cy);
+          c.quadraticCurveTo(foot - w, cy - h * 0.43, tip, v);
+          c.quadraticCurveTo(foot + w, v + h * 0.35, foot + w, cy);
+          c.quadraticCurveTo(foot, cy + w * 0.56, foot - w, cy);
+          c.fill();
+        }
+        const spark = (phase * 1.27 + k * 0.31) % 1;
+        c.fillStyle = "#ffce6e";
+        c.fillRect(tip + spark * r * 0.54, cy - r * (1 + spark), r * 0.065, r * 0.11);
+      }
+    }
+  }
+  c.restore();
+}
+
 const CAMERA_ZOOM = { min: 0.2, max: 1.8 };
 
 // Wrap the noise at each octave so the painted ground repeats without seams.
@@ -455,6 +594,7 @@ class Field {
     this.sprites = new Map();
     this.buildingSprites = new Map();
     this.unitSprites = new Map();
+    this.motion = new WeakMap();
     this.unitSpritePixels = 0;
     this.labels = [];
   }
@@ -569,10 +709,7 @@ class Field {
       this.ripples.setTransform(textureTransform);
       bank(0, this.ripples);
     }
-    for (const [x, y, len] of this.map.water) {
-      if (visible(x, y))
-        p.line([x, y], [x + len * 0.6, y - len * 0.45], "#e5fff797", 0.019);
-    }
+    this.cacheWaves(p, width, height);
     for (const [x, y, h] of this.map.reeds) {
       if (!visible(x, y, 12)) continue;
       for (const lean of [-0.09, 0.03, 0.12])
@@ -708,6 +845,61 @@ class Field {
     this.bridgeView = this.sim.hq.observedBridgeRaised;
     this.dirty = false;
   }
+  // Sample only the padded viewport. World-anchored phases keep the current
+  // continuous when the camera cache is rebuilt, even on inland lakes.
+  cacheWaves(p, width, height) {
+    const op = this.sim.operation;
+    this.waves = [];
+    if (op.mesas) return;
+    const pitch = Math.max(1, Math.ceil(28 / p.scale));
+    const left = p.groundPoint(0, 0).x, top = p.groundPoint(width, 0).y;
+    const right = p.groundPoint(width, height).x, bottom = p.groundPoint(0, height).y;
+    const spans = op.port ? bridgeSpans(op.port) : [];
+    const add = (x, y, len) => {
+      if (!inWater(x, y, op, 0.56) ||
+          spans.some(rect => insidePortRect(x, y, rect, 0.48)) ||
+          (!op.coastal && Math.abs(y - BRIDGE.y) < BRIDGE.halfWidth + 0.48 &&
+            Math.abs(x - BRIDGE.x) < BRIDGE.halfLength + 0.48)) return;
+      const phase = 3.71 * x + 7.13 * y;
+      this.waves.push({ x, y, len, phase });
+    };
+    for (let i = 0; i < this.map.water.length; i += pitch) {
+      const [x, y, len] = this.map.water[i];
+      if (this.visible(x, y, this.groundPad + 40)) add(x, y, len);
+    }
+    for (let i = Math.floor(left / pitch); i <= right / pitch; i++)
+      for (let j = Math.floor(top / pitch); j <= bottom / pitch; j++) {
+        const rand = random(Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ op.seed);
+        const x = (i + rand()) * pitch, y = (j + rand()) * pitch;
+        if (this.visible(x, y, this.groundPad + 40)) add(x, y, 0.17 + rand() * 0.53);
+      }
+  }
+  drawWaves(p) {
+    if (!this.waves.length) return;
+    const c = p.c, t = this.sim.time, scale = p.scale;
+    c.save();
+    c.beginPath();
+    for (const wave of this.waves) {
+      const phase = wave.phase + t * 1.65;
+      const light = Math.sin(phase);
+      if (light <= 0) continue;
+      const [x, y] = p.screen(wave.x, wave.y);
+      const u = x + Math.cos(phase) * scale * 0.22;
+      const v = y + Math.sin(phase * 0.5) * scale * 0.062;
+      const w = scale * light * wave.len;
+      c.moveTo(u - w * 0.5, v);
+      c.quadraticCurveTo(u, v - 0.115 * w, u + w * 0.5, v + 0.032 * w);
+      if (w > 14) {
+        c.moveTo(u + w * 0.1, v + 0.09 * w);
+        c.lineTo(u + w * 0.38, v + 0.108 * w);
+      }
+    }
+    c.lineWidth = Math.max(0.85, scale * 0.021);
+    c.lineCap = "round";
+    c.strokeStyle = "#d4fffd78";
+    c.stroke();
+    c.restore();
+  }
   paintBuilding(p, building) {
     const tiles = building.savedTiles || TYPES[building.type].tiles;
     const key = [building.type, building.team, building.built, tiles].join(":");
@@ -742,13 +934,43 @@ class Field {
       height * p.scale,
     );
   }
+  // Observe positions without adding animation state to checkpoints or lockstep play.
+  movement(unit) {
+    const time = this.sim.time;
+    let state = this.motion.get(unit);
+    if (!state) {
+      state = { x: unit.x, y: unit.y, time, distance: 0, moving: false };
+      this.motion.set(unit, state);
+    } else if (time !== state.time) {
+      const step = Math.hypot(unit.x - state.x, unit.y - state.y);
+      state.moving = time > state.time && time - state.time < 0.3 && step > 0.0001 && step < 1;
+      if (state.moving) state.distance += step;
+      state.time = time;
+      state.x = unit.x;
+      state.y = unit.y;
+    }
+    return state;
+  }
   paintUnit(p, unit) {
+    const track = TRACKS[unit.type];
+    if (track && p.scale >= 17) {
+      const motion = this.movement(unit);
+      this.paintUnitSprite(p, unit);
+      movingTracks(p, track, motion.distance);
+    } else if (TYPES[unit.type].infantry && p.scale >= 13) {
+      const motion = this.movement(unit);
+      const pose = motion.moving ? Math.floor(motion.distance / 0.059 + unit.id * 5) % 12 : -1;
+      this.paintUnitSprite(p, unit, pose);
+    } else this.paintUnitSprite(p, unit);
+  }
+  paintUnitSprite(p, unit, pose = -1) {
     const stats = TYPES[unit.type];
     const body = Math.round(unit.angle * 90),
       turret = Math.round((unit.aimAngle ?? unit.angle) * 90);
     const key = [
       unit.type,
       unit.team,
+      pose,
       body,
       stats.armor ? turret : 0,
       stats.loadSize && unit.cargo ? unit.cargoType || "metal" : "",
@@ -779,8 +1001,9 @@ class Field {
           ? 1.9
           : 1.6;
     if (!sprite) {
+      const options = pose < 0 ? unit : { ...unit, stride: pose * Math.PI / 6 };
       if (!this.bakesLeft) {
-        model(p, unit.type, unit);
+        model(p, unit.type, options);
         return;
       }
       this.bakesLeft--;
@@ -795,7 +1018,7 @@ class Field {
         top * resolution,
       );
       q.rot = unit.angle;
-      model(q, unit.type, unit);
+      model(q, unit.type, options);
       this.unitSpritePixels += sprite.width * sprite.height;
       // Bound the RGBA surfaces to 12 MiB and retire the least recently drawn poses.
       while (this.unitSpritePixels > 3 * 1024 * 1024 && this.unitSprites.size) {
@@ -1120,6 +1343,46 @@ class Field {
     if (hint) return [{x: hint.point.x, y: hint.point.y, radius: hint.radius, label: hint.label}];
     return this.sim.missionMarkers();
   }
+  drawCombat(p) {
+    const sim = this.sim;
+    if (this.effectSim !== sim) {
+      this.effectSim = sim;
+      this.seenShots = new WeakSet();
+      this.bursts = [];
+    }
+    for (const shot of sim.shots) {
+      if (!sim.inSight(shot.x, shot.y) || !sim.inSight(shot.tx, shot.ty)) continue;
+      paintShot(p, shot);
+      if (shot.heal || !shot.source || this.seenShots.has(shot)) continue;
+      this.seenShots.add(shot);
+      const stats = TYPES[shot.source];
+      if (!stats || !shot.duration) continue;
+      const wreck = TYPES[shot.destroyed];
+      const large = wreck && !wreck.infantry;
+      const explosive = stats.armor || stats.naval || stats.defense ||
+        ["rocketeer", "gunship", "aaTrooper", "twinTail"].includes(shot.source);
+      if (!shot.bombRadius && !large && !explosive) continue;
+      let size = shot.antiAir ? 0.23 : 0.4;
+      if (shot.bombRadius) size = 1.24;
+      else if (large) size = wreck.speed ? 0.83 : 1.48;
+      else if (shot.source === "colossus") size = 0.93;
+      // Keep the smoke alive beyond the short-lived tracer. Bound the cost
+      // even when several large armies fire on the same tick.
+      if (this.bursts.length >= 96) this.bursts.shift();
+      this.bursts.push({
+        x: shot.tx, y: shot.ty, z: shot.tz ?? 0.37, size,
+        start: sim.time + shot.life - shot.duration * (shot.bombRadius ? 0.65 : 0.28),
+        duration: 0.56 + size * 0.66,
+        seed: Math.round(shot.tx * 5367 + shot.ty * 2467 + sim.time * 1000),
+      });
+    }
+    for (let i = this.bursts.length - 1; i >= 0; i--) {
+      const burst = this.bursts[i], age = sim.time - burst.start;
+      if (age >= burst.duration) this.bursts.splice(i, 1);
+      else if (age >= 0 && this.visible(burst.x, burst.y, p.scale * 3) &&
+          sim.inSight(burst.x, burst.y)) drawBlast(p, burst, age);
+    }
+  }
   render(selected, mode, box, point, cursor) {
     this.size();
     const p = this.p,
@@ -1150,6 +1413,7 @@ class Field {
       this.terrain.height / this.dpr,
     );
     p.x = p.y = p.rot = 0;
+    this.drawWaves(p);
     this.drawFog(c, p);
     this.drawResourceMarkers(c, p);
     for (const mark of this.objectiveMarkers()) {
@@ -1237,6 +1501,10 @@ class Field {
       else model(p, o.type, { ...o, time: this.sim.time });
       p.elevation = 0;
       p.rot = 0;
+      if (o.angle === undefined) {
+        const level = damageLevel(o);
+        if (level) drawDamage(p, o, this.sim.time, level);
+      }
       if (
         o.team === "enemy" ||
         o.hp < o.maxHp ||
@@ -1300,8 +1568,7 @@ class Field {
       );
     }
     paintAttackZones(c, p, this.sim, 17);
-    for (const shot of this.sim.shots)
-      if (this.sim.inSight(shot.x, shot.y) && this.sim.inSight(shot.tx, shot.ty)) paintShot(p, shot);
+    this.drawCombat(p);
     if (point && point.until > performance.now()) {
       let [x, y] = p.screen(point.x, point.y);
       c.strokeStyle = "#e4ffe5";

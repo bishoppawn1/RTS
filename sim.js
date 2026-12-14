@@ -4583,6 +4583,7 @@ class Battle {
       stats.armor || u.type === "rocketeer" || stats.naval ? 0.32 : 0.18;
     this.shots.push({
       source: u.type,
+      destroyed: t.hp <= 0 ? t.type : undefined,
       antiAir,
       x: origin.x,
       y: origin.y,
