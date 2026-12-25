@@ -231,6 +231,7 @@ function unpackCheckpoint(text) {
           (job) =>
             job &&
             TYPES[obj.type].produces?.includes(job.type) &&
+            (!job.batch || (job.batch === true && job.variant === "guild" && BATCHES[obj.type] === job.type)) &&
             Number.isFinite(job.left),
         ))
     )

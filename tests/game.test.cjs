@@ -864,7 +864,7 @@ test("attack readiness depends on units available at any game time", () => {
     b.enemyTurn();
     assert(!b.units.some((u) => u.raiding));
     b.time = 1;
-    for (let n = 1; n < needed; n++) b.spawn("infantry", b.enemy, "enemy");
+    for (let n = 0; n < needed; n++) b.spawn("infantry", b.enemy, "enemy");
     b.enemyTurn();
     assert(b.units.some((u) => u.raiding));
     assert.equal(b.alert.label, "Enemy force approaching");
@@ -1111,9 +1111,7 @@ test("the northern barracks pays for a local counter and can hold it for defense
     const guard = b.units.find(
       (u) => u.team === "enemy" && u.type === response,
     );
-    b.spawn("infantry", b.enemy, "enemy");
-    b.spawn("infantry", b.enemy, "enemy");
-    b.spawn("infantry", b.enemy, "enemy");
+    for (let i = 0; i < 4; i++) b.spawn("infantry", b.enemy, "enemy");
     b.enemyTurn();
     assert(!guard.raiding);
     assert(b.units.some((u) => u.raiding));
@@ -1242,7 +1240,7 @@ test("a captured midfield extractor extends nearby construction only for its cur
       b.nav.size === 449 &&
         Math.hypot(b.hq.x - b.enemy.x, b.hq.y - b.enemy.y) > 45,
     );
-    const column = b.nav.route(b.units.find(u => u.type === "scoutCar"), b.enemy);
+    const column = b.nav.route(b.spawn("scoutCar", {x:2.2,y:3.9}), b.enemy);
     if (b.operation.oppositeShore) assert.equal(column.length, 0);
     else assert(column.length > 65);
     const p = { x: -24, y: -33 };
@@ -2684,7 +2682,7 @@ test("ground routes reach mainland objectives on the same shore", () => {
   for (const id of ["foothold", "tidewater", "switchback", "longreach", "narrows", "saltmarsh"]) {
     const b = game(id);
     assert.equal(b.operationId, id);
-    const scout = b.units.find(u => u.type === "scoutCar" && u.team === "ally");
+    const scout = b.spawn("scoutCar", {x:2.2,y:3.9});
     const deposits = b.sites.filter(s => s.contested && !TYPES[s.type].offshore);
     assert.equal(deposits.length, id === "saltmarsh" ? 36 : 34);
     layouts.add(JSON.stringify(deposits.map(s => [s.x, s.y])));
@@ -2700,14 +2698,18 @@ test("ground routes reach mainland objectives on the same shore", () => {
   assert.equal(layouts.size, 6);
 });
 
-test("fresh skirmishes deploy a scout car and foot scout near HQ", () => {
-  const skirmishes = vm.runInContext("Object.keys(OPERATIONS).filter(id => !OPERATIONS[id].scenario && id !== 'portMeridian')", runtime);
-  for (const id of skirmishes) {
+test("fresh skirmishes start both teams with only a working economy", () => {
+  const maps = vm.runInContext("Object.keys(OPERATIONS).filter(id => !OPERATIONS[id].scenario)", runtime);
+  for (const id of maps) {
     const b = new Battle(id);
-    const allies = b.units.filter(u => u.team === "ally");
-    for (const type of ["scoutCar", "skirmisher"])
-      assert(allies.some(u => u.type === type && Math.hypot(u.x-b.hq.x,u.y-b.hq.y) < 6), id);
-    assert(!allies.some(u => u.type === "tank"), id);
+    for (const team of ["ally","enemy"]) {
+      const units = b.units.filter(u => u.team === team);
+      assert.equal(units.length, 1, id);
+      assert.equal(units[0].type, "truck");
+      assert.equal(units[0].job.type, "metal");
+      assert.equal(units[0].depot.type, "refinery");
+      assert.equal(b.structures.filter(o => o.team === team && o.built).length, 2);
+    }
   }
   assert(new Battle("fieldSchool").units.some(u => u.type === "tank" && u.team === "ally"));
 });
@@ -2738,7 +2740,7 @@ test("reserves intercept supply threats and raiders resume their advance after c
   const truck = b.units.find(u => u.type === "truck" && u.team === "enemy");
   Object.assign(truck, {x: -18, y: -26});
   const intruder = b.spawn("tank", {x: -17, y: -25});
-  const guard = b.units.find(u => u.type === "tank" && u.team === "enemy");
+  const guard = b.spawn("tank", {x:-4.5,y:-42.3}, "enemy");
   b.enemyTurn();
   assert(Math.hypot(guard.goal.x-intruder.x, guard.goal.y-intruder.y) < 2);
   const raider = b.spawn("lightTank", {x: -4, y: -6}, "enemy");
@@ -2940,7 +2942,7 @@ test("a searching scout discovers an outpost and redirects a raid using last-kno
   b.build(site, site.type);
   b.updateBuildings(10);
   const scout = b.spawn("scoutCar", b.enemy, "enemy");
-  const raider = b.units.find(u => u.type === "tank" && u.team === "enemy");
+  const raider = b.spawn("tank", {x:-4.5,y:-42.3}, "enemy");
   raider.raiding = true;
   b.enemyTurn();
   assert(scout.scouting && scout.goal && !scout.raiding);
@@ -4463,7 +4465,7 @@ test("Versus uses private research, queues, naval aircraft, rally and shared bat
     assert.equal(carrier.seat, owner);
     assert(carrier.passengers.every((u) => u.seat === owner));
     assert(m.units.some((u) => u.type === "aegis" && u.seat === owner));
-    const tank = m.units.find((u) => u.seat === owner && u.type === "tank");
+    const tank = m.spawn("tank", m.hq);
     m.command([tank], { x: tank.x + 3, y: tank.y }, null, "patrol", false, {
       x: tank.x,
       y: tank.y + 4,
@@ -4494,6 +4496,8 @@ test("Versus advances identically from different viewers and supports every skir
     for (const [seat] of m.players.entries())
       assert.deepEqual(Array.from(m.structures.filter(b => b.seat === seat && b.built), b => b.type).sort(),
         ["hq", "metal", "refinery"], id + " seat " + seat);
+    assert.equal(m.units.length, limit);
+    assert(m.units.every(u => u.type === "truck" && u.job.built && u.depot.built && u.seat === u.job.seat));
     assert.equal(m.players.length, limit);
     for (const p of m.players) assert(!inWater(p.hq.x, p.hq.y, m.operation));
   }
@@ -4502,7 +4506,10 @@ test("Versus advances identically from different viewers and supports every skir
   b.switchSeat(2);
   for (const m of [a, b]) {
     const point = m.players[1].hq;
-    m.forSeat(2, () => m.spawn("heavyTank", { x: point.x + 2, y: point.y + 2 }));
+    m.forSeat(2, () => {
+      const attacker = m.spawn("heavyTank", { x: point.x + 2, y: point.y + 2 });
+      m.command([attacker], point, point);
+    });
     advance(m, 8);
     m.switchSeat(0);
   }
@@ -4532,7 +4539,7 @@ test("dedicated Versus arenas keep every camp supplied and expose their distinct
         assert(m.nav.route(truck,{x:truck.job.x+1.55,y:truck.job.y+0.55}).length, map);
         const other = m.players[(seat+1)%count].hq;
         assert(Math.hypot(other.x-player.hq.x,other.y-player.hq.y)>108, map);
-        const scout = m.units.find(u => u.type === "scoutCar" && u.seat === seat);
+        const scout = m.spawn("scoutCar", truck);
         assert.equal(m.nav.route(scout,other).length>0,!naval,map);
         if (naval) {
           let yard;
@@ -4565,7 +4572,7 @@ test("AI commanders spend, harvest and attack in sync independently of the human
       for (const type of ["barracks", "factory", "helipad"])
         assert.equal(match.facilities.filter(b => b.seat === seat && b.type === type && b.built).length, 1);
       assert(player.counters.produced >= 3);
-      assert(match.units.some(u => u.seat === seat && u.type === "tank" && u.movement === "attackMove"));
+      assert(match.units.some(u => u.seat === seat && TYPES[u.type].damage && u.movement === "attackMove"));
     }
   }
   assert.equal(JSON.stringify(a.players),JSON.stringify(b.players));
@@ -4665,8 +4672,8 @@ test("factions restrict construction, train both specialists and survive checkpo
 test("faction designs control unit health, range, production and refunds independently", () => {
   const b = versusGame(3, "fourCorners");
   const [iron, far, guild] = b.players;
-  const tank = b.units.find(u => u.seat === 0 && u.type === "tank");
-  const scout = b.units.find(u => u.seat === 1 && u.type === "scoutCar");
+  const tank = b.spawn("tank", iron.hq);
+  const scout = b.forSeat(1, () => b.spawn("scoutCar", far.hq));
   b.hit(scout, tank, 1, scout, 100);
   assert.equal(tank.maxHp - tank.hp, 96);
   b.hit(scout, guild.hq, 1, scout, 100);
@@ -4684,9 +4691,9 @@ test("faction designs control unit health, range, production and refunds indepen
       }
     }
     assert.equal(b.rosterStats("tank").hp, 155);
-    assert.equal(b.units.find(u => u.seat === 2 && u.type === "tank").hp, 155);
+    assert.equal(b.spawn("tank", guild.hq).hp, 155);
     assert.equal(tank.maxHp, 430);
-    assert.equal(b.forSeat(1, () => b.rosterStats("siegeGun").range), 14);
+    assert.equal(b.forSeat(1, () => b.rosterStats("siegeGun").range), 10);
     const barracks = {...b.make("barracks", b.hq), built: true, queue: []};
     b.facilities.push(barracks);
     const metal = b.metal;
@@ -4737,4 +4744,110 @@ test("Farwatch can build and fire a siege battery without a producer", () => {
   assert.equal(battery.cool, 4);
   assert.equal(TYPES.observatory.damage, undefined);
   assert.equal(TYPES.siegeBattery.produces, undefined);
+});
+
+test("Ironclad braces, deploys limited paid repairs and packs up on movement", () => {
+  const b = new Battle();
+  b.hq.faction = "ironclad";
+  b.units = [];
+  const tank = b.spawn("tank", {x:0,y:0});
+  const attacker = b.spawn("infantry", {x:8,y:0}, "enemy");
+  b.holdPosition([tank]);
+  b.hit(attacker,tank,1,attacker,20);
+  assert.equal(tank.maxHp-tank.hp,13);
+  b.command([tank],{x:1,y:0},null,"move");
+  b.hit(attacker,tank,1,attacker,20);
+  assert.equal(tank.maxHp-tank.hp,29);
+  const crawler = b.spawn("recoveryCrawler",{x:4,y:0});
+  b.holdPosition([crawler]);
+  for (let i=0;i<3;i++) b.spawn("tank",{x:3,y:i+1}).hp -= 30;
+  b.metal = 2;
+  b.tick(0.05);
+  assert.equal(b.metal,0);
+});
+
+test("Farwatch artillery deploys and spotter marks expire after six seconds", () => {
+  const b = new Battle();
+  b.hq.faction = "farwatch";
+  const gun = b.spawn("siegeGun",{x:0,y:0});
+  const target = b.spawn("tank",{x:13,y:0},"enemy");
+  const targets = {ally:[gun],enemy:[target]};
+  b.fight(gun,targets,0.05);
+  assert.equal(target.hp,target.maxHp);
+  b.holdPosition([gun]);
+  b.hit(b.spawn("scoutCar",gun),target);
+  let hp = target.hp;
+  b.fight(gun,targets,0.05);
+  assert.equal(hp-target.hp,26);
+  b.time += 6;
+  hp = target.hp;
+  b.hit(gun,target);
+  assert.equal(hp-target.hp,19);
+  b.stopUnits([gun]);
+  gun.cool=0;
+  b.fight(gun,targets,0.05);
+  assert.equal(hp-target.hp,19);
+});
+
+test("Guild batches charge once, refund properly, repeat and activate swarm fire", () => {
+  const b = new Battle();
+  b.hq.faction = "guild";
+  const lab = {...b.make("barracks",b.hq),built:true,queue:[]};
+  b.facilities.push(lab);
+  b.metal=500;
+  assert(b.trainBatch(lab));
+  assert.equal(b.metal,437);
+  b.cancelProduction(lab,lab.queue[0]);
+  assert.equal(b.metal,500);
+  lab.reinforce=true;
+  b.updateBuildings(5);
+  b.updateBuildings(5);
+  assert.equal(b.stats.ally.produced,6);
+  const squad = b.units.filter(u=>u.type==="infantry");
+  assert.equal(squad.length,6);
+  b.fireVolley(squad[0],b.enemy,{ally:squad,enemy:[b.enemy]});
+  assert.equal(squad[0].cool,b.rosterStats("infantry").reload*0.8);
+  const rover = b.spawn("arcRover",b.hq);
+  const tank = b.spawn("tank",b.hq,"enemy");
+  const balance=b.metal;
+  b.hit(rover,tank,1,rover,1000);
+  assert.equal(b.metal,balance+36);
+  b.hq.faction="ironclad";
+  assert(!b.trainBatch(lab));
+});
+
+test("faction research is private and only braced Ironclad armor gets entrenchment", () => {
+  const m = versusGame(3, "fourCorners");
+  const projects = ["entrenchment","tracking","recycling"];
+  for (const [seat,project] of projects.entries()) m.forSeat(seat, () => {
+    const lab = {...m.make("armory",m.hq),built:true,queue:[]};
+    m.facilities.push(lab);
+    assert(!m.startResearch(lab,projects[(seat+1)%3]));
+    assert(m.startResearch(lab,project));
+    m.updateBuildings(20,"ally");
+    assert(m.hasResearch("ally",project));
+    const tank = m.spawn("tank",m.hq);
+    assert.equal(m.researchBonus(tank,"protection"),0);
+    m.holdPosition([tank]);
+    assert.equal(m.researchBonus(tank,"protection"),seat === 0 ? 2 : 0);
+  });
+});
+
+test("Guild reinforcement queue survives reload and cancellation stops repeating", () => {
+  const b = game();
+  b.hq.faction = "guild";
+  const building = b.build(plot(b,"barracks"),"barracks");
+  b.updateBuildings(10);
+  building.reinforce = true;
+  b.updateBuildings(1);
+  const {battle,selection:[saved]} = unpackCheckpoint(packCheckpoint(b, {
+    camera:{x:0,y:0,zoom:1},selection:[building]
+  }));
+  assert(saved.reinforce && saved.queue[0].batch);
+  battle.updateBuildings(4);
+  assert.equal(battle.units.filter(u=>u.type==="infantry").length,3);
+  battle.updateBuildings(1);
+  assert.equal(battle.cancelProduction(saved,saved.queue[0]).metal,50);
+  battle.updateBuildings(1);
+  assert.equal(saved.queue.length,0);
 });

@@ -106,6 +106,8 @@ function buildTypes() {
   return types;
 }
 const orders = {
+  batch: {name: "Batch", key: "Z", icon: "units", hint: "Train three"},
+  reinforce: {name: "Reinforce", key: "N", icon: "patrol", hint: "Repeat batches"},
   strafe: {
     name: "Strafe run",
     key: "S",
@@ -206,11 +208,15 @@ function contextTypes() {
   const o = selected[0];
   if (o?.team === "ally" && TYPES[o.type].research)
     return Object.keys(PROJECTS).filter(
-      (k) => PROJECTS[k].facility === o.type && !PROJECTS[k].legacy,
+      (k) => PROJECTS[k].facility === o.type && !PROJECTS[k].legacy &&
+        (!PROJECTS[k].faction || PROJECTS[k].faction === sim.hq.faction),
     );
   if (sim.canRally(o) && ["refinery", "seaRefinery"].includes(o.type)) return ["dispatch", "rally", ...Object.keys(RESOURCE_TRADES)];
   if (sim.fixedForces && sim.canRally(o)) return ["rally"];
-  if (sim.canRally(o)) return [...(TYPES[o.type].produces || []), "rally"];
+  if (sim.canRally(o)) {
+    const batch = selected.length === 1 && sim.batchType(o);
+    return [...(TYPES[o.type].produces || []), ...(batch ? ["batch","reinforce"] : []), "rally"];
+  }
   const units = selected.filter(
     (u) => u.team === "ally" && u.angle !== undefined,
   );
@@ -236,6 +242,8 @@ function contextTypes() {
   ];
 }
 function locked(type) {
+  if (type === "batch") return sim.batchBlock(selected[0]);
+  if (type === "reinforce") return selected[0]?.built ? "" : "Construction in progress";
   if (Object.hasOwn(RESOURCE_TRADES, type)) return sim.tradeBlock(selected[0], type);
   if (PROJECTS[type]) return sim.researchBlock(selected[0], type);
   if (
@@ -356,7 +364,7 @@ function drawCards(host, types) {
         "<small>" +
         (item.trainTime ? sim.trainingTime(type) : item.buildTime || item.seconds) +
         "s</small></div>";
-      if (item.faction) {
+      if (item.faction && item.buildTime) {
         const faction = FACTIONS[item.faction];
         b.classList.add("faction-card");
         b.style.setProperty("--accent", faction.color);
@@ -374,12 +382,40 @@ function drawCards(host, types) {
         (o ? ", " + o + " oil" : "") +
         (item.role ? " · " + item.role : "");
     }
+    if (type === "batch") {
+      const item = sim.rosterStats(sim.batchType(selected[0]));
+      const [m,o] = batchCost(item.cost);
+      b.querySelector(".cardname").textContent = "3 × " + item.name;
+      b.querySelector(".cardcost").innerHTML = '<span>' + icon("metal") + m + '</span>' +
+        (o ? '<span class="oilcost">' + icon("oil") + o + '</span>' : '') +
+        '<small>' + item.trainTime * 2.5 + 's</small>';
+      b.title = "Batch (Z) · Train three " + item.name + " units together for " + m + " metal and " + o + " oil";
+    }
+    if (type === "reinforce")
+      b.title = "Reinforce (N) · Automatically pay for another batch whenever the queue is empty. Toggle off to stop.";
+    if (type === "holdPosition") {
+      const modes = selected.map(u => STANCES[u.variant]?.[u.type]).filter(Boolean);
+      if (modes.length) {
+        const name = modes[0].stance;
+        const label = name === "Braced" ? "Brace armor" : name === "Deployed" ? "Deploy guns" : "Set up repairs";
+        b.querySelector(".cardname").textContent = label;
+        b.querySelector(".cardcost").textContent = name === "Braced" ? (sim.hasResearch("ally","entrenchment") ? "+5 armor" : "+3 armor") : name === "Deployed" ? "+4 range" : "3 vehicles";
+        b.title = label + " (Q) · Hold position. Move or Stop to pack up.";
+      }
+    }
     if (TYPES[type]?.tiles) {
       const size = document.createElement("small");
       size.className = "footprint-size";
       size.textContent = TYPES[type].tiles.join(" × ");
       b.querySelector(".cardart").append(size);
       b.title += " · " + size.textContent + " tiles";
+    }
+    if (PROJECTS[type]?.faction) {
+      const effect = document.createElement("small");
+      effect.className = "research-effect";
+      effect.style.color = FACTIONS[PROJECTS[type].faction].color;
+      effect.textContent = {entrenchment: "+2 braced", tracking: "10s marks", recycling: "35% salvage"}[type];
+      b.querySelector(".cardart").append(effect);
     }
     if (PROJECTS[type]?.attack || PROJECTS[type]?.protection) {
       const effect = document.createElement("small");
@@ -603,7 +639,7 @@ function updateQueue() {
           '<canvas data-model="' +
           job.type +
           '"></canvas><span class="queue-unit">' +
-          TYPES[job.type].name +
+          (job.batch ? "3 × " : "") + TYPES[job.type].name +
           '<small class="queue-refund"></small></span><span class="queue-stage"></span><button type="button">Cancel</button>';
         const cancel = row.querySelector("button");
         cancel.setAttribute(
@@ -727,6 +763,17 @@ function action(type) {
     sendCoopCommand({kind: "action", type});
     return;
   }
+  if (type === "batch" || type === "reinforce") {
+    const producer = selected[0];
+    if (type === "batch") {
+      if (sim.trainBatch(producer)) notify("Three units queued");
+    } else {
+      producer.reinforce = !producer.reinforce;
+      notify(producer.reinforce ? "Automatic reinforcements on" : "Automatic reinforcements off");
+    }
+    ui();
+    return;
+  }
   if (PROJECTS[type]) {
     if (sim.startResearch(selected[0], type))
       notify(PROJECTS[type].name + " research started");
@@ -776,7 +823,7 @@ function action(type) {
   if (type === "holdPosition") {
     sim.holdPosition(selected);
     cancelMode();
-    notify("Holding position");
+    notify(selected.map(u => unitStats(u).stance).find(Boolean) || "Holding position");
     ui();
     return;
   }
@@ -1092,7 +1139,7 @@ function ui() {
       ? "Queue " +
         o.queue.length +
         "/5 · " +
-        TYPES[o.queue[0].type].name +
+        (o.queue[0].batch ? "3 × " : "") + TYPES[o.queue[0].type].name +
         " " +
         Math.ceil(o.queue[0].left) +
         "s"
@@ -1107,7 +1154,7 @@ function ui() {
   else if (o?.built === false)
     detail = "Build a " + TYPES[o.type].name.toLowerCase() + " here";
   else if (o?.patrol) detail = "Patrolling";
-  else if (o?.holdingPosition) detail = "Holding position";
+  else if (o?.holdingPosition) detail = unitStats(o).stance || "Holding position";
   else if (o?.retaliation) detail = "Returning fire";
   else if (o?.stopped) detail = "Stopped";
   else if (o?.service)
@@ -1210,6 +1257,9 @@ function ui() {
     if (attack) detail += " · +" + attack + " attack";
     if (plating) detail += " · " + plating + " armor";
   }
+  if (selected.length === 1 && o?.swarmingUntil > sim.time) detail += " · Swarm fire";
+  if (selected.length === 1 && o?.designated?.[sim.hq.id] > sim.time) detail += " · Designated";
+  if (o?.reinforce && selected.length === 1) detail += " · Reinforcing";
   $("detail").textContent = detail;
   updateConstruction();
   updateQueue();
@@ -1220,6 +1270,7 @@ function ui() {
     o?.built +
     o?.team +
     (o?.variant || "") +
+    (o?.holdingPosition || "") +
     (o?.passengers?.length ?? "") +
     $("portrait").clientWidth +
     "x" +
@@ -1236,6 +1287,12 @@ function ui() {
     b.classList.toggle("disabled", Boolean(reason));
     b.setAttribute("aria-disabled", String(Boolean(reason)));
     b.title = b.dataset.hint + (reason ? " · " + reason : "");
+    if (b.dataset.type === "reinforce") {
+      const on = !!selected[0]?.reinforce;
+      b.querySelector(".cardcost").textContent = on ? "Repeating" : "Repeat off";
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    }
     if (b.dataset.type === "autoLaunch") {
       const decks = selected.filter((u) => TYPES[u.type].flightDeck);
       const armed = decks.filter((u) => u.autoLaunch !== false).length;
@@ -1710,7 +1767,7 @@ function order(ground, obj, kind = "context", append = false) {
 }
 function instantCoopAction(type) {
   return !!(Object.hasOwn(RESOURCE_TRADES, type) || PROJECTS[type] || TYPES[type]?.trainTime ||
-    ["autoLaunch", "recoverWing", "holdPosition", "halt", "repair"].includes(type));
+    ["batch", "reinforce", "autoLaunch", "recoverWing", "holdPosition", "halt", "repair"].includes(type));
 }
 function sendCoopCommand(command) {
   coop.submit({...command, units: selected.map(o => o.id)});
@@ -2307,6 +2364,13 @@ function manual() {
         label = document.createElement("b");
       label.textContent = u.name + " · ";
       let description = u.role + ". " + u.speed + " tiles/s.";
+      const mode = STANCES[preview.value]?.[type];
+      if (mode) description += " Q · " + mode.stance + " (" +
+        (mode.stance === "Braced" ? "+3 armor" : mode.stance === "Repair station" ? "3 patients at range 5" : "range " + mode.range + " with splash") + ").";
+      if (preview.value === "farwatch" && SPOTTERS.has(type)) description += " Hits mark targets for 6 seconds.";
+      if (preview.value === "farwatch" && PRECISION.has(type)) description += " Deals 35% more damage to marked targets.";
+      if (preview.value === "guild" && SWARM.has(type)) description += " Swarm fire with 5 nearby fighters.";
+      if (preview.value === "guild" && BATCHES[producer.value] === type) description += " Z orders three at once.";
       if (u.requires)
         description += " Requires " + requiredResearch(u.requires) + ".";
       if (u.damage)

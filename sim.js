@@ -4,9 +4,9 @@ const RESOURCE_TRADES = {
   buyMetal: {from: "oil", cost: 20, to: "metal", amount: 40},
 };
 const FACTIONS = {
-  ironclad: {name: "Ironclad", trait: "Heavy armor and costly, hard-hitting units", building: "bastion", color: "#ffb064"},
-  farwatch: {name: "Farwatch", trait: "Long-range siege and precision attacks", building: "observatory", battery: "siegeBattery", color: "#74e5ee"},
-  guild: {name: "Foundry Guild", trait: "Cheap, fragile units built for swarming", building: "forge", color: "#f4da70"},
+  ironclad: {name: "Ironclad", trait: "Brace armor and deploy repair crawlers with Q", building: "bastion", color: "#ffb064"},
+  farwatch: {name: "Farwatch", trait: "Mark targets with scouts and deploy artillery with Q", building: "observatory", battery: "siegeBattery", color: "#74e5ee"},
+  guild: {name: "Foundry Guild", trait: "Queue batches, rally swarms and salvage wrecks", building: "forge", color: "#f4da70"},
 };
 const FACTION_IDS = Object.keys(FACTIONS);
 function factionFor(hq) {
@@ -44,7 +44,7 @@ const TYPES = {
   },
   outrider: {
     name: "Lancer", role: "Mobile siege vehicle with long reach against buildings",
-    cost: [170, 35], hp: 125, trainTime: 10, speed: 1.65, sight: 14, range: 11, damage: 16, versusStructure: 52, reload: 2.8,
+    cost: [170, 35], hp: 125, trainTime: 10, speed: 1.65, sight: 12, range: 9, damage: 16, versusStructure: 52, reload: 2.8,
   },
   kite: {
     name: "Kite", role: "Air support that engages two targets from 8 tiles away",
@@ -853,6 +853,21 @@ const FORWARD_ZONES = [
 const ENEMY_ZONES = [[-17, -49, 1, -39]];
 const BUILD_RADIUS = 10;
 const PROJECTS = {
+  entrenchment: {
+    faction: "ironclad", facility: "armory", name: "Entrenchment",
+    preview: "guardTank", cost: [150, 35], seconds: 20,
+    role: "Braced armor absorbs 2 more damage per hit",
+  },
+  tracking: {
+    faction: "farwatch", facility: "armory", name: "Target tracking",
+    preview: "outrider", cost: [125, 40], seconds: 18,
+    role: "Marks last 10 seconds instead of 6",
+  },
+  recycling: {
+    faction: "guild", facility: "armory", name: "Recycling",
+    preview: "riveter", cost: [100, 25], seconds: 15,
+    role: "Recover 35% of a wreck’s metal cost instead of 20%",
+  },
   vehicleWeapons: {
     facility: "armory",
     name: "Vehicle weapons I",
@@ -1097,11 +1112,11 @@ function variants(type, ironclad, farwatch, guild) {
 }
 
 variants("infantry",
-  design(110, 65, 0, 5, {damage: 10, baseProtection: 1}),
-  design(60, 50, 0, 4, {range: 6, reload: 1.05}),
+  design(110, 70, 0, 6, {damage: 10, baseProtection: 1, speed: 0.94, reload: 0.98}),
+  design(60, 45, 0, 4, {range: 6, reload: 1.05}),
   design(42, 25, 0, 2, {damage: 6, range: 4}));
 variants("gunner",
-  design(145, 90, 0, 7, {damage: 7, speed: 0.7}),
+  design(145, 100, 0, 8, {damage: 7, speed: 0.65, reload: 0.65}),
   design(80, 75, 0, 6, {range: 6.5}),
   design(60, 40, 0, 2.5, {damage: 4}));
 variants("rocketeer",
@@ -1142,19 +1157,19 @@ variants("scoutCar",
   design(80, 80, 0, 5, {range: 6.5, sight: 19}),
   design(55, 40, 0, 2.5, {damage: 4}));
 variants("lightTank",
-  design(235, 145, 35, 8, {damage: 22, baseProtection: 2}),
-  design(130, 115, 30, 7, {range: 7}),
+  design(235, 155, 40, 9, {damage: 22, baseProtection: 2, speed: 1.2, reload: 1.48}),
+  design(145, 105, 30, 7, {range: 7, reload: 1.32}),
   design(95, 65, 15, 3, {damage: 12}));
 variants("tank",
-  design(430, 255, 75, 11, {damage: 42, baseProtection: 4, speed: 0.82}),
-  design(230, 195, 60, 9, {range: 8.5, versusStructure: 48}),
+  design(430, 265, 80, 12, {damage: 42, baseProtection: 4, speed: 0.75, reload: 2}),
+  design(255, 175, 55, 9, {range: 8.5, versusStructure: 48}),
   design(155, 90, 25, 4, {damage: 21, range: 5.4}));
 variants("heavyTank",
-  design(710, 415, 130, 17, {damage: 72, baseProtection: 6}),
-  design(395, 325, 105, 15, {range: 9.2, versusStructure: 85}),
+  design(710, 425, 135, 18, {damage: 72, baseProtection: 6, speed: 0.52, reload: 3.05, versusStructure: 100}),
+  design(395, 295, 95, 15, {range: 9.2, versusStructure: 85}),
   design(285, 175, 55, 7, {damage: 36, range: 6}));
 variants("guardTank",
-  design(360, 225, 55, 12, {baseProtection: 8}),
+  design(360, 240, 55, 13, {baseProtection: 8, speed: 0.76}),
   design(195, 175, 45, 10, {range: 7.1}),
   design(145, 95, 25, 5, {baseProtection: 2, damage: 9}));
 variants("flakCarrier",
@@ -1162,27 +1177,27 @@ variants("flakCarrier",
   design(155, 160, 40, 10, {range: 9.6}),
   design(110, 90, 20, 4.5, {versusAir: 20}));
 variants("tankDestroyer",
-  design(270, 280, 80, 14, {baseProtection: 4}),
+  design(270, 295, 85, 15, {baseProtection: 4, speed: 0.88, reload: 2.9}),
   design(145, 235, 70, 12, {range: 11.5, sight: 14}),
   design(105, 120, 35, 6, {range: 6.9, versusTank: 44}));
 variants("siegeGun",
-  design(265, 315, 90, 17, {damage: 28, versusStructure: 78}),
-  design(135, 265, 80, 15, {range: 14, sight: 16, versusStructure: 96, speed: 0.58}),
+  design(265, 330, 95, 18, {damage: 28, versusStructure: 78, speed: 0.58, reload: 3.6}),
+  design(135, 265, 80, 15, {range: 10, sight: 12, versusStructure: 96, speed: 0.58}),
   design(95, 140, 40, 7, {range: 8, versusStructure: 42}));
 variants("recoveryCrawler",
   design(285, 175, 20, 11, {baseProtection: 3}),
   design(155, 135, 20, 8, {range: 5}),
   design(115, 75, 10, 4, {fieldRepair: 8}));
 variants("colossus",
-  design(4550, 3200, 1150, 98, {damage: 220, baseProtection: 12}),
-  design(2550, 2650, 950, 88, {range: 16, sight: 19, versusStructure: 475}),
+  design(4550, 3450, 1200, 105, {damage: 220, baseProtection: 12, speed: 0.48, reload: 6}),
+  design(2550, 2650, 950, 88, {range: 12, sight: 15, versusStructure: 475}),
   design(2050, 1550, 550, 46, {damage: 115, versusStructure: 225, splash: 3.5}));
 variants("helicopter",
-  design(225, 220, 85, 13, {damage: 25}),
-  design(125, 180, 70, 11, {range: 7.2}),
+  design(225, 230, 90, 14, {damage: 25, speed: 1.92, reload: 1.32}),
+  design(145, 165, 65, 11, {range: 7.2}),
   design(88, 95, 35, 5, {damage: 13}));
 variants("gunship",
-  design(425, 335, 125, 19, {damage: 30, baseProtection: 3}),
+  design(425, 365, 135, 20, {damage: 30, baseProtection: 3, speed: 1.3}),
   design(230, 265, 110, 16, {range: 8.4}),
   design(175, 150, 55, 8, {damage: 16, versusInfantry: 22}));
 variants("transport", design(285, 200, 65, 13), design(160, 165, 55, 10, {pickupRange: 4}), design(120, 90, 30, 5));
@@ -1209,13 +1224,36 @@ variants("rocketBarge", design(325, 265, 75, 16, {damage: 39}), design(180, 225,
 variants("missileCruiser", design(815, 535, 180, 28, {damage: 34}), design(455, 435, 155, 24, {range: 12.8}), design(325, 240, 80, 11, {damage: 18}));
 variants("frigate", design(550, 350, 100, 19, {baseProtection: 4}), design(310, 280, 85, 16, {range: 10.4}), design(225, 155, 45, 8, {damage: 13}));
 variants("destroyer", design(775, 465, 145, 25, {damage: 37}), design(430, 380, 120, 21, {range: 11.6}), design(320, 205, 65, 10, {damage: 19}));
-variants("battleship", design(1190, 680, 220, 35, {damage: 70, baseProtection: 6}), design(660, 540, 185, 30, {range: 14, sight: 17, versusStructure: 140}), design(480, 295, 100, 14, {damage: 36, versusStructure: 65}));
+variants("battleship", design(1190, 730, 240, 38, {damage: 70, baseProtection: 6, speed: 0.51, reload: 4.5}), design(660, 540, 185, 30, {range: 14, sight: 17, versusStructure: 140}), design(480, 295, 100, 14, {damage: 36, versusStructure: 65}));
 variants("landingShip", design(505, 275, 75, 17), design(280, 215, 60, 13, {sight: 17}), design(205, 125, 35, 7));
 variants("carrier", design(1290, 865, 300, 42, {baseProtection: 5}), design(725, 675, 250, 34, {sight: 20}), design(550, 410, 145, 18));
-variants("leviathan", design(5650, 4050, 1550, 120, {damage: 155}), design(3250, 3350, 1300, 105, {range: 18, sight: 21, versusStructure: 275}), design(2450, 1950, 740, 54, {damage: 80, versusStructure: 140}));
+variants("leviathan", design(5650, 4250, 1600, 128, {damage: 155, speed: 0.55}), design(3250, 3350, 1300, 105, {range: 18, sight: 21, versusStructure: 275}), design(2450, 1950, 740, 54, {damage: 80, versusStructure: 140}));
 
+// Stationary modes share the normal Hold Position order. Moving or stopping
+// clears the stance, so sight, targeting, armor and the HUD all change together.
+const STANCES = {ironclad: {}, farwatch: {}};
+function stance(id, types, name, changes) {
+  for (const type of types) {
+    const base = ROSTERS[id][type] || TYPES[type];
+    STANCES[id][type] = {...base, stance: name, ...changes(base)};
+  }
+}
+stance("ironclad", ["lightTank","tank","heavyTank","guardTank","warden","colossus"], "Braced",
+  s => ({baseProtection: (s.baseProtection || 0) + 3}));
+stance("ironclad", ["recoveryCrawler"], "Repair station",
+  () => ({range: 5, patients: 3}));
+stance("farwatch", ["siegeGun","outrider","colossus","rocketBarge","monitor"], "Deployed",
+  s => ({range: s.range + 4, sight: s.range + 6, splash: Math.max(1.8, s.splash || 0)}));
+function batchCost(cost) {
+  return cost.map(amount => Math.ceil(amount * 2.5));
+}
+const BATCHES = {barracks:"infantry", factory:"lightTank", helipad:"helicopter", shipyard:"patrolBoat", forge:"arcRover"};
+const SWARM = new Set(["infantry","gunner","skirmisher","lightTank","tank","arcRover"]);
+const SPOTTERS = new Set(["scoutCar","marksman","kite"]);
+const PRECISION = new Set(["tankDestroyer","siegeGun","outrider","colossus","monitor","rocketBarge","siegeBattery","strikeJet"]);
 function unitStats(unit) {
-  return ROSTERS[unit.variant]?.[unit.type] || TYPES[unit.type];
+  return (unit.holdingPosition && STANCES[unit.variant]?.[unit.type]) ||
+    ROSTERS[unit.variant]?.[unit.type] || TYPES[unit.type];
 }
 
 function unitResearchFacility(stats) {
@@ -1390,7 +1428,7 @@ function matchupDamage(weapon, target) {
 }
 // Static matchup priorities keep target selection cheap as armies grow.
 const targetRanks = new Map();
-for (const weapon of [TYPES, ...Object.values(ROSTERS)].flatMap(Object.values)) {
+for (const weapon of [TYPES, ...Object.values(ROSTERS), ...Object.values(STANCES)].flatMap(Object.values)) {
   if (!weapon.damage) continue;
   const ranks = {};
   for (const [name, target] of Object.entries(TYPES)) {
@@ -1502,11 +1540,8 @@ class Battle {
     for (const deposit of [...midfield, ...outer, ...this.operation.frontier])
       this.addDeposit(...deposit);
     if (this.operation.scenario) this.spawn("tank", { x: 2.2, y: 3.9 });
-    else if (!crossing) {
-      this.spawn("scoutCar", { x: 2.2, y: 3.9 });
-      this.spawn("skirmisher", { x: 1.3, y: 4.7 });
-    }
-    if (!crossing) this.spawn("tank", { x: this.campX(-4.5), y: -42.3 + shift.y }, "enemy");
+    if (this.operation.scenario && !crossing)
+      this.spawn("tank", { x: this.campX(-4.5), y: -42.3 + shift.y }, "enemy");
     for (const [team, x, y] of [
       ["ally", crossing ? -84.5 : -3.5, crossing ? -12 : -3],
       ["enemy", crossing ? 84.5 : this.campX(-9.5), crossing ? -12 : -47 + shift.y],
@@ -2466,6 +2501,8 @@ class Battle {
     )
       return "Select a friendly research facility";
     if (!lab.built) return "Construction in progress";
+    if (project.faction && (team === "ally" ? this.hq : this.enemy).faction !== project.faction)
+      return "Requires " + FACTIONS[project.faction].name;
     if (project.facility !== lab.type)
       return "Requires the " + TYPES[project.facility].name;
     if (project.requires && !this.hasResearch(team, project.requires))
@@ -2512,6 +2549,25 @@ class Battle {
       return "Research " + requiredResearch(required);
     return this.shortfall(type, team);
   }
+  batchType(building, team = "ally") {
+    return (team === "ally" ? this.hq : this.enemy).faction === "guild" && BATCHES[building?.type];
+  }
+  batchBlock(building, team = "ally") {
+    const type = this.batchType(building, team);
+    return !type ? "Select a Guild producer" : this.productionBlock([building], type, team) ||
+      this.shortfall(type, team, 2.5);
+  }
+  trainBatch(building, team = "ally") {
+    if (this.batchBlock(building, team)) return false;
+    const type = this.batchType(building, team);
+    const stock = this.stock(team);
+    const [metal, oil] = batchCost(this.rosterStats(type, team).cost);
+    stock.metal -= metal;
+    stock.oil -= oil;
+    const duration = this.trainingTime(type, team) * 2.5;
+    building.queue.push({id: ++this.orderId, type, variant: "guild", batch: true, duration, left: duration});
+    return true;
+  }
   train(building, type, team = "ally") {
     const buildings = Array.isArray(building)
       ? [...new Set(building)]
@@ -2535,7 +2591,7 @@ class Battle {
   refundFor(job) {
     const stats = unitStats(job);
     const remaining = bound(job.left / (job.duration || stats.trainTime), 0, 1);
-    return stats.cost.map((amount) => Math.floor(amount * remaining));
+    return (job.batch ? batchCost(stats.cost) : stats.cost).map(amount => Math.floor(amount * remaining));
   }
   canService(unit, building) {
     const stats = unitStats(unit);
@@ -2666,6 +2722,7 @@ class Battle {
     if (index < 0) return null;
     const [metal, oil] = this.refundFor(job);
     building.queue.splice(index, 1);
+    if (job.batch) delete building.reinforce;
     const stock = this.stock(team);
     stock.metal += metal;
     stock.oil += oil;
@@ -2720,14 +2777,16 @@ class Battle {
             u.hp = Math.min(u.maxHp, u.hp + 20);
         b.nextPulse = this.time + 8;
       }
+      if (b.reinforce && !b.queue?.length) this.trainBatch(b, b.team);
       if (!b.queue?.length) continue;
       const job = b.queue[0];
       job.left -= dt;
       if (job.left <= 0) {
-        this.deploy(b, job.type);
-        this.stats[b.team].produced++;
+        const count = job.batch ? 3 : 1;
+        for (let i = 0; i < count; i++) this.deploy(b, job.type);
+        this.stats[b.team].produced += count;
         b.queue.shift();
-        if (b.team === "ally") this.notice(TYPES[job.type].name + " ready");
+        if (b.team === "ally") this.notice((job.batch ? "3 × " : "") + TYPES[job.type].name + " ready");
       }
     }
   }
@@ -3439,6 +3498,7 @@ class Battle {
   }
   clearRoute(unit) {
     delete unit.holdingPosition;
+    delete unit.autoDeployed;
     delete unit.retaliation;
     delete unit.engagement;
     delete unit.march;
@@ -4539,7 +4599,8 @@ class Battle {
       2,
       PRESSURES[this.pressure].raidStrength + variation - (outposts.length ? 1 : 0),
     );
-    const launching = wave.length >= 2 && strength >= target ? wave : [];
+    const minWave = this.enemy.faction === "guild" ? 7 : 2;
+    const launching = wave.length >= minWave && strength >= target ? wave : [];
     if (launching.length) {
       // Draw once per departure so waiting and reloading preserve the next raid.
       this.enemy.raidSeed = (Math.imul(seed ?? this.operation.seed, 1664525) + 1013904223) >>> 0;
@@ -4726,7 +4787,8 @@ class Battle {
       (b) => b.built && TYPES[b.type].produces?.includes(type),
     );
     if (producer) {
-      if (this.train(producer, type, "enemy")) this.recruitIndex++;
+      if ((this.batchType(producer, "enemy") === type && this.trainBatch(producer, "enemy")) ||
+          this.train(producer, type, "enemy")) this.recruitIndex++;
     } else {
       const required = TYPES[type].naval ? "shipyard" : "helipad";
       if (!buildings.some((b) => b.type === required))
@@ -4777,11 +4839,12 @@ class Battle {
     const designs = this.headquartersOf(unit)?.designs;
     if (!designs) return 0;
     const facility = unitResearchFacility(TYPES[unit.type]);
+    const entrenched = stat === "protection" && unitStats(unit).stance === "Braced" && designs.includes("entrenchment");
     return designs.reduce(
       (total, key) =>
         total +
         (PROJECTS[key].facility === facility ? PROJECTS[key][stat] || 0 : 0),
-      0,
+      entrenched ? 2 : 0,
     );
   }
   hit(
@@ -4793,9 +4856,22 @@ class Battle {
     antiAir = false,
   ) {
     const stats = unitStats(u);
-    const damage = Math.round((baseDamage + this.researchBonus(u, "attack")) * fraction);
+    const owner = this.headquartersOf(u);
+    if (owner.faction === "farwatch" && SPOTTERS.has(u.type))
+      (t.designated ||= {})[owner.id] = this.time + (owner.designs?.includes("tracking") ? 10 : 6);
+    const precision = owner.faction === "farwatch" && PRECISION.has(u.type) && t.designated?.[owner.id] > this.time;
+    const damage = Math.round((baseDamage + this.researchBonus(u, "attack")) * fraction * (precision ? 1.35 : 1));
     const armor = (unitStats(t).baseProtection || 0) + this.researchBonus(t, "protection");
     t.hp -= Math.max(1, damage - armor);
+    if (t.hp <= 0 && !t.salvaged && owner.faction === "guild" &&
+        (TYPES[t.type].armor || TYPES[t.type].naval || TYPES[t.type].loadSize) &&
+        this.units.some(v => v.hp > 0 && !v.aboard && (v.type === "riveter" || v.type === "arcRover") &&
+          this.headquartersOf(v) === owner && distance(t, v) <= 7)) {
+      t.salvaged = true;
+      const metal = Math.floor(unitStats(t).cost[0] * (owner.designs?.includes("recycling") ? 35 : 20) / 100);
+      this.stock(u.team).metal += metal;
+      if (u.team === "ally") this.notice("Salvaged " + metal + " metal");
+    }
     // Only the unit that took the hit gets the firing contact. Sight and radar
     // stay unchanged, and unrelated units cannot acquire it through the fog.
     if (t.hp > 0 && t.angle !== undefined && !followingMove(t) && activeOpponent(t, u) && canEngage(t, u) &&
@@ -4881,6 +4957,16 @@ class Battle {
       range = stats.range;
     if (u.cool) return;
     u.cool = stats.reload;
+    if (u.variant === "guild" && SWARM.has(u.type)) {
+      let nearby = 0;
+      for (const v of targets[u.team]) {
+        if (v.hp > 0 && !v.aboard && SWARM.has(v.type) && distance(u, v) <= 5 && ++nearby >= 5) {
+          u.cool *= 0.8;
+          u.swarmingUntil = this.time + u.cool;
+          break;
+        }
+      }
+    }
     this.hit(u, t);
     if (stats.salvoTargets) {
       const nearby = targets[u.team === "ally" ? "enemy" : "ally"].filter(foe =>
@@ -5144,6 +5230,17 @@ class Battle {
       }
       if (u.returningToDeck) continue;
       this.advanceRoute(u);
+      // Computer crews can brace or deploy while trading fire, then resume their route.
+      if (STANCES[u.variant]?.[u.type] && (this.players ? this.players[u.seat]?.ai : u.team === "enemy")) {
+        const stance = STANCES[u.variant][u.type];
+        if (u.engagement?.hp > 0 && distance(u,u.engagement) <= stance.range && !followingMove(u)) {
+          u.holdingPosition = true;
+          u.autoDeployed = true;
+        } else if (u.autoDeployed) {
+          delete u.autoDeployed;
+          delete u.holdingPosition;
+        }
+      }
       const stats = unitStats(u);
       if (stats.airDefense) this.fireShipAirDefense(u, aircraft[u.team === "ally" ? "enemy" : "ally"]);
       if (stats.loadSize) {
@@ -5195,6 +5292,7 @@ class Battle {
             if (!u.cool) {
               patients.sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp);
               for (const patient of patients.slice(0, stats.patients || 1)) {
+                if (stats.fieldRepair && stock.metal < 1) break;
                 if (stats.fieldRepair) stock.metal--;
                 patient.hp = Math.min(
                   patient.maxHp,
@@ -5399,18 +5497,10 @@ class VersusMatch extends Battle {
         }
         this.sites.push(site);
       }
-      for (const [type, x, y] of [
-        ["tank", 0, -4],
-        ["scoutCar", 1, -6],
-        ["truck", 6, 2],
-      ]) {
-        const u = this.spawn(type, place(x, y));
-        u.seat = seat;
-        if (type === "truck") {
-          u.depot = this.facilities.find((b) => b.seat === seat && b.type === "refinery");
-          u.job = this.sites.find((s) => s.seat === seat && s.type === "metal");
-        }
-      }
+      const truck = this.spawn("truck", place(6, 2));
+      truck.seat = seat;
+      truck.depot = this.facilities.find(b => b.seat === seat && b.type === "refinery");
+      truck.job = this.sites.find(s => s.seat === seat && s.type === "metal");
     }
     this.switchSeat(0);
     this.fitArmies();
@@ -5551,12 +5641,27 @@ class VersusMatch extends Battle {
     const plan = acrossWater
       ? ["helicopter", yard ? "patrolBoat" : "strikeJet", "helicopter", "rocketeer"]
       : ["gunner", "lightTank", "rocketeer", "helicopter"];
-    plan.push(...TYPES[specialty].produces);
+    const guild = this.hq.faction === "guild";
+    if (guild && !acrossWater) {
+      // Keep anti-air and salvage crews in the rotation even after a three-unit batch.
+      plan.splice(0, plan.length, "infantry", "rocketeer", "lightTank", "aaTrooper",
+        "arcRover", "gunner", "helicopter", "rocketeer", "tank");
+    } else plan.push(...TYPES[specialty].produces);
+    if (guild && this.oil > 180 && this.metal < 240) {
+      const depot = base.find(b => b.type === "refinery" && b.built);
+      if (depot) this.exchange(depot, "buyMetal");
+    }
     const available = plan.filter(type => base.some(b => TYPES[b.type].produces?.includes(type)));
-    const type = available.length && available[ai.recruits % available.length];
+    const type = available.length && available[(ai.ordersPlaced || 0) % available.length];
     const building = type && base.find(b => b.built && !b.queue.length && TYPES[b.type].produces?.includes(type));
     const savingForProduction = missing && missing !== specialty && missing !== battery && !this.canBuy(missing);
-    if (!savingForProduction && own.length < (this.hq.faction === "guild" ? 56 : 36) && building && this.train(building,type)) ai.recruits++;
+    if (!savingForProduction && own.length < (guild ? 56 : 36) && building) {
+      const batch = this.batchType(building) === type && this.trainBatch(building);
+      if (batch || this.train(building,type)) {
+        ai.recruits += batch ? 3 : 1;
+        ai.ordersPlaced = (ai.ordersPlaced || 0) + 1;
+      }
+    }
 
     const threat = this.units.find(u => u.team === "enemy" && u.hp > 0 && this.spotted(u) && distance(u,this.hq) < 20);
     const ready = own.filter(u => TYPES[u.type].damage && !u.service && !u.returningToDeck && !u.engagement);
@@ -5571,7 +5676,14 @@ class VersusMatch extends Battle {
     const destination = contact || rival.hq;
     const squad = ready.filter(u => !u.goal && !u.order && (!threat || distance(u,this.hq) > 28) &&
       (!acrossWater || TYPES[u.type].naval || TYPES[u.type].altitude));
-    if (squad.length) this.command(squad,destination,null,"attackMove");
+    if (guild) {
+      ai.waveDeadline ??= this.time + 45;
+      if (squad.length < (acrossWater ? 4 : 9) && this.time < ai.waveDeadline) return;
+    }
+    if (squad.length) {
+      if (guild) ai.waveDeadline = this.time + 60;
+      this.command(squad,destination,null,"attackMove");
+    }
   }
   tick(dt) {
     if (this.finished) return;

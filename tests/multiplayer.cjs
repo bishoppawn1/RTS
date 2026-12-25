@@ -75,7 +75,7 @@ async function checkLobby() {
         assert.deepEqual(await page.evaluate(()=>sim.players.map(p=>p.hq.faction)),["guild","farwatch"]);
         await page.click("#openBuild");
         assert.deepEqual(await page.evaluate(() => sim.players.map((_, seat) =>
-          sim.units.find(u => u.seat === seat && u.type === "tank").maxHp)), [155, 230]);
+          sim.units.filter(u => u.seat === seat).map(u => [u.type, u.maxHp]))), [[["truck",70]],[["truck",90]]]);
         const special = page === host ? "forge" : "observatory";
         await page.locator('#buildCards [data-type="' + special + '"]').waitFor();
         assert.equal(await page.locator('#buildCards [data-type="siegeBattery"]').count(), page === host ? 0 : 1);
@@ -182,7 +182,7 @@ async function checkLobby() {
         });
       await guest.click("#vsArmy");
       assert(
-        await guest.evaluate(() => selected.length >= 2 && selected.every((o) => o.seat === 1)),
+        await guest.evaluate(() => selected.length >= 1 && selected.every((o) => o.seat === 1 && o.type !== "truck")),
       );
       for (const page of clients.slice(1)) {
         await page.click("#multiplayer");

@@ -971,6 +971,7 @@ class Field {
       unit.type,
       unit.team,
       unit.variant,
+      stats.stance,
       pose,
       body,
       stats.armor ? turret : 0,
@@ -1518,6 +1519,20 @@ class Field {
           o.angle !== undefined ? altitude + 0.9 : 2.65,
         );
         const width = o.hordeBoss ? 44 : 24;
+        if (o.designated?.[this.sim.hq.id] > this.sim.time) {
+          c.save();
+          c.strokeStyle = "#78f5ff";
+          c.lineWidth = 2;
+          c.beginPath();
+          c.arc(x, y - 11, 5, 0, Math.PI * 2);
+          c.moveTo(x - 8, y - 11); c.lineTo(x + 8, y - 11);
+          c.moveTo(x, y - 19); c.lineTo(x, y - 3);
+          c.stroke();
+          c.restore();
+        } else if (sel && (unitStats(o).stance || o.swarmingUntil > this.sim.time)) {
+          c.fillStyle = FACTIONS[o.variant].color;
+          c.fillRect(x - 6, y - 7, 12, 2);
+        }
         if (o.hordeBoss) {
           c.save();
           c.font = "bold 10px system-ui";

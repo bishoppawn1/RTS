@@ -1403,9 +1403,17 @@ function model(p, type, opts = {}) {
   const tiles = opts.savedTiles || TYPES[type].tiles;
   if (!tiles) {
     const scale = opts.variant === "ironclad" ? 1.1 : opts.variant === "guild" ? 0.88 : 1;
-    if (scale === 1) return drawModel(p, type, opts);
+    const deployed = opts.holdingPosition && STANCES[opts.variant]?.[type] && !TYPES[type].naval;
+    if (scale === 1 && !deployed) return drawModel(p, type, opts);
     const previous = p.modelSize;
     p.modelSize = {x: scale, y: scale, z: scale};
+    if (deployed) {
+      const paint = FACTIONS[opts.variant].color;
+      for (const x of [-0.45, 0.45]) for (const side of [-1, 1]) {
+        p.line([x, side * 0.32, 0.26], [x, side * 0.72, 0.07], "#364348", 0.09);
+        p.box(x - 0.12, side * 0.72 - 0.09, 0, 0.24, 0.18, 0.08, paint);
+      }
+    }
     drawModel(p, type, opts);
     p.modelSize = previous;
     return;
